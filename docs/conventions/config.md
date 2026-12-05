@@ -29,21 +29,22 @@ Everything Remember keeps lives under its home folder, readable by its owner alo
 path is absolute and short enough for the socket of the server to fit the 103 bytes of a Unix socket
 path: one that breaks either is refused (`INVALID_HOME`).
 
-| Path                   | What it holds                                                                            |
-| ---------------------- | ---------------------------------------------------------------------------------------- |
-| `config.yaml`          | the configuration of the server, optional (below)                                        |
-| `server/remember.db`   | the memory of every person of the server (persistence.md)                                |
-| `server/remember.sock` | the socket of the administration and of the clients of the server's own account          |
-| `server/key`           | the key that seals the secrets of the server (`0600`)                                    |
-| `server/secrets/`      | the keys of the providers, sealed with it                                                |
-| `server/tls/`          | the key of the server (`0600`) and its self-signed certificate, in `mtls`                |
-| `server/downloads/`    | the runtime and the models the server fetched, each checked against its pin              |
-| `server/remember.log`  | the log of the server                                                                    |
-| `server/model/`        | the empty folder `work/` of the model calls, and the instructions of each (`0600`)       |
-| `client/`              | the pairing of this machine: the server, its pinned key, the key of the machine (`0600`) |
-| `client/recaps/`       | the last recap of each project                                                           |
-| `client/queue/`        | the queue of each session, until the server confirms it                                  |
-| `client/hooks.log`     | the log of the hooks                                                                     |
+| Path                   | What it holds                                                                      |
+| ---------------------- | ---------------------------------------------------------------------------------- |
+| `config.yaml`          | the configuration of the server, optional (below)                                  |
+| `server/remember.db`   | the memory of every person of the server (persistence.md)                          |
+| `server/remember.sock` | the socket of the administration and of the clients of the server's own account    |
+| `server/key`           | the key that seals the secrets of the server (`0600`)                              |
+| `server/secrets/`      | the keys of the providers, sealed with it                                          |
+| `server/tls/`          | the key of the server (`0600`) and its self-signed certificate, in `mtls`          |
+| `server/downloads/`    | the runtime and the models the server fetched, each checked against its pin        |
+| `server/remember.log`  | the log of the server                                                              |
+| `server/model/`        | the empty folder `work/` of the model calls, and the instructions of each (`0600`) |
+| `client/`              | the key of the machine and its certificate (`0600`)                                |
+| `client/pairing.json`  | the server this machine is paired with, its pinned key, the machine (`0600`)       |
+| `client/recaps/`       | the last recap of each project                                                     |
+| `client/queue/`        | the queue of each session, until the server confirms it                            |
+| `client/hooks.log`     | the log of the hooks                                                               |
 
 ## The variables of a model call
 
@@ -185,3 +186,12 @@ for its provider (`MODEL_UNAVAILABLE`), since the key would travel in clear.
   and nothing else. A refusal reveals its form alone: the alert of a handshake tells whether the
   server takes a key, even before the client proves it holds it, and 401 or 503 whether a request
   was refused or could not be identified then.
+- `remember join` sends the code only to a server that holds the key the code pins, and once the
+  server accepted the key of the machine, keeps the pairing in `client/pairing.json` (`0600`, in a
+  `0700` folder), written whole in place of any before: the address of the server, its mode, the
+  fingerprint of its key, the machine and the person the server answered. Every command reads it:
+  with it, the command reaches that server, presenting the key of the machine; without it, the
+  server of the machine itself, over its Unix socket, which a process of another user may not serve
+  (`FOREIGN_SERVER`). A pairing of another user, or that others than its owner can write, is
+  refused (`PAIRING_EXPOSED`), as one the client cannot read (`INVALID_PAIRING`); the client speaks
+  `mtls` alone (`UNSUPPORTED_MODE`).
