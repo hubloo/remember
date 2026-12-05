@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -48,6 +49,16 @@ func (a api) handler() http.Handler {
 		mux.HandleFunc(pattern, handler)
 	}
 	return mux
+}
+
+// serveSocket serves routes on the Unix socket of home until the test ends: the server of this
+// machine, which a machine paired with none reaches.
+func serveSocket(t *testing.T, home config.Home, routes api) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(home.ServerDir(), 0o700))
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", home.Socket())
+	require.NoError(t, err)
+	serve(t, ln, routes.handler())
 }
 
 // serve serves handler on ln until the test ends.

@@ -15,6 +15,8 @@ import (
 	"github.com/hubloo/remember/internal/agent/claudecode"
 	"github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/internal/machine"
+	"github.com/hubloo/remember/internal/project"
+	"github.com/hubloo/remember/internal/project/projecttest"
 	"github.com/hubloo/remember/pkg/kit/cli"
 )
 
@@ -31,8 +33,8 @@ func run(t *testing.T, args []string, agents ...agent.New) result {
 	return runWith(t, nil, args, agents...)
 }
 
-// runWith runs the program with stdin as its input.
-func runWith(t *testing.T, stdin *bytes.Buffer, args []string, agents ...agent.New) result {
+// runWith runs the program with stdin as its input, an empty one when nil.
+func runWith(t *testing.T, stdin io.Reader, args []string, agents ...agent.New) result {
 	t.Helper()
 	return runDeps(t, stdin, args, deps(t, agents...))
 }
@@ -49,13 +51,15 @@ func deps(t *testing.T, agents ...agent.New) machine.Deps {
 	return machine.Deps{Agents: agents, Executable: func() (string, error) { return program, nil }}
 }
 
-// runDeps runs the program with the commands of a machine of deps, and stdin as its input.
-func runDeps(t *testing.T, stdin *bytes.Buffer, args []string, deps machine.Deps) result {
+// runDeps runs the program with the commands of a machine of deps, and stdin as its input, an
+// empty one when nil.
+func runDeps(t *testing.T, stdin io.Reader, args []string, deps machine.Deps) result {
 	t.Helper()
 	root := cli.Program{Name: "remember", Commands: machine.Commands(deps)}.Command()
-	if stdin != nil {
-		root.SetIn(stdin)
+	if stdin == nil {
+		stdin = &bytes.Buffer{}
 	}
+	root.SetIn(stdin)
 	var out, errOut bytes.Buffer
 	root.SetArgs(args)
 	root.SetOut(&out)
@@ -132,4 +136,18 @@ func (f *failAfter) Write(p []byte) (int, error) {
 	}
 	f.n--
 	return len(p), nil
+}
+
+// golang is the project of the working folder of inProject.
+var golang = project.Project{Key: "github.com/golang/go", Organization: "github.com/golang", Name: "go"}
+
+// inProject makes the working folder of the test a clone of golang.
+func inProject(t *testing.T) {
+	t.Helper()
+	// The git of the commands reads no configuration of whoever runs the tests either.
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	dir := projecttest.Repository(t)
+	projecttest.Exec(t, dir, "remote", "add", "origin", "https://github.com/golang/go.git")
+	t.Chdir(dir)
 }
