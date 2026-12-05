@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/hubloo/remember/internal/jobs"
 	"github.com/hubloo/remember/internal/model"
 	"github.com/hubloo/remember/internal/search"
 	"github.com/hubloo/remember/internal/store"
@@ -71,7 +72,9 @@ func (w *writer) ask(ctx context.Context, t Trace) (Entry, bool, error) {
 	if err != nil {
 		return Entry{}, false, err
 	}
-	resp, err := w.model.Complete(ctx, model.Request{
+	// The recall and remember, which an agent waits for, go before the journal; the ends of the
+	// sessions, which wait for the journal of their turns, after it.
+	resp, err := w.model.Complete(jobs.WithPriority(ctx, jobs.PriorityJournal), model.Request{
 		System:          system,
 		Prompt:          input,
 		MaxOutputTokens: maxOutputTokens,
