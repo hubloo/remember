@@ -101,10 +101,11 @@ func (r *traces) Delete(ctx context.Context, person, id int64) error {
 	if err := r.conn.Outside(ctx); err != nil {
 		return err
 	}
-	if _, err := r.conn.ExecContext(ctx, "DELETE FROM traces WHERE id = ? AND person_id = ?", id, person); err != nil {
+	result, err := r.conn.ExecContext(ctx, "DELETE FROM traces WHERE id = ? AND person_id = ?", id, person)
+	if err != nil {
 		return fmt.Errorf("delete a trace: %w", err)
 	}
-	return nil
+	return affected(result, "delete a trace", journal.ErrTraceNotFound)
 }
 
 func (r *traces) Pending(ctx context.Context, person int64, session records.SessionKey) (int, error) {

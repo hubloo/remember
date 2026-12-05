@@ -101,12 +101,11 @@ func (w *writer) complete(ctx context.Context, t Trace, budget int) (model.Respo
 	return resp, nil
 }
 
-// keep writes e and its document when written, and deletes the trace id, in the unit of work tx.
+// keep deletes the trace id, and writes e and its document when written, in the unit of work tx.
 // A trace no longer pending was written by another run since it was read: nothing is written
-// twice.
+// twice. Deleting first tells it without reading the trace again under the lock of the write.
 func (w *writer) keep(ctx context.Context, tx store.Tx, person, id int64, e Entry, written bool) error {
-	traces := w.traces(tx)
-	if _, err := traces.Get(ctx, person, id); err != nil {
+	if err := w.traces(tx).Delete(ctx, person, id); err != nil {
 		return err
 	}
 	if written {
@@ -119,5 +118,5 @@ func (w *writer) keep(ctx context.Context, tx store.Tx, person, id int64, e Entr
 			return err
 		}
 	}
-	return traces.Delete(ctx, person, id)
+	return nil
 }
