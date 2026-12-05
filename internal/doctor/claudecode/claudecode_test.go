@@ -434,3 +434,30 @@ func TestTheSetupCheckAsksToSetUpAgainOverTheMemoryAnOlderSetupTurnedOff(t *test
 	assert.Contains(t, result.Finding, "its own memory is off only in the sessions whose environment leaves it off")
 	assert.Equal(t, "run `remember setup claude-code` again", result.Fix)
 }
+
+func TestTheSetupCheckReadsTheVariableOfTheMemoryAsClaudeCodeDoes(t *testing.T) {
+	const memory = "\"autoMemoryEnabled\": false,\n  \"env\": {\n    \"CLAUDE_CODE_DISABLE_AUTO_MEMORY\": \"1\"\n  }"
+	for _, c := range []struct {
+		memory string
+		want   doctor.Status
+		fix    string
+	}{
+		{`"autoMemoryEnabled": false, "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "true"}`, doctor.StatusOK, ""},
+		{`"autoMemoryEnabled": true, "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}`, doctor.StatusOK, ""},
+		{
+			`"autoMemoryEnabled": false, "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": ""}`, doctor.StatusWarn,
+			"run `remember setup claude-code` again",
+		},
+	} {
+		home, _, settings := setUpRemember(t)
+		data, err := os.ReadFile(settings)
+		require.NoError(t, err)
+		require.Equal(t, 1, strings.Count(string(data), memory), string(data))
+		require.NoError(t, os.WriteFile(settings, []byte(strings.Replace(string(data), memory, c.memory, 1)), 0o600))
+
+		result := doctor.NewSetupCheck(claudecode.NewAgent(home)).Run(t.Context())
+
+		assert.Equal(t, c.want, result.Status, "%s: %s", c.memory, result.Finding)
+		assert.Equal(t, c.fix, result.Fix, c.memory)
+	}
+}
