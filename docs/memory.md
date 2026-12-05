@@ -90,6 +90,8 @@ it at its first turn, and keeps:
 - The journal writer takes the oldest pending traces, and asks the strong model for one entry each
   (the journal writer prompt). Then, in one unit of work, it writes the entry and its document in
   the index, and deletes the trace. A trivial turn only deletes its trace.
+- Each trace the writer journals, or finds trivial, wakes the work of the ends: an end that waited
+  for it follows at once, rather than at the next minute of the runner.
 - An entry keeps the session, the machine and the project of its trace; its `created_at` is when
   its turn ended (`ended_at`).
 

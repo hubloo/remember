@@ -26,15 +26,22 @@ import (
 	"github.com/hubloo/remember/internal/embedding/onnx"
 	"github.com/hubloo/remember/internal/jobs"
 	jobssqlite "github.com/hubloo/remember/internal/jobs/sqlite"
+	"github.com/hubloo/remember/internal/journal"
+	journalsqlite "github.com/hubloo/remember/internal/journal/sqlite"
 	keystorefile "github.com/hubloo/remember/internal/keystore/file"
+	"github.com/hubloo/remember/internal/knowledge"
+	knowledgesqlite "github.com/hubloo/remember/internal/knowledge/sqlite"
 	"github.com/hubloo/remember/internal/model"
 	"github.com/hubloo/remember/internal/model/claudecode"
 	"github.com/hubloo/remember/internal/person"
 	personsqlite "github.com/hubloo/remember/internal/person/sqlite"
 	"github.com/hubloo/remember/internal/recall"
+	"github.com/hubloo/remember/internal/recap"
 	"github.com/hubloo/remember/internal/records"
 	searchsqlite "github.com/hubloo/remember/internal/search/sqlite"
 	"github.com/hubloo/remember/internal/secret/sealed"
+	"github.com/hubloo/remember/internal/session"
+	sessionsqlite "github.com/hubloo/remember/internal/session/sqlite"
 	storesqlite "github.com/hubloo/remember/internal/store/sqlite"
 	"github.com/hubloo/remember/internal/transport"
 	"github.com/hubloo/remember/internal/transport/mtls"
@@ -72,6 +79,7 @@ func Modules(cfg config.Server, log zerolog.Logger) fx.Option {
 		// Every module that calls a model calls it bounded, the work in the background never
 		// holding the last call of a model, which the recall and remember keep.
 		jobs.BoundModels,
+		endsFollowTheJournal,
 		sqlite.Module,
 		storesqlite.Module,
 		sealed.Module,
@@ -82,6 +90,13 @@ func Modules(cfg config.Server, log zerolog.Logger) fx.Option {
 		jobssqlite.Module,
 		searchsqlite.Module,
 		recall.Module,
+		session.Module,
+		sessionsqlite.Module,
+		journal.Module,
+		journalsqlite.Module,
+		knowledge.Module,
+		knowledgesqlite.Module,
+		recap.Module,
 		model.Module,
 		claudecode.Module,
 		embedding.Module,

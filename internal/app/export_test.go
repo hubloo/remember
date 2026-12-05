@@ -58,3 +58,6 @@ var WatchEmbedder = watchEmbedder
 
 // Size writes a number of bytes.
 var Size = size
+
+// WakeEnds returns a journal writer that wakes the work of the ends after each entry it writes.
+var WakeEnds = wakeEnds
