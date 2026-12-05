@@ -58,7 +58,9 @@ implementation brings its own SQL and migrations, and passes the same contract s
   `person_id INTEGER NOT NULL REFERENCES people (id) ON DELETE CASCADE`, indexed, so that removing a
   person removes all of it. A person id is an `int64` in Go. The people domain (`internal/person`)
   owns the repository over `people`, and adds the machines and the pairing codes in its own
-  migrations.
+  migrations. The one table outside the people is `job_attempts`, where the runner of the work in
+  the background keeps the failures of each piece of work by its key: it holds nothing of what the
+  work holds (memory.md).
 - **One sequence of identifiers** for everything the agent sees (journal entries, session summaries,
   threads, facts): a plain number, never reused, so that `get 88123` needs no kind. The repository
   gives the identifiers; a record that comes with one is refused, so a caller can never probe the
