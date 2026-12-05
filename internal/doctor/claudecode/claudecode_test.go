@@ -391,7 +391,11 @@ case "$1 $2" in
 esac
 `
 
-func TestStatusKnowsAProgramOfAnyNameThatSetupInstalled(t *testing.T) {
+// setUpRemember sets Remember up in Claude Code, its settings in a folder the user moved them to,
+// with a program of a name other than remember; it returns the home of Remember, the program and
+// the file of the settings.
+func setUpRemember(t *testing.T) (config.Home, string, string) {
+	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	moved := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", moved)
@@ -404,9 +408,29 @@ func TestStatusKnowsAProgramOfAnyNameThatSetupInstalled(t *testing.T) {
 	folders := agent.Folders{Home: os.Getenv("HOME"), Config: moved, State: home.Agents()}
 	_, err := agentclaudecode.NewWith(folders, agentclaudecode.Options{Binary: claude}).Setup(t.Context(), agent.SetupOptions{Program: program})
 	require.NoError(t, err)
+	return home, program, filepath.Join(moved, "settings.json")
+}
+
+func TestStatusKnowsAProgramOfAnyNameThatSetupInstalled(t *testing.T) {
+	home, program, _ := setUpRemember(t)
 
 	result := doctor.NewSetupCheck(claudecode.NewAgent(home)).Run(t.Context())
 
 	assert.Equal(t, doctor.StatusOK, result.Status, result.Finding)
 	assert.Contains(t, result.Finding, program)
+}
+
+func TestTheSetupCheckAsksToSetUpAgainOverTheMemoryAnOlderSetupTurnedOff(t *testing.T) {
+	home, _, settings := setUpRemember(t)
+	const variable = ",\n  \"env\": {\n    \"CLAUDE_CODE_DISABLE_AUTO_MEMORY\": \"1\"\n  }"
+	data, err := os.ReadFile(settings)
+	require.NoError(t, err)
+	require.Equal(t, 1, strings.Count(string(data), variable), string(data))
+	require.NoError(t, os.WriteFile(settings, []byte(strings.Replace(string(data), variable, "", 1)), 0o600))
+
+	result := doctor.NewSetupCheck(claudecode.NewAgent(home)).Run(t.Context())
+
+	assert.Equal(t, doctor.StatusWarn, result.Status, result.Finding)
+	assert.Contains(t, result.Finding, "its own memory is off only in the sessions whose environment leaves it off")
+	assert.Equal(t, "run `remember setup claude-code` again", result.Fix)
 }

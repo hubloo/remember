@@ -54,6 +54,10 @@ func (c setupCheck) Run(ctx context.Context) Result {
 	if status.Outdated {
 		return Warn(c.agent.Title()+" runs Remember"+where+", but its hooks of Remember are not those this setup installs", fix+" again")
 	}
+	if status.MemoryOutdated {
+		return Warn(c.agent.Title()+" runs Remember"+where+", but its own memory is off only in the sessions whose environment "+
+			"leaves it off: the two may remember twice", fix+" again")
+	}
 	if !status.MemoryOff {
 		return Warn(c.agent.Title()+" runs Remember"+where+", but its own memory is on: the two would remember twice", fix)
 	}

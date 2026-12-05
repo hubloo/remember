@@ -88,6 +88,18 @@ func TestSetupCheckAsksToSetUpAgainOverTheHooksOfAnOlderSetup(t *testing.T) {
 		"run `remember setup claude-code` again"), result)
 }
 
+func TestSetupCheckAsksToSetUpAgainOverTheMemoryAnOlderSetupTurnedOff(t *testing.T) {
+	t.Parallel()
+	status := setUp(program(t))
+	status.MemoryOff = false
+	status.MemoryOutdated = true
+
+	result := doctor.NewSetupCheck(withStatus(t, status, nil)).Run(t.Context())
+
+	assert.Equal(t, doctor.Warn("Claude Code runs Remember ("+settingsFile+"), but its own memory is off only in the sessions whose "+
+		"environment leaves it off: the two may remember twice", "run `remember setup claude-code` again"), result)
+}
+
 func TestSetupCheckWarnsOfTheMemoryOfTheAgentOn(t *testing.T) {
 	t.Parallel()
 	status := setUp(program(t))
