@@ -52,7 +52,7 @@ func (s *Server) search(ctx context.Context, _ *sdk.CallToolRequest, in searchIn
 	if text == "" {
 		return refuse("give a query: the words to look for"), nil, nil
 	}
-	query := Query{Text: text, Project: s.project, In: scope(in.Project), Limit: searchLimit}
+	query := Query{Text: text, Project: s.project, In: Scope(in.Project), Limit: SearchLimit}
 	hits, err := s.memory.Search(ctx, query)
 	// Only a project the agent named can be unknown: the memory searches the one of the session
 	// even before it knows it, and fails otherwise.
@@ -60,12 +60,12 @@ func (s *Server) search(ctx context.Context, _ *sdk.CallToolRequest, in searchIn
 		return refuse(s.knownProjects(ctx, query.In)), nil, nil
 	}
 	if err != nil {
-		return s.failure(ctx, "search", err, reading), nil, nil
+		return s.failure(ctx, "search", err, Reading), nil, nil
 	}
 	if len(hits) == 0 {
-		return answer(nothingFound(query)), nil, nil
+		return answer(NothingFound(query)), nil, nil
 	}
-	return answer(hitLines(hits)), nil, nil
+	return answer(HitLines(hits)), nil, nil
 }
 
 // knownProjects answers a search in a project the memory does not know with the ones it knows, so
@@ -75,14 +75,14 @@ func (s *Server) knownProjects(ctx context.Context, name string) string {
 	known, err := s.memory.Projects(ctx)
 	if err != nil {
 		s.logFailure(ctx, "search", err)
-		return unknownProject(name)
+		return UnknownProject(name)
 	}
-	return knownProjects(name, known)
+	return KnownProjects(name, known)
 }
 
-// scope is the In of a query for the project the agent named: none, one by its name, or all,
-// however it wrote the word.
-func scope(project string) string {
+// Scope is the In of a query for the project named: none, one by its name, or AllProjects,
+// however the word all is written.
+func Scope(project string) string {
 	project = strings.TrimSpace(project)
 	if strings.EqualFold(project, AllProjects) {
 		return AllProjects

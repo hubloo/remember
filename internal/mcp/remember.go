@@ -76,21 +76,21 @@ func (s *Server) remember(ctx context.Context, _ *sdk.CallToolRequest, in rememb
 	}
 	done, err := s.memory.Remember(ctx, Fact{Statement: statement, Why: why, Replaces: in.Replaces, Project: s.project})
 	if errors.Is(err, ErrNotFound) && in.Replaces != 0 {
-		return refuse(ref(in.Replaces) + " is not in the memory; nothing was written"), nil, nil
+		return refuse(Ref(in.Replaces) + " is not in the memory; nothing was written"), nil, nil
 	}
 	if err != nil {
-		return s.failure(ctx, "remember", err, writing), nil, nil
+		return s.failure(ctx, "remember", err, Writing), nil, nil
 	}
-	return answer(remembered(done)), nil, nil
+	return answer(done.String()), nil, nil
 }
 
 func (s *Server) forget(ctx context.Context, id ID) *sdk.CallToolResult {
 	err := s.memory.Forget(ctx, id)
 	if errors.Is(err, ErrNotFound) {
-		return refuse(ref(id) + " is not in the memory; nothing was forgotten")
+		return refuse(Ref(id) + " is not in the memory; nothing was forgotten")
 	}
 	if err != nil {
-		return s.failure(ctx, "remember", err, forgetting)
+		return s.failure(ctx, "remember", err, Forgetting)
 	}
-	return answer(forgotten(id))
+	return answer(Forgotten(id))
 }

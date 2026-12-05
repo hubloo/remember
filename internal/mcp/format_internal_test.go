@@ -43,26 +43,26 @@ func TestHitLinesAreOneLineEach(t *testing.T) {
 		{Item: Item{ID: 88123, Kind: "entry", Place: Place{Name: "remember"}, Date: written}, Line: ""},
 	}
 
-	assert.Equal(t, "#1204 (fact · user · 2026-11-30) Prefers tabs over spaces\n#88123 (entry · remember · 2026-11-30)", hitLines(hits))
+	assert.Equal(t, "#1204 (fact · user · 2026-11-30) Prefers tabs over spaces\n#88123 (entry · remember · 2026-11-30)", HitLines(hits))
 }
 
 func TestHitLinesStopAtTheLimit(t *testing.T) {
-	hits := make([]Hit, 0, searchLimit+3)
-	for i := range searchLimit + 3 {
+	hits := make([]Hit, 0, SearchLimit+3)
+	for i := range SearchLimit + 3 {
 		hits = append(hits, Hit{Item: Item{ID: ID(i + 1)}, Line: "line " + strconv.Itoa(i+1)})
 	}
 
-	lines := strings.Split(hitLines(hits), "\n")
+	lines := strings.Split(HitLines(hits), "\n")
 
-	assert.Len(t, lines, searchLimit)
-	assert.Equal(t, "#10 line 10", lines[searchLimit-1])
+	assert.Len(t, lines, SearchLimit)
+	assert.Equal(t, "#10 line 10", lines[SearchLimit-1])
 }
 
 func TestAHitLineIsCutAtTheLimit(t *testing.T) {
 	long := strings.Repeat("é", lineLimit-10) + " " + strings.Repeat("日本", 20)
 	hits := []Hit{{Item: Item{ID: 1}, Line: long}, {Item: Item{ID: 2}, Line: strings.Repeat("ü", lineLimit)}}
 
-	lines := strings.Split(hitLines(hits), "\n")
+	lines := strings.Split(HitLines(hits), "\n")
 
 	cut := strings.TrimPrefix(lines[0], "#1 ")
 	assert.Equal(t, lineLimit, utf8.RuneCountInString(cut))
@@ -75,17 +75,17 @@ func TestAHitLineIsCutAtTheLimit(t *testing.T) {
 func TestNothingFoundSaysWhereItLooked(t *testing.T) {
 	here := project.Project{Key: "github.com/hubloo/remember", Organization: "github.com/hubloo", Name: "remember"}
 
-	assert.Equal(t, `nothing found in this project; try other words, or project "all"`, nothingFound(Query{Project: here}))
-	assert.Equal(t, `nothing found; try other words, or project "all"`, nothingFound(Query{}), "a session in no project")
-	assert.Equal(t, "nothing found in any project; try other words", nothingFound(Query{Project: here, In: AllProjects}))
-	assert.Equal(t, `nothing found in colony; try other words, or project "all"`, nothingFound(Query{Project: here, In: "colony"}))
+	assert.Equal(t, `nothing found in this project; try other words, or project "all"`, NothingFound(Query{Project: here}))
+	assert.Equal(t, `nothing found; try other words, or project "all"`, NothingFound(Query{}), "a session in no project")
+	assert.Equal(t, "nothing found in any project; try other words", NothingFound(Query{Project: here, In: AllProjects}))
+	assert.Equal(t, `nothing found in colony; try other words, or project "all"`, NothingFound(Query{Project: here, In: "colony"}))
 }
 
 func TestAnUnknownProjectGetsTheKnownOnes(t *testing.T) {
 	assert.Equal(t, `no project named "colonie"; the projects the memory knows: colony, remember`,
-		knownProjects("colonie", []string{"colony", "remember"}))
-	assert.Equal(t, `no project named "colony"; the memory knows no project yet`, knownProjects("colony", nil))
-	assert.Equal(t, `no project named "colony"`, unknownProject("colony"), "when the memory cannot list them")
+		KnownProjects("colonie", []string{"colony", "remember"}))
+	assert.Equal(t, `no project named "colony"; the memory knows no project yet`, KnownProjects("colony", nil))
+	assert.Equal(t, `no project named "colony"`, UnknownProject("colony"), "when the memory cannot list them")
 }
 
 func TestTheKnownProjectsAreCapped(t *testing.T) {
@@ -94,7 +94,7 @@ func TestTheKnownProjectsAreCapped(t *testing.T) {
 		known = append(known, "p"+strconv.Itoa(i))
 	}
 
-	answer := knownProjects("x", known)
+	answer := KnownProjects("x", known)
 
 	assert.True(t, strings.HasSuffix(answer, ", p19, and 5 more"), answer)
 	assert.NotContains(t, answer, "p20")
@@ -117,17 +117,17 @@ func TestEntriesFollowTheOrderAsked(t *testing.T) {
 		"---\n" +
 		"#88123 (entry · remember · 2026-11-30)\n" +
 		"Moved the queue\n\nto one file per session."
-	assert.Equal(t, want, entries([]ID{1204, 5, 88123}, found))
+	assert.Equal(t, want, Entries([]ID{1204, 5, 88123}, found))
 }
 
 func TestAnEntryWithoutTextIsItsHead(t *testing.T) {
-	assert.Equal(t, "#3 (thread)", entries([]ID{3}, []Entry{{Item: Item{ID: 3, Kind: "thread"}, Text: " \n"}}))
+	assert.Equal(t, "#3 (thread)", Entries([]ID{3}, []Entry{{Item: Item{ID: 3, Kind: "thread"}, Text: " \n"}}))
 }
 
 func TestRememberedSaysWhatTheMemoryDid(t *testing.T) {
-	assert.Equal(t, "new #95001", remembered(Remembered{ID: 95001}))
-	assert.Equal(t, "already known as #1204", remembered(Remembered{ID: 1204, Known: true}))
-	assert.Equal(t, "new #95002, replaces #12", remembered(Remembered{ID: 95002, Replaced: 12}))
-	assert.Equal(t, "already known as #1204, replaces #12", remembered(Remembered{ID: 1204, Known: true, Replaced: 12}))
-	assert.Equal(t, "forgotten #12", forgotten(12))
+	assert.Equal(t, "new #95001", Remembered{ID: 95001}.String())
+	assert.Equal(t, "already known as #1204", Remembered{ID: 1204, Known: true}.String())
+	assert.Equal(t, "new #95002, replaces #12", Remembered{ID: 95002, Replaced: 12}.String())
+	assert.Equal(t, "already known as #1204, replaces #12", Remembered{ID: 1204, Known: true, Replaced: 12}.String())
+	assert.Equal(t, "forgotten #12", Forgotten(12))
 }
