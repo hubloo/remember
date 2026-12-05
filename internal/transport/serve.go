@@ -50,6 +50,11 @@ var (
 	idleTimeout  = 2 * time.Minute
 )
 
+// shutdownTimeout bounds how long the stop of a listener waits for the requests running to end,
+// within the stop of the server, so that the modules that stop after it have their own time: the
+// requests still running then are cut.
+var shutdownTimeout = 10 * time.Second
+
 // Handler returns the handler of l: each request reaches the handler of l, or its join for a
 // joining machine, with the identity its transport proved in its context, or is refused, its
 // connection closed, before any route reads it. The context of a request ends once the time of its
@@ -139,6 +144,8 @@ func Serve(lc fx.Lifecycle, shutdowner fx.Shutdowner, l Listener, log zerolog.Lo
 			return nil
 		},
 		OnStop: func(ctx context.Context) error {
+			ctx, cancel := context.WithTimeout(ctx, shutdownTimeout)
+			defer cancel()
 			err := srv.Shutdown(ctx)
 			if err == nil {
 				return nil

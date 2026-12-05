@@ -25,3 +25,11 @@ func SetReadTimeout(d time.Duration) func() {
 	readTimeout = d
 	return func() { readTimeout = before }
 }
+
+// SetShutdownTimeout sets how long the stop of a listener waits for its requests until the test
+// ends, and returns the function that sets it back.
+func SetShutdownTimeout(d time.Duration) func() {
+	before := shutdownTimeout
+	shutdownTimeout = d
+	return func() { shutdownTimeout = before }
+}

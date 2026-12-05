@@ -420,6 +420,38 @@ func TestServeClosesTheConnectionOfABodyThatStalls(t *testing.T) {
 	}
 }
 
+func TestStopCutsTheRequestsThatOutliveItsOwnBound(t *testing.T) {
+	t.Cleanup(transport.SetShutdownTimeout(50 * time.Millisecond))
+	entered, release := make(chan struct{}), make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	tr, address := loopback(t, identifyAs(local))
+	lc := fxtest.NewLifecycle(t)
+	var logs syncBuffer
+	transport.Serve(lc, noShutdown{}, transport.Listener{Name: "socket", Transport: tr, Handler: http.HandlerFunc(
+		func(http.ResponseWriter, *http.Request) {
+			close(entered)
+			<-release
+		},
+	)}, zerolog.New(&logs))
+	lc.RequireStart()
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", address())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	_, err = io.WriteString(conn, "GET / HTTP/1.1\r\nHost: h\r\n\r\n")
+	require.NoError(t, err)
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the request never reached its handler")
+	}
+	began := time.Now()
+
+	require.NoError(t, lc.Stop(t.Context()), "a stop without a deadline of its own")
+
+	assert.Less(t, time.Since(began), 5*time.Second, "the listener does not take the whole stop of the server")
+	assert.Contains(t, logs.String(), `"message":"close the connections the stop left"`)
+}
+
 func TestStopClosesTheConnectionsOfRequestsThatOutliveIt(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	t.Cleanup(func() { close(release) })
