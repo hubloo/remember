@@ -160,6 +160,61 @@ func TestAUnitOfWorkThatCannotCommitKeepsNothing(t *testing.T) {
 	require.ErrorIs(t, err, store.ErrIDNotFound)
 }
 
+func TestARepositoryRunsWhatFollowsItsWritesOnceTheyAreKept(t *testing.T) {
+	db, s, owner := openNotes(t, notesSchema)
+	bound := sqlite.Bind(func(conn sqlite.Conn) sqlite.Conn { return conn })
+	outside := newNotes(sqlite.NewConn(db))
+	var seen []int
+	// seeing records how many notes the person has once kept, read outside the unit of work.
+	seeing := func() {
+		count, err := outside.Count(t.Context(), owner)
+		require.NoError(t, err)
+		seen = append(seen, count)
+	}
+	write := func(fail bool) error {
+		return s.WithTx(t.Context(), func(ctx context.Context, tx store.Tx) error {
+			conn := bound(tx)
+			if _, err := newNotes(conn).Add(ctx, owner); err != nil {
+				return err
+			}
+			conn.Kept(seeing)
+			conn.Kept(func() { seen = append(seen, -1) })
+			assert.Empty(t, seen, "nothing runs before the unit of work is kept")
+			if fail {
+				return errFailure
+			}
+			return nil
+		})
+	}
+
+	require.ErrorIs(t, write(true), errFailure)
+	assert.Empty(t, seen, "nothing runs for a unit of work undone")
+	require.NoError(t, write(false))
+	assert.Equal(t, []int{1, -1}, seen, "each runs once kept, in the order asked for")
+
+	seen = nil
+	sqlite.NewConn(db).Kept(seeing)
+	assert.Equal(t, []int{1}, seen, "outside units of work, at once")
+}
+
+func TestAUnitOfWorkThatCannotCommitRunsNothingThatFollowsIt(t *testing.T) {
+	_, s, owner := openNotes(t, `CREATE TABLE parents (id INTEGER PRIMARY KEY) STRICT;
+		CREATE TABLE notes (person_id INTEGER NOT NULL,
+			id INTEGER NOT NULL REFERENCES parents (id) DEFERRABLE INITIALLY DEFERRED) STRICT`)
+	bound := sqlite.Bind(func(conn sqlite.Conn) sqlite.Conn { return conn })
+	ran := false
+
+	err := s.WithTx(t.Context(), func(ctx context.Context, tx store.Tx) error {
+		conn := bound(tx)
+		conn.Kept(func() { ran = true })
+		_, err := newNotes(conn).Add(ctx, owner)
+		return err
+	})
+
+	require.ErrorContains(t, err, "commit a unit of work")
+	assert.False(t, ran)
+}
+
 // foreignTx is a unit of work of another Store.
 type foreignTx struct{}
 
