@@ -10,15 +10,8 @@ import (
 	"github.com/hubloo/remember/internal/agent"
 )
 
-const (
-	// serverName is the name of the MCP server of Remember among those of the user.
-	serverName = "remember"
-	// inSettings and inConfig name the two files Setup changes in the record: the settings of the
-	// user, which hold the hooks and the memory, and the configuration of Claude Code, which holds
-	// the MCP servers of the user.
-	inSettings = "settings"
-	inConfig   = "config"
-)
+// serverName is the name of the MCP server of Remember among those of the user.
+const serverName = "remember"
 
 var (
 	// memoryKey turns off the memory Claude Code keeps on its own, which Remember replaces.
@@ -28,11 +21,6 @@ var (
 	// memoryOff is the value of memoryKey that turns the memory off.
 	memoryOff = json.RawMessage("false")
 )
-
-// files are the files of Claude Code that Setup changes.
-type files struct {
-	settings, config *jsonFile
-}
 
 // settingsPath is the file of the settings of the user: in the folder of the settings of Claude
 // Code, ~/.claude unless the user moved it.
@@ -45,12 +33,21 @@ func (c *claudeCode) settingsPath() string {
 
 // configPath is the file of the configuration Claude Code keeps for the user, its MCP servers
 // among others: next to the folder of its settings, ~/.claude.json, unless the user moved them, in
-// it then.
+// it then. Remember only reads it: Claude Code writes it all the time, under a lock of its own,
+// and claude registers the server.
 func (c *claudeCode) configPath() string {
 	if c.folders.Config != "" {
 		return filepath.Join(c.folders.Config, ".claude.json")
 	}
 	return filepath.Join(c.folders.Home, ".claude.json")
+}
+
+// files are the files of Claude Code Setup reads: the settings, which it writes, and the
+// configuration, whose MCP server of Remember it reads.
+type files struct {
+	settings, config *jsonFile
+	// server is the MCP server of the name of Remember in the configuration; nil when there is none.
+	server json.RawMessage
 }
 
 func (c *claudeCode) readFiles() (*files, error) {
@@ -62,35 +59,23 @@ func (c *claudeCode) readFiles() (*files, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &files{settings: settings, config: config}, nil
-}
-
-// of returns the file a record names.
-func (f *files) of(name string) *jsonFile {
-	if name == inConfig {
-		return f.config
+	server, _, err := config.lookup(serverKey)
+	if err != nil {
+		return nil, err
 	}
-	return f.settings
+	return &files{settings: settings, config: config, server: server}, nil
 }
 
-// write writes the files Remember changed, and returns the names of those it wrote.
-func (f *files) write() ([]string, error) {
-	var written []string
-	for _, file := range []*jsonFile{f.settings, f.config} {
-		if !file.dirty {
-			continue
-		}
-		if err := file.write(); err != nil {
-			return written, err
-		}
-		written = append(written, file.name)
-	}
-	return written, nil
-}
-
-func (c *claudeCode) Setup(_ context.Context, options agent.SetupOptions) (agent.Change, error) {
+func (c *claudeCode) Setup(ctx context.Context, options agent.SetupOptions) (agent.Change, error) {
 	if !filepath.IsAbs(options.Program) {
 		return agent.Change{}, fmt.Errorf("%w: %q", agent.ErrInvalidProgram, options.Program)
+	}
+	cli, err := c.find()
+	if err != nil {
+		return agent.Change{}, err
+	}
+	if err := cli.check(ctx); err != nil {
+		return agent.Change{}, err
 	}
 	rec, _, err := c.readRecord()
 	if err != nil {
@@ -107,34 +92,53 @@ func (c *claudeCode) Setup(_ context.Context, options agent.SetupOptions) (agent
 	if err := installHooks(f.settings, rec, options.Program); err != nil {
 		return agent.Change{}, err
 	}
-	if err := rec.set(f, inSettings, memoryKey, memoryOff, nil); err != nil {
+	if err := rec.set(f.settings, memoryKey, memoryOff); err != nil {
 		return agent.Change{}, err
 	}
-	if err := rec.set(f, inConfig, serverKey, server(options.Program), rec.isServer); err != nil {
-		return agent.Change{}, err
+	if f.settings.dirty && !f.settings.exists {
+		rec.created(place{})
 	}
-	for _, file := range []string{inSettings, inConfig} {
-		if target := f.of(file); target.dirty && !target.exists {
-			rec.created(place{File: file})
+	register := !runs(f.server, options.Program)
+	if register {
+		if !rec.Registered && f.server != nil && !rec.isServer(f.server) {
+			rec.Replaced = f.server
 		}
+		rec.Registered = true
 	}
 	rec.Program, rec.Folder = options.Program, c.folders.Config
 	after, err := marshal(rec)
 	if err != nil {
 		return agent.Change{}, err
 	}
-	// The record is written first: files written without it would keep changes Remove could not
+	// The record is written first: files changed without it would keep changes Remove could not
 	// put back.
 	if string(after) != string(before) {
 		if err := c.writeRecord(after); err != nil {
 			return agent.Change{}, err
 		}
 	}
-	written, err := f.write()
-	return agent.Change{Files: written}, err
+	var written []string
+	if f.settings.dirty {
+		if err := f.settings.write(); err != nil {
+			return agent.Change{}, err
+		}
+		written = append(written, f.settings.name)
+	}
+	if register {
+		if f.server != nil {
+			if err := cli.unregister(ctx); err != nil {
+				return agent.Change{Files: written}, err
+			}
+		}
+		if err := cli.register(ctx, server(options.Program)); err != nil {
+			return agent.Change{Files: written}, err
+		}
+		written = append(written, f.config.name)
+	}
+	return agent.Change{Files: written}, nil
 }
 
-func (c *claudeCode) Remove(_ context.Context) (agent.Change, error) {
+func (c *claudeCode) Remove(ctx context.Context) (agent.Change, error) {
 	rec, found, err := c.readRecord()
 	if err != nil {
 		return agent.Change{}, err
@@ -143,30 +147,50 @@ func (c *claudeCode) Remove(_ context.Context) (agent.Change, error) {
 	if err != nil {
 		return agent.Change{}, err
 	}
+	// The server is Remember's when it runs the program Setup registered; without the record of
+	// Setup, when it runs any program of Remember.
+	unregister := found && rec.Registered && runs(f.server, rec.Program) || !found && rec.isServer(f.server)
+	var cli *claude
+	if unregister {
+		if cli, err = c.find(); err != nil {
+			return agent.Change{}, err
+		}
+	}
 	touched, err := removeHooks(f.settings, rec.ours)
 	if err != nil {
 		return agent.Change{}, err
 	}
 	if !found {
 		// Without the record of Setup, what Remember made is what held its own and holds nothing
-		// more once they are gone: its server, its hooks and their lists. The memory is left as it
-		// is, since nothing says what it was.
+		// more once they are gone: its hooks and their lists. The memory is left as it is, since
+		// nothing says what it was.
 		rec.Created = touched
-		if err := rec.forgetServer(f); err != nil {
-			return agent.Change{}, err
-		}
 	}
 	for _, s := range rec.Keys {
-		if err := s.restore(f.of(s.File)); err != nil {
+		if err := s.restore(f.settings); err != nil {
 			return agent.Change{}, err
 		}
 	}
-	if err := rec.prune(f); err != nil {
+	if err := rec.prune(f.settings); err != nil {
 		return agent.Change{}, err
 	}
-	written, err := f.write()
-	if err != nil {
-		return agent.Change{Files: written}, err
+	var written []string
+	if f.settings.dirty {
+		if err := f.settings.write(); err != nil {
+			return agent.Change{}, err
+		}
+		written = append(written, f.settings.name)
+	}
+	if unregister {
+		if err := cli.unregister(ctx); err != nil {
+			return agent.Change{Files: written}, err
+		}
+		if rec.Replaced != nil {
+			if err := cli.register(ctx, rec.Replaced); err != nil {
+				return agent.Change{Files: written}, err
+			}
+		}
+		written = append(written, f.config.name)
 	}
 	return agent.Change{Files: written}, c.deleteRecord()
 }
@@ -183,27 +207,28 @@ func server(program string) json.RawMessage {
 	return data
 }
 
-// isServer says whether an entry of the MCP servers runs the server of Remember.
-func (r *record) isServer(raw json.RawMessage) bool {
-	var entry struct {
-		Command string   `json:"command"`
-		Args    []string `json:"args"`
-	}
-	if json.Unmarshal(raw, &entry) != nil {
-		return false
-	}
-	return slices.Equal(entry.Args, []string{"mcp"}) && r.isProgram(entry.Command)
+// serverEntry is what Remember reads of an MCP server of the user.
+type serverEntry struct {
+	Command string   `json:"command"`
+	Args    []string `json:"args"`
 }
 
-// forgetServer removes the MCP server of Remember when it is there.
-func (r *record) forgetServer(f *files) error {
-	value, ok, err := f.config.lookup(serverKey)
-	if err != nil || !ok || !r.isServer(value) {
-		return err
+// runOf returns the program an MCP server runs `<program> mcp` of; empty for any other server.
+func runOf(raw json.RawMessage) string {
+	var entry serverEntry
+	if raw == nil || json.Unmarshal(raw, &entry) != nil || !slices.Equal(entry.Args, []string{"mcp"}) {
+		return ""
 	}
-	if _, err := f.config.store(serverKey, nil); err != nil {
-		return err
-	}
-	r.Created = append(r.Created, place{File: inConfig, Path: serverKey[:1]})
-	return nil
+	return entry.Command
+}
+
+// runs says whether an MCP server runs the server of a program.
+func runs(raw json.RawMessage, program string) bool {
+	run := runOf(raw)
+	return run != "" && run == program
+}
+
+// isServer says whether an MCP server runs the server of Remember.
+func (r *record) isServer(raw json.RawMessage) bool {
+	return r.isProgram(runOf(raw))
 }

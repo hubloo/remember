@@ -27,7 +27,7 @@ const lastAnswer = "The planner now keeps the beds without a crop, each as a row
 	"I added `TestPlanKeepsEmptyBeds` to cover it."
 
 func TestTheContract(t *testing.T) {
-	agenttest.Run(t, claudecode.New, agenttest.Samples{
+	agenttest.Run(t, newClaude(t, "2.1.340").agent, agenttest.Samples{
 		Input: func(moment agent.Moment, transcript string) string {
 			return input(t, moment, transcript, nil)
 		},
@@ -38,6 +38,7 @@ func TestTheContract(t *testing.T) {
 			write(t, filepath.Join(home, ".claude", "settings.json"), userSettings)
 			write(t, filepath.Join(home, ".claude.json"), userConfig)
 		},
+		Own: []string{".claude.json"},
 	})
 }
 

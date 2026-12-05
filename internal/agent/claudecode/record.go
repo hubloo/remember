@@ -32,17 +32,21 @@ type record struct {
 	// Created are the objects and lists Setup made to hold what it added, which Remove removes once
 	// they hold nothing more.
 	Created []place `json:"created,omitempty"`
+	// Registered says whether Setup registered the MCP server of Remember, which Remove
+	// unregisters while it runs Program; Replaced is the server of the same name it replaced,
+	// which Remove registers back then.
+	Registered bool            `json:"registered,omitempty"`
+	Replaced   json.RawMessage `json:"replaced,omitempty"`
 }
 
-// place is a key of one of the files, by its path from the top of the file; the file itself for
-// no path.
+// place is a key of the settings, by its path from the top of the file; the file itself for no
+// path.
 type place struct {
-	File string   `json:"file"`
 	Path []string `json:"path"`
 }
 
 func (p place) is(other place) bool {
-	return p.File == other.File && slices.Equal(p.Path, other.Path)
+	return slices.Equal(p.Path, other.Path)
 }
 
 // saved is a value Setup set and the value it replaced.
@@ -130,11 +134,8 @@ func (r *record) created(p place) {
 	}
 }
 
-// set sets a key of a file to a value, keeping what it was the first time Setup changed it. A
-// value of the key that is already Remember's own counts as no value, so that a program that moved
-// is never put back.
-func (r *record) set(f *files, file string, path []string, value json.RawMessage, own func(json.RawMessage) bool) error {
-	target := f.of(file)
+// set sets a key of the settings to a value, keeping what it was the first time Setup changed it.
+func (r *record) set(target *jsonFile, path []string, value json.RawMessage) error {
 	current, ok, err := target.lookup(path)
 	if err != nil {
 		return err
@@ -142,12 +143,12 @@ func (r *record) set(f *files, file string, path []string, value json.RawMessage
 	if ok && same(current, value) {
 		return nil
 	}
-	p := place{File: file, Path: path}
+	p := place{Path: path}
 	if i := slices.IndexFunc(r.Keys, func(s saved) bool { return s.is(p) }); i >= 0 {
 		r.Keys[i].After = value
 	} else {
 		s := saved{place: p, After: value}
-		if ok && (own == nil || !own(current)) {
+		if ok {
 			s.Before = current
 		}
 		r.Keys = append(r.Keys, s)
@@ -157,7 +158,7 @@ func (r *record) set(f *files, file string, path []string, value json.RawMessage
 		return err
 	}
 	if made != nil {
-		r.created(place{File: file, Path: made})
+		r.created(place{Path: made})
 	}
 	return nil
 }
@@ -178,11 +179,10 @@ func (s saved) restore(target *jsonFile) error {
 }
 
 // prune removes the places Setup made that hold nothing more, the deepest first.
-func (r *record) prune(f *files) error {
+func (r *record) prune(target *jsonFile) error {
 	places := slices.Clone(r.Created)
 	slices.SortStableFunc(places, func(a, b place) int { return len(b.Path) - len(a.Path) })
 	for _, p := range places {
-		target := f.of(p.File)
 		if len(p.Path) == 0 {
 			if target.exists && len(target.root) == 0 {
 				target.dirty, target.gone = true, true

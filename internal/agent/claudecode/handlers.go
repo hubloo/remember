@@ -163,7 +163,7 @@ func installHooks(f *jsonFile, rec *record, program string) error {
 				return fmt.Errorf("%w: %s: the %s hooks are not a list", agent.ErrInvalidSettings, f.name, h.event)
 			}
 		} else {
-			rec.created(place{File: inSettings, Path: []string{hooksKey, h.event}})
+			rec.created(place{Path: []string{hooksKey, h.event}})
 		}
 		if err := all.setValue(h.event, append(groups, group)); err != nil {
 			return err
@@ -173,7 +173,7 @@ func installHooks(f *jsonFile, rec *record, program string) error {
 		return nil
 	}
 	if !existed {
-		rec.created(place{File: inSettings, Path: []string{hooksKey}})
+		rec.created(place{Path: []string{hooksKey}})
 	}
 	f.dirty = true
 	return f.root.setValue(hooksKey, all)
@@ -201,11 +201,11 @@ func removeHooks(f *jsonFile, ours func(command string) bool) ([]place, error) {
 		if err := all.setValue(event, groups); err != nil {
 			return nil, err
 		}
-		touched = append(touched, place{File: inSettings, Path: []string{hooksKey, event}})
+		touched = append(touched, place{Path: []string{hooksKey, event}})
 	}
 	if len(touched) == 0 {
 		return nil, nil
 	}
 	f.dirty = true
-	return append(touched, place{File: inSettings, Path: []string{hooksKey}}), f.root.setValue(hooksKey, all)
+	return append(touched, place{Path: []string{hooksKey}}), f.root.setValue(hooksKey, all)
 }

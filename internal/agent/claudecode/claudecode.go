@@ -13,8 +13,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"os/exec"
 
 	"github.com/hubloo/remember/internal/agent"
+	"github.com/hubloo/remember/pkg/kit/config"
 )
 
 // name is the name the command line knows Claude Code by.
@@ -22,11 +24,36 @@ const name = "claude-code"
 
 type claudeCode struct {
 	folders agent.Folders
+	binary  string
+	environ []string
+	// start runs claude: (*exec.Cmd).Run, but in the tests.
+	start func(cmd *exec.Cmd) error
+}
+
+// Options say how claude, which Setup and Remove run, runs.
+type Options struct {
+	// Binary is the claude that runs: when empty, "claude", found on the PATH or where its
+	// installers put it.
+	Binary string
+	// Environ is the environment claude runs in: that of the process when nil, with the folders of
+	// the agent.
+	Environ []string
 }
 
 // New returns Claude Code, its settings in the folder of folders: Config, or ~/.claude in Home.
 func New(folders agent.Folders) agent.Agent {
-	return &claudeCode{folders: folders}
+	return NewWith(folders, Options{})
+}
+
+// NewWith returns Claude Code, its settings in the folder of folders, run as opts say.
+func NewWith(folders agent.Folders, opts Options) agent.Agent {
+	if opts.Binary == "" {
+		opts.Binary = defaultBinary
+	}
+	if opts.Environ == nil {
+		opts.Environ = config.Environ()
+	}
+	return &claudeCode{folders: folders, binary: opts.Binary, environ: opts.Environ, start: (*exec.Cmd).Run}
 }
 
 func (c *claudeCode) Name() string {

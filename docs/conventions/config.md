@@ -97,6 +97,23 @@ removed:
   job never gets them from a shell. A server started by `remember serve` takes the environment of
   its shell, which the doctor keeps.
 
+## The claude of setup
+
+`remember setup` and its removal run `claude --version`, `claude mcp add-json --scope user remember`
+and `claude mcp remove --scope user remember`, so that Claude Code writes its own `.claude.json`
+under its lock. They find `claude` as the server does, on the `PATH` or where its installers put
+it, and run it from the home folder, with the environment of the command and these variables set or
+removed:
+
+- `HOME`: the home folder; `CLAUDE_CONFIG_DIR`: the folder of the settings when the user moved it,
+  removed otherwise.
+- `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `CLAUDE_CODE_ENABLE_TELEMETRY=0`, as in a model
+  call.
+- Removed: `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` and `CLAUDE_CODE_SSE_PORT`, as in a model call.
+
+Setup refuses a Claude Code older than 2.1.118, the first with `PostToolBatch` (`AGENT_TOO_OLD`),
+and one it does not find (`AGENT_NOT_FOUND`).
+
 ## The file of the server
 
 `config.yaml` sits in the home folder. Absent or empty, the server runs with the values below,
