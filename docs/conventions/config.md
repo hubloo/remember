@@ -62,7 +62,7 @@ path: one that breaks either is refused (`INVALID_HOME`).
 | `client/pairing.json`  | the server this machine is paired with, its pinned key, the machine (`0600`)            |
 | `client/recaps/`       | the last recap of each project                                                          |
 | `client/queue/`        | the queue of each session, until the server confirms it                                 |
-| `client/sessions/`     | the state of each session for its next hooks (`0600`), forgotten 7 days untouched       |
+| `client/sessions/`     | the state of each session, its recall included (`0600`), forgotten 7 days untouched     |
 | `client/hooks.log`     | the log of the hooks and of the MCP server of each session; `hooks.log.1` past 8 MiB    |
 | `client/agents/`       | what `remember setup` changed in the settings of each agent, for `--remove` to put back |
 
@@ -140,23 +140,41 @@ and one it does not find (`AGENT_NOT_FOUND`).
 `PostToolBatch`, `Stop` and `StopFailure`, and `SessionEnd`. Claude Code waits for each hook up to
 its timeout, 10 s, 30 at the end of a turn, but for the recall of a message and the end of a
 session, which it runs without waiting for them (`"async": true`, and `--async` on their command
-line): all they do is send to the server, which a server far away takes seconds to answer over a
-new connection. Told so by `--async`, they take 5 s for it, rather than the 300 ms of a recall and
-the second of an end that the agent waits for.
+line): all they do is talk to the server, which a server far away takes seconds to answer over a
+new connection. Told so by `--async`, each of their calls takes up to 5 s, rather than the 300 ms of
+a recall and the second of an end that the agent waits for.
 
 A message has two hooks, which Claude Code runs side by side. The one it waits for, `--local`, keeps
 the turn on the machine, and queues the turn before when the user interrupted it, without the
 server: it ends before the end of the turn can run, so that the queue keeps the turns in their
-order. The one it does not wait for, `--async`, starts the recall. The hook of a message without
-either flag, as an older setup installed it, does both, and waits for the server no longer than a
-recall; a remember that does not know the flags ignores them, and does both in each hook.
+order. The one it does not wait for, `--async --watch`, starts the recall, then watches it: it asks
+the server where the recall stands, 250 ms after each answer, until it is no longer pending, and
+keeps the answer in the state of the session (`client/sessions/`), for the actions to deliver. It
+watches for 50 s at most, under the 60 s setup gives it, and stops as soon as the state no longer
+awaits the recall: an action delivered it or let it go, or the session ended. A question the server
+leaves without an answer is asked again, and one it fails at (`INTERNAL`, `UNAVAILABLE`, any other
+5xx) up to 3 times; any other error it answers, `NOT_FOUND` included, is no recall. The answer kept
+holds 5 items at most, each text cut to 1 KiB, and as many as fit 16 KiB as the state writes them:
+a state holds 3 recalls at most, those of the turn before, of this one and of the next, under the
+64 KiB a state is read to.
 
-A `claude -p` that ends before the recall of its message started cancels its hook, as Claude Code
-does every async hook of a headless session that ends: that turn goes without its recall, and its
-trace is queued at its end all the same. The hook of the end of a session goes on after Claude Code
-exits. Setup run again brings the hooks an older one installed up to date, which `remember doctor`
-asks for until then. The setup of an older remember does not know these hooks for Remember's, and
-would add its own beside them: to go back to an older remember, run
+An action asks the server itself for a recall, unless the server took longer to start it than the
+300 ms an action gives a question: that server is too far for the actions, which deliver the answer
+the hook of the message kept, with no call of their own. A near server's settled answer counts over
+the answer kept, which stands in for a question the server leaves without one: a record forgotten
+since is not delivered. The hook told `--async` without `--watch`, as an older setup installed it
+with a timeout of 10 s, does not watch, and leaves the questions to the actions. The hook of a
+message without any flag, as a still older setup installed it, does what both do but the watch, and
+waits for the server no longer than a recall; a remember that does not know the flags ignores them,
+and does it in each hook.
+
+A `claude -p` that ends before the hook of its message is done cancels it, as Claude Code does every
+async hook of a headless session that ends. The state stays whole, written only by replacing its
+file: that turn goes without its recall when the server is far, the actions of a near one ask for
+it, and its trace is queued at its end all the same. The hook of the end of a session goes on after
+Claude Code exits. Setup run again brings the hooks an older one installed up to date, which
+`remember doctor` asks for until then. The setup of an older remember does not know these hooks for
+Remember's, and would add its own beside them: to go back to an older remember, run
 `remember setup claude-code --remove` with this one first.
 
 ## The file of the server

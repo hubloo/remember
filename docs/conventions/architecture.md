@@ -41,9 +41,10 @@ before any route.
    recall, which the agent does not wait for. The server rewrites it into search queries with the
    fast model, searches the memory (full text and embeddings, fused by rank), and lets the strong
    model pick 0 to 3 entries, each with what it changes for this message.
-3. **The agent's first actions**: the hook asks whether the recall of the turn is ready, and gives
-   it to the agent as added context when it is; a recall not delivered by the end of the turn waits
-   for the next one.
+3. **The agent's first actions**: the hook of the message waits for the recall to be ready, and
+   keeps it on the machine; the hook of an action gives it to the agent as added context, asking the
+   server itself only when the server is near enough. A recall not delivered by the end of the turn
+   waits for the next one.
 4. **The end of the turn**: the hook builds the turn trace (the message, the actions trimmed, the
    answer), removes the secrets it recognizes, queues it and sends the queue. The server writes one
    journal entry with the strong model, or none for a trivial turn, then deletes the raw trace.
