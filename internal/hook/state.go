@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -101,6 +102,59 @@ func (h *Hooks) removeState(session string) error {
 		return fmt.Errorf("remove the state of the session: %w", err)
 	}
 	return nil
+}
+
+// The states the start of a session forgets: those of the sessions no hook touched for staleState,
+// such as one that crashed before its end, at most maxSwept at a start, so that the folder never
+// grows without end and a start never spends long on it.
+const (
+	staleState = 7 * 24 * time.Hour
+	maxSwept   = 100
+)
+
+// userID returns the user the hooks run as, the one whose states they forget.
+var userID = os.Getuid
+
+// sweepStates forgets the states of the sessions no hook touched for staleState, but the state of
+// session: the regular files of the user alone, never a link, at most maxSwept. It returns how
+// many it forgot.
+func (h *Hooks) sweepStates(ctx context.Context, session string) (int, error) {
+	entries, err := os.ReadDir(h.sessions)
+	if err != nil {
+		return 0, ignoreMissing(err)
+	}
+	unlock, err := lock(ctx, filepath.Join(h.sessions, lockFile))
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
+	before := h.now().Add(-staleState)
+	forgot := 0
+	for _, e := range entries {
+		if forgot == maxSwept || ctx.Err() != nil {
+			break
+		}
+		name := e.Name()
+		if !e.Type().IsRegular() || name == session+".json" || (filepath.Ext(name) != ".json" && !strings.HasPrefix(name, tempPrefix)) {
+			continue
+		}
+		path := filepath.Join(h.sessions, name)
+		info, err := os.Lstat(path)
+		if err != nil || !stale(info, before) {
+			continue
+		}
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return forgot, fmt.Errorf("forget a state: %w", err)
+		}
+		forgot++
+	}
+	return forgot, nil
+}
+
+// stale says whether info is that of a regular file of the user changed last before before.
+func stale(info fs.FileInfo, before time.Time) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && info.Mode().IsRegular() && int64(st.Uid) == int64(userID()) && info.ModTime().Before(before)
 }
 
 // lock takes the lock of path, made when missing, and returns its release. The kernel releases it
