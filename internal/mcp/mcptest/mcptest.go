@@ -185,6 +185,17 @@ func Run(t *testing.T, open func(t *testing.T) mcp.Memory) {
 		require.ErrorIs(t, err, mcp.ErrUnknownProject)
 	})
 
+	t.Run("refuses a project named while it knows no project", func(t *testing.T) {
+		memory := open(t)
+
+		_, err := memory.Search(t.Context(), mcp.Query{Text: "zanzibar", Project: here, In: "no-such-project", Limit: 10})
+		require.ErrorIs(t, err, mcp.ErrUnknownProject)
+		known, err := memory.Projects(t.Context())
+
+		require.NoError(t, err)
+		assert.Empty(t, known)
+	})
+
 	t.Run("lists the projects a search can name", func(t *testing.T) {
 		memory := open(t)
 		remember(t, memory, here, 1)

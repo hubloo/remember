@@ -127,8 +127,7 @@ type Memory interface {
 	// fails, with ErrUnknownProject.
 	Search(ctx context.Context, query Query) ([]Hit, error)
 	// Projects returns the projects the memory knows, each as an In of Search takes it: its name,
-	// or its key when several projects share the name. The search of the server answers them for
-	// a name it does not know; there is no route of its own.
+	// or its key when several projects share the name; none while the memory knows no project.
 	Projects(ctx context.Context) ([]string, error)
 	// Get returns the entries of the identifiers, in any order, leaving out those that name
 	// nothing the memory holds.
