@@ -93,7 +93,9 @@ type Machine struct {
 	KeyId string `protobuf:"bytes,3,opt,name=key_id,json=keyId,proto3" json:"key_id,omitempty"`
 	// When it joined; for the machine of the server, when the server first started.
 	JoinedAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=joined_at,json=joinedAt,proto3" json:"joined_at,omitempty"`
-	// When it made its last request; unset when it made none since it joined.
+	// When it made its last request, to the minute: the server records the first request of a
+	// machine, then none of its requests until a minute has passed. Unset when it made none since it
+	// joined. Each request of the socket is one of the machine of the server.
 	LastSeenAt    *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=last_seen_at,json=lastSeenAt,proto3" json:"last_seen_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
