@@ -2,6 +2,7 @@
 package capturetest
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -302,6 +303,25 @@ func RunSecretFilter(t *testing.T, newFilter func(t *testing.T) capture.SecretFi
 		assert.Equal(t, capture.DroppedOutput, output)
 	})
 
+	t.Run("redacts the secrets of the JSON a command printed in the output of a tool", func(t *testing.T) {
+		cleaner := capture.NewCleaner(newFilter(t), capture.Budgets{})
+		password := "xK9&mP2q" + "-fake"
+		printed := encode(t, map[string]string{"password": password})
+		for _, stdout := range []string{
+			printed,
+			encode(t, map[string]string{"config": printed}),
+			encode(t, map[string]string{"config": encode(t, map[string]string{"config": printed})}),
+		} {
+			output := encode(t, map[string]any{"stdout": stdout, "stderr": "", "interrupted": false})
+
+			_, cleaned := cleaner.Action(`{"command":"cat config.json"}`, output)
+
+			assert.Contains(t, cleaned, capture.Marker("password"), stdout)
+			assert.NotContains(t, cleaned, password[:4], stdout)
+			assert.NotContains(t, cleaned, password[4:], stdout)
+		}
+	})
+
 	t.Run("finds no secret file in the input of a tool on other files", func(t *testing.T) {
 		filter := newFilter(t)
 		for _, input := range []string{
@@ -313,4 +333,14 @@ func RunSecretFilter(t *testing.T, newFilter func(t *testing.T) capture.SecretFi
 			assert.False(t, filter.NamesSecretFile(input), input)
 		}
 	})
+}
+
+// encode returns the JSON of value, as a tool or a command prints it.
+func encode(t *testing.T, value any) string {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	return string(encoded)
 }

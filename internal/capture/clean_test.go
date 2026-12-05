@@ -30,6 +30,43 @@ func TestActionRedactsTheInputAndTheOutput(t *testing.T) {
 	assert.Equal(t, "token [redacted fake] saved", output)
 }
 
+func TestActionRedactsEachStringOfAJSONDecoded(t *testing.T) {
+	cleaner := capture.NewCleaner(fakeFilter{}, capture.Budgets{})
+	for _, c := range []struct{ name, text, want string }{
+		{"an object", `{"command":"login s\u0033cret"}`, `{"command":"login [redacted fake]"}`},
+		{"an array", `["s\u0033cret", 1.50, true, null]`, `["[redacted fake]",1.50,true,null]`},
+		{"a string", `"s\u0033cret"`, `"[redacted fake]"`},
+		{"json in a string", `{"stdout":"{\"token\":\"s\\u0033cret\"}"}`, `{"stdout":"{\"token\":\"[redacted fake]\"}"}`},
+		{
+			"json in json in a string", `{"stdout":"{\"config\":\"{\\\"token\\\":\\\"s\\\\u0033cret\\\"}\"}"}`,
+			`{"stdout":"{\"config\":\"{\\\"token\\\":\\\"[redacted fake]\\\"}\"}"}`,
+		},
+		{"the order of the keys", `{"b":"s\u0033cret","a":1}`, `{"b":"[redacted fake]","a":1}`},
+		{"no html escape", `{"command":"a && b <c>"}`, `{"command":"a && b <c>"}`},
+	} {
+		input, output := cleaner.Action(c.text, c.text)
+
+		assert.Equal(t, c.want, input, c.name)
+		assert.Equal(t, c.want, output, c.name)
+	}
+}
+
+func TestActionRedactsAsATextWhatIsNoJSON(t *testing.T) {
+	cleaner := capture.NewCleaner(fakeFilter{}, capture.Budgets{})
+	for _, text := range []string{
+		`{"command":"login s3cret"} and more`,
+		`{"command":"login s3cret"`,
+		`[1, 2] s3cret`,
+		`"s3cret`,
+		"s3cret",
+		"",
+	} {
+		_, output := cleaner.Action("{}", text)
+
+		assert.Equal(t, strings.ReplaceAll(text, "s3cret", capture.Marker("fake")), output, text)
+	}
+}
+
 func TestActionTrimsTheInputAndTheOutputToTheirBudgets(t *testing.T) {
 	cleaner := capture.NewCleaner(fakeFilter{}, capture.Budgets{Input: 100, Output: 200})
 	long := strings.Repeat("x", 1000)

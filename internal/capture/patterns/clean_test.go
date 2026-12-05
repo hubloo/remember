@@ -1,6 +1,7 @@
 package patterns_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -77,6 +78,7 @@ func BenchmarkCleanerAction(b *testing.B) {
 	for _, c := range []struct{ name, output string }{
 		{"a megabyte of a turn", megabyte()},
 		{"a megabyte of first lines of private keys", strings.Repeat("-----BEGIN "+"PRIVATE KEY-----\n", (1<<20)/28)},
+		{"a megabyte of a turn in json", jsonOutput(b, megabyte())},
 	} {
 		b.Run(c.name, func(b *testing.B) {
 			b.SetBytes(int64(len(c.output)))
@@ -85,4 +87,14 @@ func BenchmarkCleanerAction(b *testing.B) {
 			}
 		})
 	}
+}
+
+// jsonOutput returns the response of the shell tool that printed stdout, as the agent gives it.
+func jsonOutput(b *testing.B, stdout string) string {
+	b.Helper()
+	output, err := json.Marshal(map[string]any{"stdout": stdout, "stderr": "", "interrupted": false})
+	if err != nil {
+		b.Fatalf("encode the output: %v", err)
+	}
+	return string(output)
 }
