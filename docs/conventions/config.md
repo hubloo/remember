@@ -80,9 +80,10 @@ network:
   keeps the name of its model, the server makes them again in the background, and a search uses the
   words alone for what is not made yet.
 - **The network**: `off` listens on the Unix socket alone, for the server's own account; `mtls`
-  serves the machines over TLS 1.3, each with the certificate it got at pairing; `cloudflare` serves
-  plain HTTP on the loopback for `cloudflared`, each request signed by the key of its machine.
-  `public_url` is the address the machines reach, which a pairing code carries.
+  serves the machines over TLS 1.3, each presenting a self-signed certificate of its own key, the
+  key it registered at pairing; `cloudflare` serves plain HTTP on the loopback for `cloudflared`,
+  each request signed by the key of its machine. `public_url` is the address the machines reach,
+  which a pairing code carries.
 - The recall is measured with Haiku for `fast` and Sonnet for `strong`: another model works, its
   quality unmeasured.
 
@@ -112,6 +113,6 @@ With a key, the server runs it with that key, and with `base_url` when the file 
 ## The pairing codes and the keys of the machines
 
 - A pairing code is used once and expires; it is never logged nor kept in clear: the server keeps a
-  hash of it.
+  hash of it, and returns it once, over the Unix socket, to the administration that made it.
 - The key of a machine (P-256) is made by `remember join`, in `client/` (`0600`), and never leaves
   the machine; the server keeps its public half.
