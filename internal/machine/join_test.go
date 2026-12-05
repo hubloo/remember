@@ -2,6 +2,7 @@ package machine_test
 
 import (
 	"bytes"
+	"errors"
 	"io/fs"
 	"net"
 	"os"
@@ -41,15 +42,61 @@ func TestJoinPairsTheMachineAndKeepsItsPairing(t *testing.T) {
 }
 
 func TestJoinNamesTheMachineAfterItsHost(t *testing.T) {
-	homes(t)
+	home := homes(t)
 	n := newNetwork(t, api{})
-	host, err := os.Hostname()
-	require.NoError(t, err)
 
 	r := run(t, []string{"join", n.code(t)})
 
 	require.Equal(t, 0, r.code, r.errOut)
 	assert.Contains(t, r.out, ", as "+host+", for ada.\n")
+	p, err := client.ReadPairing(home.ClientDir())
+	require.NoError(t, err)
+	assert.Equal(t, host, p.Machine.Name)
+}
+
+func TestJoinShowsALongHostNameShort(t *testing.T) {
+	home := homes(t)
+	n := newNetwork(t, api{})
+	long := "build-" + strings.Repeat("0123456789abcdef", 4) + ".local"
+	d := deps(t)
+	d.Hostname = func() (string, error) { return long, nil }
+
+	r := runDeps(t, nil, []string{"join", n.code(t)}, d)
+
+	require.Equal(t, 0, r.code, r.errOut)
+	assert.Contains(t, r.out, ", as "+long[:64]+"…, for ada.\n")
+	p, err := client.ReadPairing(home.ClientDir())
+	require.NoError(t, err)
+	assert.Equal(t, long, p.Machine.Name, "the server takes the whole name")
+}
+
+func TestJoinNeedsTheHostNameWithoutAName(t *testing.T) {
+	home := homes(t)
+	n := newNetwork(t, api{})
+	d := deps(t)
+	d.Hostname = func() (string, error) { return "", errors.New("no host name") }
+
+	r := runDeps(t, nil, []string{"join", n.code(t)}, d)
+
+	assert.Equal(t, cli.ExitMachine, r.code)
+	assert.Equal(t, "remember: read the name of this machine, or give one with --name: no host name\n", r.errOut)
+	assert.Nil(t, n.paired.Load(), "nothing was sent")
+	assert.NoDirExists(t, home.Dir, "no key was made")
+}
+
+func TestJoinRefusesAHostNameNoMachineMayHave(t *testing.T) {
+	home := homes(t)
+	n := newNetwork(t, api{})
+	d := deps(t)
+	d.Hostname = func() (string, error) { return strings.Repeat("a", 256), nil }
+
+	r := runDeps(t, nil, []string{"join", n.code(t)}, d)
+
+	assert.Equal(t, cli.ExitRefused, r.code)
+	assert.Contains(t, r.errOut, "INVALID_ARGUMENT: a machine is named with")
+	assert.Contains(t, r.errOut, "; give one with --name\n")
+	assert.Nil(t, n.paired.Load(), "nothing was sent")
+	assert.NoDirExists(t, home.Dir, "no key was made")
 }
 
 func TestJoinMakesANewKeyForEachJoin(t *testing.T) {

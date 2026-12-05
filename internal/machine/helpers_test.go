@@ -42,13 +42,20 @@ func runWith(t *testing.T, stdin io.Reader, args []string, agents ...agent.New) 
 // program is the path the tests give for the remember that runs, which setup plugs into the agent.
 const program = "/opt/remember/bin/remember"
 
-// deps are the agents, Claude Code alone, which runs a fake claude, unless given, and program.
+// host is the host name the tests give for the machine, whatever the name of the one they run on.
+const host = "studio.local"
+
+// deps are the agents, Claude Code alone, which runs a fake claude, unless given, program and host.
 func deps(t *testing.T, agents ...agent.New) machine.Deps {
 	t.Helper()
 	if len(agents) == 0 {
 		agents = []agent.New{claudeCode(t, supported)}
 	}
-	return machine.Deps{Agents: agents, Executable: func() (string, error) { return program, nil }}
+	return machine.Deps{
+		Agents:     agents,
+		Executable: func() (string, error) { return program, nil },
+		Hostname:   func() (string, error) { return host, nil },
+	}
 }
 
 // runDeps runs the program with the commands of a machine of deps, and stdin as its input, an
