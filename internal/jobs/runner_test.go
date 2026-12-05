@@ -201,6 +201,52 @@ func TestARestartPicksUpWhereTheRunnerWas(t *testing.T) {
 	assert.Equal(t, "a", w.next(t).key)
 }
 
+func TestTheRunnerForgetsTheAttemptsOfAnItemNoLongerReady(t *testing.T) {
+	now := newFakeClock().Now()
+	setAside := attempts("y", jobs.MaxAttempts, now)
+	setAside.SetAsideAt = now
+	ledger := newFakeLedger(attempts("x", 2, now.Add(time.Minute)), setAside)
+	w := newFakeWork("journal", "a")
+	h := start(t, ledger, jobs.Register(w))
+
+	assert.Equal(t, 3, w.limit(t))
+	h.clock.idle(t)
+
+	assert.Equal(t, []jobs.Attempts{setAside}, ledger.all(), "the work no longer gives x, and leaves y out")
+}
+
+func TestTheRunnerKeepsTheAttemptsOfTheItemsBeyondTheItemsItAskedFor(t *testing.T) {
+	now := newFakeClock().Now()
+	waiting := attempts("x", 2, now.Add(time.Minute))
+	w := newFakeWork("journal", "a", "b")
+	h := start(t, newFakeLedger(waiting), jobs.Register(w))
+
+	assert.Equal(t, 2, w.limit(t))
+	h.clock.idle(t)
+
+	assert.Equal(t, []jobs.Attempts{waiting}, h.ledger.all(), "x may come after a and b")
+}
+
+func TestTheRunnerKeepsTheAttemptsOfAnItemThatRuns(t *testing.T) {
+	w := newFakeWork("journal", "a")
+	h := start(t, newFakeLedger(), jobs.Register(w, jobs.Workers(2)))
+	h.clock.idle(t)
+	w.next(t).finish(errBroken)
+	h.clock.idle(t)
+	h.clock.advance(jobs.Backoff(1))
+	h.clock.idle(t)
+	again := w.next(t)
+
+	w.setDue()
+	h.waker.Wake("journal")
+
+	h.clock.idle(t)
+	assert.Len(t, h.ledger.all(), 1)
+	again.finish(nil)
+	h.clock.idle(t)
+	assert.Empty(t, h.ledger.all())
+}
+
 func TestTheRunnerKeepsTheCodeOfAnErrorAlone(t *testing.T) {
 	w := newFakeWork("journal", "a")
 	h := start(t, newFakeLedger(), jobs.Register(w))

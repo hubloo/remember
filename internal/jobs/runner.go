@@ -163,12 +163,16 @@ func (r *runner) step(ctx, runs context.Context, l *lane) time.Duration {
 	}
 	// The items running or waiting for their next try come first, the oldest: asking for them too
 	// leaves room for free items ready.
-	keys, err := l.work.Due(ctx, free+len(l.running)+len(l.attempts))
+	limit := free + len(l.running) + len(l.attempts)
+	keys, err := l.work.Due(ctx, limit)
 	if err != nil {
 		if ctx.Err() == nil {
 			r.log.Error().Err(err).Str("work", l.name).Msg("ask a work for its items")
 		}
 		return pollEvery
+	}
+	if len(keys) < limit {
+		r.forgetGone(ctx, l, keys)
 	}
 	for _, key := range keys {
 		if free == 0 {
@@ -193,6 +197,25 @@ func (r *runner) load(ctx context.Context, l *lane) error {
 		l.attempts[a.Key] = a
 	}
 	return nil
+}
+
+// forgetGone forgets the attempts of the items of l that wait for their next try but are no longer
+// ready, keys being every item ready: done another way, or gone with their person or a forget. The
+// items set aside stay, since a work leaves them out of its items ready, and so do those running.
+func (r *runner) forgetGone(ctx context.Context, l *lane, keys []string) {
+	ready := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		ready[key] = true
+	}
+	for key, a := range l.attempts {
+		if _, running := l.running[key]; running || ready[key] || a.SetAside() {
+			continue
+		}
+		delete(l.attempts, key)
+		if err := r.ledger.Clear(ctx, l.name, key); err != nil {
+			r.log.Error().Err(err).Str("work", l.name).Str("key", key).Msg("clear the attempts of an item")
+		}
+	}
 }
 
 // ready tells whether the item key of l may run now: it does not run already, is not set aside,
