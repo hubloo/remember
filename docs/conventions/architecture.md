@@ -25,6 +25,13 @@ The API is `net/http`, its routes versioned in their path (`/v1/…`), its contr
 `proto/` (api-evolution.md). Every request of a machine acts for the one person the machine is
 paired for, and no request reads the memory of another person.
 
+Who a request comes from is proved by its transport before any route reads it, and handed to the
+route in its context (`internal/transport`): over the network, the machine whose key the request
+proves and the person it is paired for; over the Unix socket, the owner, the person the server
+makes for its account at its first start, and the server's own machine. A machine the server does
+not know reaches the join alone, and only while a pairing code is pending; anyone else is refused
+before any route.
+
 ## What happens to a turn
 
 1. **Start of a session**: the hook computes the project (its git remote, else its folder name),
