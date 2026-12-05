@@ -420,6 +420,10 @@ decided or failed worth remembering: a greeting, a yes, a question answered from
 without news. The line is concrete (components, files, commands, errors), 25 words at most, with no
 filler. The user is reformulated, never copied. Never a secret, even in part.
 
+The server refuses an answer whose line is over 50 words or 400 bytes, or whose why is over 80
+words or 600 bytes, and its schema bounds them to as many characters: far over what the prompt
+asks, so that a line a little long is kept rather than asked again.
+
 Its input is 150 KB at most (a KB is 1,024 bytes), the JSON of the turn as the model reads it: a
 turn of 1 MiB, the most a machine sends, cut well under what the model reads at once, so that no
 turn is too long to journal. A turn over the budget is cut, a cut at a time until it fits:

@@ -116,7 +116,8 @@ func TestWriteAsksTheStrongModelWithTheJournalWriterPromptAndTheTurn(t *testing.
 	assert.Positive(t, req.MaxOutputTokens)
 	var schema struct {
 		Properties map[string]struct {
-			Enum []string `json:"enum"`
+			Enum      []string `json:"enum"`
+			MaxLength int      `json:"maxLength"`
 		} `json:"properties"`
 		AdditionalProperties bool `json:"additionalProperties"`
 	}
@@ -124,6 +125,8 @@ func TestWriteAsksTheStrongModelWithTheJournalWriterPromptAndTheTurn(t *testing.
 	assert.ElementsMatch(t, []string{"trivial", "genre", "line", "why", "files"}, slices.Collect(maps.Keys(schema.Properties)))
 	assert.Equal(t, []string{"change", "correction", "failure", "research", "decision"}, schema.Properties["genre"].Enum)
 	assert.False(t, schema.AdditionalProperties)
+	assert.Equal(t, 400, schema.Properties["line"].MaxLength)
+	assert.Equal(t, 600, schema.Properties["why"].MaxLength)
 	in := readInput(t, req)
 	assert.Equal(t, golang.Key, in.Project)
 	assert.Equal(t, tr.UserMessage, in.Message)
@@ -202,16 +205,20 @@ func TestWriteOfATurnOutsideAnyProjectWritesAnEntryOutsideAnyProject(t *testing.
 
 func TestWriteFailsOnAnAnswerOffItsSchemaAndKeepsTheTrace(t *testing.T) {
 	for name, answer := range map[string]string{
-		"not JSON":          `The turn changed the mux.`,
-		"a list":            `[{"trivial": true}]`,
-		"null":              `null`,
-		"an unknown field":  `{"genre": "change", "line": "Changed the mux.", "why": "It was wrong.", "files": [], "secret": "x"}`,
-		"followed by more":  `{"trivial": true} {"trivial": true}`,
-		"not trivial alone": `{"trivial": false}`,
-		"an unknown genre":  `{"genre": "refactor", "line": "Changed the mux.", "why": "It was wrong."}`,
-		"no line":           `{"genre": "change", "line": "  ", "why": "It was wrong."}`,
-		"no why":            `{"genre": "change", "line": "Changed the mux."}`,
-		"a wrong type":      `{"genre": "change", "line": 3, "why": "It was wrong."}`,
+		"not JSON":                 `The turn changed the mux.`,
+		"a list":                   `[{"trivial": true}]`,
+		"null":                     `null`,
+		"an unknown field":         `{"genre": "change", "line": "Changed the mux.", "why": "It was wrong.", "files": [], "secret": "x"}`,
+		"followed by more":         `{"trivial": true} {"trivial": true}`,
+		"not trivial alone":        `{"trivial": false}`,
+		"an unknown genre":         `{"genre": "refactor", "line": "Changed the mux.", "why": "It was wrong."}`,
+		"no line":                  `{"genre": "change", "line": "  ", "why": "It was wrong."}`,
+		"no why":                   `{"genre": "change", "line": "Changed the mux."}`,
+		"a wrong type":             `{"genre": "change", "line": 3, "why": "It was wrong."}`,
+		"a line of too many words": `{"genre": "change", "line": "` + words("mux", 51) + `", "why": "It was wrong."}`,
+		"a line of too many bytes": `{"genre": "change", "line": "` + strings.Repeat("mux", 134) + `", "why": "It was wrong."}`,
+		"a why of too many words":  `{"genre": "change", "line": "Changed the mux.", "why": "` + words("wrong", 81) + `"}`,
+		"a why of too many bytes":  `{"genre": "change", "line": "Changed the mux.", "why": "` + strings.Repeat("wrong", 121) + `"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t)
@@ -230,6 +237,25 @@ func TestWriteFailsOnAnAnswerOffItsSchemaAndKeepsTheTrace(t *testing.T) {
 			assert.True(t, pending)
 		})
 	}
+}
+
+// words returns n times word, a space between each.
+func words(word string, n int) string {
+	return strings.TrimSpace(strings.Repeat(word+" ", n))
+}
+
+func TestWriteKeepsAnEntryAtItsBounds(t *testing.T) {
+	h := newHarness(t)
+	line, why := words("mux", 50), words("pattern", 70)+" "+strings.Repeat("x", 40)
+	h.model.answer = `{"genre": "change", "line": "` + line + `", "why": "` + why + `"}`
+	id := h.add(t, h.owner, 7, turnTrace(session, 1))
+
+	require.NoError(t, h.writer(t).Write(t.Context(), h.owner, id))
+
+	entries := h.written(t, h.owner, session)
+	require.Len(t, entries, 1)
+	assert.Equal(t, line, entries[0].Line, "a line of 50 words is kept")
+	assert.Len(t, entries[0].Why, 600, "a why of 600 bytes is kept")
 }
 
 func TestWriteFailsWithTheModelAndKeepsTheTrace(t *testing.T) {
