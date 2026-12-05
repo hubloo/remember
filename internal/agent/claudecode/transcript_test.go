@@ -45,7 +45,7 @@ func TestATurnGoesOnAcrossACompaction(t *testing.T) {
 	turn := turnOf(t, "compacted.jsonl")
 
 	assert.Equal(t, agent.Turn{
-		ID:             "00000000-0000-4000-8000-000000000035",
+		ID:             "p-0035",
 		Index:          2,
 		Message:        "Now do the same in the exporter.",
 		Previous:       "Rename the Bed type to Plot across the planner.",
@@ -86,7 +86,7 @@ func TestATurnClaudeCodeStartedItselfIsATurn(t *testing.T) {
 	turn := turnOf(t, "commands.jsonl")
 
 	assert.Equal(t, agent.Turn{
-		ID:    "00000000-0000-4000-8000-000000000060",
+		ID:    "p-0060",
 		Index: 2,
 		Message: "<task-notification>\n<task-id>bk1</task-id>\n<status>completed</status>\n" +
 			"<summary>Background command \"Run the benchmarks\" completed (exit code 0)</summary>\n</task-notification>",
@@ -217,6 +217,53 @@ func TestASessionThatEndsOnACommandEndsOnItsLastTurn(t *testing.T) {
 	assert.Equal(t, "Planted.", turn.Answer)
 	_, _, next := placesOf(t, path)
 	assert.Equal(t, 2, next)
+}
+
+func TestAMessageSentWhileTheAgentWorksJoinsItsTurn(t *testing.T) {
+	cc := claudecode.New(agent.Folders{})
+	path := filepath.Join("testdata", "queued.jsonl")
+
+	queued, err := cc.LastTurn(t.Context(), agent.Event{
+		Moment: agent.MomentUserMessage, TurnID: "p-0104", Transcript: path, Message: "Leeks too.",
+	})
+	require.NoError(t, err)
+	ended, err := cc.LastTurn(t.Context(), agent.Event{Moment: agent.MomentTurnEnd, TurnID: "p-0104", Transcript: path})
+	require.NoError(t, err)
+	next, err := cc.LastTurn(t.Context(), agent.Event{
+		Moment: agent.MomentUserMessage, TurnID: "p-0110", Transcript: path, Message: "Water them.",
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, agent.Turn{
+		ID: "p-0104", Index: 2, Message: "Leeks too.", Previous: "Which beds are empty?",
+		PreviousAnswer: "The north bed is empty.", Earlier: []string{"Which beds are empty?"},
+	}, queued)
+	assert.Equal(t, "p-0104", ended.ID)
+	assert.Equal(t, 2, ended.Index)
+	assert.Equal(t, "Plant beans in it, and run the tests.", ended.Message)
+	assert.Equal(t, "Beans and leeks are in the north bed, and the tests pass.", ended.Answer)
+	assert.Equal(t, agent.Turn{
+		ID: "p-0110", Index: 3, Message: "Water them.", Previous: "Plant beans in it, and run the tests.",
+		PreviousAnswer: "Beans and leeks are in the north bed, and the tests pass.",
+		Earlier:        []string{"Which beds are empty?", "Plant beans in it, and run the tests."},
+	}, next)
+}
+
+func TestAMessageTheTranscriptHoldsByItsIDStartsItsTurn(t *testing.T) {
+	path := transcript(t,
+		prompt("u1", "Plant beans."),
+		text("Planted."),
+		`{"type":"user","promptId":"p2","uuid":"u2","message":{"role":"user","content":"Water them."}}`,
+	)
+
+	turn, err := claudecode.New(agent.Folders{}).LastTurn(t.Context(), agent.Event{
+		Moment: agent.MomentUserMessage, TurnID: "p2", Transcript: path, Message: "Water them.",
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, agent.Turn{
+		ID: "p2", Index: 2, Message: "Water them.", Previous: "Plant beans.", PreviousAnswer: "Planted.", Earlier: []string{"Plant beans."},
+	}, turn)
 }
 
 func TestASessionWithoutATranscriptEndsWithoutATurn(t *testing.T) {

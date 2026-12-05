@@ -154,6 +154,7 @@ func Run(t *testing.T, newAgent agent.New, samples Samples) {
 
 		require.NoError(t, err)
 		assert.Equal(t, agent.Turn{
+			ID:             event.TurnID,
 			Index:          last.Index + 1,
 			Message:        event.Message,
 			Previous:       last.Message,
@@ -169,7 +170,7 @@ func Run(t *testing.T, newAgent agent.New, samples Samples) {
 		turn, err := a.LastTurn(t.Context(), event)
 
 		require.NoError(t, err)
-		assert.Equal(t, agent.Turn{Index: 1, Message: event.Message}, turn)
+		assert.Equal(t, agent.Turn{ID: event.TurnID, Index: 1, Message: event.Message}, turn)
 	})
 
 	t.Run("a transcript without a turn has no last turn", func(t *testing.T) {

@@ -15,8 +15,12 @@ import (
 	"github.com/hubloo/remember/internal/agent/claudecode"
 )
 
-// sessionID is the session of the inputs of the hooks of the tests.
-const sessionID = "5f0c2a1e-7b3d-4c8e-9a61-2d4f6b8e0c13"
+// sessionID is the session of the inputs of the hooks of the tests, and promptID the turn of
+// those of a turn.
+const (
+	sessionID = "5f0c2a1e-7b3d-4c8e-9a61-2d4f6b8e0c13"
+	promptID  = "8a41c7d2-3e5f-4b6a-9c80-1d2e3f4a5b6c"
+)
 
 // lastAnswer is the final answer of the last turn of turns.jsonl.
 const lastAnswer = "The planner now keeps the beds without a crop, each as a row with no plants.\n\n" +
@@ -43,7 +47,7 @@ func TestItIsNamedClaudeCode(t *testing.T) {
 
 // lastTurn is the last turn of turns.jsonl.
 var lastTurn = agent.Turn{
-	ID:             "00000000-0000-4000-8000-000000000009",
+	ID:             "p-0009",
 	Index:          2,
 	Message:        "Here is the plan it printed; make it keep the empty beds, with a test.",
 	Previous:       "Why does the planner skip the beds without a crop?",
@@ -99,6 +103,7 @@ func input(t *testing.T, moment agent.Moment, transcript string, more map[string
 		fields["hook_event_name"], fields["source"], fields["model"] = "SessionStart", "startup", "claude-opus-5"
 	case agent.MomentUserMessage:
 		fields["hook_event_name"], fields["prompt"] = "UserPromptSubmit", "Make the planner keep the empty beds."
+		fields["prompt_id"] = promptID
 	case agent.MomentAction:
 		fields["hook_event_name"] = "PostToolBatch"
 		fields["tool_calls"] = []map[string]any{
@@ -107,6 +112,7 @@ func input(t *testing.T, moment agent.Moment, transcript string, more map[string
 		}
 	case agent.MomentTurnEnd:
 		fields["hook_event_name"], fields["stop_hook_active"], fields["last_assistant_message"] = "Stop", false, lastAnswer
+		fields["prompt_id"] = promptID
 		fields["background_tasks"], fields["session_crons"] = []any{}, []any{}
 	case agent.MomentSessionEnd:
 		fields["hook_event_name"], fields["reason"] = "SessionEnd", "prompt_input_exit"

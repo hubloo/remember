@@ -9,6 +9,9 @@ type Event struct {
 	// Name is the agent's own name of the event, which its answer repeats.
 	Name      string
 	SessionID string
+	// TurnID identifies the turn the event belongs to, as Turn.ID does; empty when the agent gives
+	// none. A message the user sends while the agent works joins the turn at work.
+	TurnID string
 	// Folder is the working folder of the session.
 	Folder string
 	// Transcript is the file the agent writes the conversation of the session in.
@@ -45,8 +48,9 @@ const MaxEarlier = 5
 // transcript of the session tells it. The turn a message of the user starts holds only its place,
 // its message and what came before it.
 type Turn struct {
-	// ID identifies the message that started the turn: a turn the agent goes on with after its end
-	// keeps it, so that its trace replaces the earlier one.
+	// ID identifies the turn: the identifier the agent gives the message that started it, which
+	// the events of the turn carry (Event.TurnID). A turn the agent goes on with after its end
+	// keeps its ID and its place, and the server keeps the first trace of a place.
 	ID string
 	// Index is the place of the turn in its session, 1 for the first, counting every turn since
 	// the session began, across its resumes and compactions. A message takes a place once anything
