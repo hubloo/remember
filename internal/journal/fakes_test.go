@@ -30,13 +30,14 @@ var errFailure = errors.New("failure")
 var golang = project.Project{Key: "github.com/golang/go", Organization: "github.com/golang", Name: "go"}
 
 // harness is the journal on a database of its own, with two people, the repositories of
-// journal/sqlite, the ledger of the work in the background, and fakes of the sessions, the
-// documents and the strong model.
+// journal/sqlite, the ledger of the work in the background, and fakes of the sessions, the waker
+// of the work, the documents and the strong model.
 type harness struct {
 	store        store.Store
 	traces       store.Repository[journal.Traces]
 	entries      store.Repository[journal.Entries]
 	sessions     *fakeSessions
+	waker        *fakeWaker
 	documents    *fakeDocuments
 	model        *fakeModel
 	ledger       jobs.Ledger
@@ -49,6 +50,7 @@ func newHarness(t *testing.T) *harness {
 	h := &harness{
 		store:     storesqlite.New(db, zerolog.Nop()),
 		sessions:  &fakeSessions{received: map[sessionOf]int{}},
+		waker:     &fakeWaker{},
 		documents: &fakeDocuments{docs: map[int64]document{}},
 		model:     &fakeModel{},
 		ledger:    jobsqlite.NewLedger(db),
@@ -69,7 +71,7 @@ func (h *harness) documentsRepository() store.Repository[search.Documents] {
 }
 
 func (h *harness) journal() journal.Journal {
-	return journal.NewJournal(h.store, h.traces, h.sessionsRepository())
+	return journal.NewJournal(h.store, h.traces, h.sessionsRepository(), h.waker)
 }
 
 func (h *harness) writer(t *testing.T) journal.Writer {
@@ -151,6 +153,24 @@ func (f *fakeSessions) Receive(_ context.Context, person int64, turn journal.Tur
 	f.received[key] = turn.Index
 	f.turns = append(f.turns, turn)
 	return true, nil
+}
+
+// fakeWaker records the works it wakes.
+type fakeWaker struct {
+	mu    sync.Mutex
+	woken []string
+}
+
+func (w *fakeWaker) Wake(name string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.woken = append(w.woken, name)
+}
+
+func (w *fakeWaker) names() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]string(nil), w.woken...)
 }
 
 // document is a document of the index and its person.

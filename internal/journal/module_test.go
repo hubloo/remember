@@ -27,6 +27,7 @@ func TestModuleProvidesTheJournalTheWriterAndTheKeeperOfTheEntries(t *testing.T)
 	)
 	app := fxtest.New(t,
 		h.supply(registry{strong: h.model}),
+		fx.Supply(fx.Annotate(h.waker, fx.As(new(jobs.Waker)))),
 		journal.Module,
 		fx.Invoke(fx.Annotate(func(ks []records.KindKeeper) { keepers = ks }, fx.ParamTags(records.KeepersGroup))),
 		fx.Populate(&j, &w),
@@ -43,20 +44,23 @@ func TestModuleProvidesTheJournalTheWriterAndTheKeeperOfTheEntries(t *testing.T)
 	assert.Equal(t, store.KindJournalEntry, keepers[0].Kind)
 }
 
-func TestModuleRunsTheWriterInTheBackground(t *testing.T) {
+func TestModuleWritesTheTracesItStoresInTheBackground(t *testing.T) {
 	h := newHarness(t)
 	h.model.answer = change
 	asked := make(chan struct{}, 1)
 	h.model.during = func() { asked <- struct{}{} }
-	id := h.add(t, h.owner, 7, turnTrace(session, 1))
+	var j journal.Journal
 	app := fxtest.New(t,
 		h.supply(registry{strong: h.model}),
 		fx.Supply(zerolog.Nop(), fx.Annotate(h.ledger, fx.As(new(jobs.Ledger)))),
 		jobs.Module,
 		journal.Module,
+		fx.Populate(&j),
 	)
 	app.RequireStart()
 
+	// The runner asks for the work at its start, then only once a minute unless it is woken.
+	require.NoError(t, j.Store(t.Context(), h.owner, 7, turnTrace(session, 1)))
 	select {
 	case <-asked:
 	case <-time.After(30 * time.Second):
@@ -65,8 +69,7 @@ func TestModuleRunsTheWriterInTheBackground(t *testing.T) {
 	// The stop lets the run end.
 	app.RequireStop()
 
-	_, pending := h.pending(t, h.owner, id)
-	assert.False(t, pending)
+	assert.Empty(t, h.due(t))
 	assert.Len(t, h.written(t, h.owner, session), 1)
 }
 
@@ -74,6 +77,7 @@ func TestModuleRefusesToStartWithoutTheStrongModel(t *testing.T) {
 	h := newHarness(t)
 	app := fx.New(fx.NopLogger,
 		h.supply(registry{}),
+		fx.Supply(fx.Annotate(h.waker, fx.As(new(jobs.Waker)))),
 		journal.Module,
 		fx.Invoke(func(journal.Writer) {}),
 	)
