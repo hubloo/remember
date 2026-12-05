@@ -10,6 +10,7 @@ suites=(
   autostart/autostarttest/autostarttest.go
   project/projecttest/projecttest.go
   secret/secrettest/secrettest.go
+  store/storetest/storetest.go
 )
 
 excluded='^github\.com/hubloo/remember/main\.go:|/mocks/|/gen/'
