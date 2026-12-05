@@ -201,6 +201,15 @@ fact that replaced it is the one to name), and nothing is written.
   aside, the rewrite writes what the last answer rewrote whole, empties the fields of text of the
   other records, which keep their ids, and drops their documents and vectors, deletes the other
   drafts, and lets the forgotten text go; it logs their ids alone. _Builder's call_: 3 misses.
+- The full-text index keeps, as the key of each of its pages, the first letters of the word that
+  begins it, until the page is written again. The unit of work that deletes the last copy of what
+  was forgotten asks for a purge of the index, kept with it: that of the forget, or, when the
+  forget queues a rewrite, that of the end of the rewrite, however it ends, since until then the
+  rewrite keeps the forgotten text and the records it rewrites hold it. The work `search.purge`
+  runs it in the background as soon as it is kept: it writes the whole index again from the
+  documents, in one transaction, for every person at once, and the writes wait for it: a second for
+  twenty thousand documents, growing with the server. A purge covers every ask kept before it
+  begins; one that holds the writes back, or waits for them, over a second is logged as a warning.
 
 ## The index
 
@@ -224,8 +233,10 @@ ones.
   the repository of `internal/search` bound to that unit of work (persistence.md): the index is
   never behind its rows. A record that changes (its text, its state, a thread closed) changes its
   document in the same unit of work.
-- **Full text**: an FTS5 table with external content on the documents, kept by triggers. The words
-  of a query are matched as words, never read as FTS5 syntax.
+- **Full text**: an FTS5 table with external content on the documents, kept by triggers, with
+  `secure-delete` on: deleting a document overwrites its words in the pages of the index, and a
+  purge after a forget writes the keys of the pages again (Forgetting, above). The words of a query
+  are matched as words, never read as FTS5 syntax.
 - **Vectors**: a table of one vector per document: the document id, the name of the model, and the
   little-endian `float32` values of a `BLOB`. The embedder fills it in the background, in batches,
   for every document without a vector of the current model. A document whose text changes loses its
@@ -363,9 +374,12 @@ it once is the machine's business, which may ask again for an answer it never re
 `internal/jobs` runs the work that waits.
 
 - Durable work lives in the tables of its domain: a pending trace, a session waiting for its end, a
-  fact waiting to be merged, a document without a vector, the rewrite of a forgotten record.
+  fact waiting to be merged, a document without a vector, the rewrite of a forgotten record, the
+  purge of the full-text index a forget asked for.
 - Finding what waits is the one read across people: it reads the person and the row of each piece
-  of work, nothing it holds, and each run reads its work within its person.
+  of work, nothing it holds, and each run reads its work within its person. The purge of the
+  full-text index is the one run across people: it writes the index of every person again from
+  their documents, and marks the ask of every person purged.
 - The runner keeps the failures of each piece of work in a table of its own, `job_attempts`, by the
   name of its kind of work and its key (`records.Job`): their count, the code of the last error,
   never its text, the time of its next try, and when it was set aside; a restart picks up where it
