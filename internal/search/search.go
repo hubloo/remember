@@ -288,13 +288,14 @@ type Vectors interface {
 	// deleted since, or whose text is no longer the text of the vector, is not kept.
 	Put(ctx context.Context, person int64, model string, vectors []Vector) error
 	// Load returns the documents of the person with their vectors of model, which the vector
-	// search keeps in memory: the text of each left out.
+	// search keeps in memory.
 	Load(ctx context.Context, person int64, model string) ([]Embedded, error)
 }
 
 // Embedded is a document with its vector, as the vector search keeps it in memory.
 type Embedded struct {
-	// Document is the document, its Text left empty.
+	// Document is the document, with the text its vector was made from: the vector search keeps a
+	// fingerprint of it, which tells a vector made from a text the document no longer holds.
 	Document Document
 	// Values are the values of its vector.
 	Values []float32
