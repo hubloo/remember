@@ -25,6 +25,14 @@ const (
 	stopGrace = 10 * time.Second
 )
 
+// Runner runs the works in the background, from the start of the server to its stop, and tells
+// what it set aside.
+type Runner interface {
+	// SetAside returns the items set aside, of every work, the first set aside first: what the
+	// doctor reports.
+	SetAside(ctx context.Context) ([]Attempts, error)
+}
+
 // clock is the time of the runner: the real one, or the one of a test, which moves when the test
 // says.
 type clock interface {
@@ -214,6 +222,10 @@ func (r *runner) step(ctx, runs context.Context, l *lane) time.Duration {
 		}
 	}
 	return r.nextTry(l, now)
+}
+
+func (r *runner) SetAside(ctx context.Context) ([]Attempts, error) {
+	return r.ledger.SetAside(ctx)
 }
 
 // load reads the attempts of the items of l, which a restart left.

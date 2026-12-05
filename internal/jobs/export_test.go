@@ -30,16 +30,16 @@ func Register(w Work, opts ...Option) Registration { return register(w, opts) }
 // Clock is the time of the runner, which the tests move.
 type Clock = clock
 
-// StartRunner starts the runner of works, which reads the time from c, and returns the Waker of
-// its works and how to stop it.
-func StartRunner(works []Registration, ledger Ledger, c Clock, log zerolog.Logger) (Waker, func(context.Context) error, error) {
+// StartRunner starts the runner of works, which reads the time from c, and returns it, the Waker
+// of its works and how to stop it.
+func StartRunner(works []Registration, ledger Ledger, c Clock, log zerolog.Logger) (Runner, Waker, func(context.Context) error, error) {
 	w := newWaker()
 	r, err := newRunner(works, w, ledger, c, log)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	r.start()
-	return w, r.stop, nil
+	return r, w, r.stop, nil
 }
 
 const (
