@@ -2,7 +2,8 @@
 // server, `remember serve` is its server, which `remember install` starts with the session of its
 // account. On a machine where one codes, `remember join` pairs it with a server, `remember setup`
 // plugs Remember into a coding agent, `remember status` tells whether the server answers,
-// `remember mcp` serves the tools of the memory to a session of the agent, and `remember search`,
+// `remember hook <moment>` is what the agent runs at each moment of a session, `remember mcp`
+// serves the tools of the memory to a session of the agent, and `remember search`,
 // `remember get`, `remember remember` and `remember forget` read and write the memory from the
 // shell as the agent does. `remember doctor` says what is wrong with Remember on this machine, and
 // how to fix it, and `remember version` prints its version, its commit and the Go that built it.
@@ -26,6 +27,7 @@ import (
 	doctorclaudecode "github.com/hubloo/remember/internal/doctor/claudecode"
 	doctoronnx "github.com/hubloo/remember/internal/doctor/onnx"
 	doctorsqlite "github.com/hubloo/remember/internal/doctor/sqlite"
+	"github.com/hubloo/remember/internal/hook"
 	"github.com/hubloo/remember/internal/keystore"
 	keystorefile "github.com/hubloo/remember/internal/keystore/file"
 	"github.com/hubloo/remember/internal/machine"
@@ -42,7 +44,9 @@ func main() {
 				autostart.Module, launchagent.Module,
 				fx.Provide(func(home config.Home) keystore.KeyStore { return keystorefile.NewReadOnly(home.ClientDir()) }),
 				doctorclaudecode.Module, doctoronnx.Module, doctorsqlite.Module,
-			)),
+			),
+			hook.Command(),
+		),
 	}
 	code := program.Execute(ctx, os.Args[1:], os.Stdout, os.Stderr)
 	stop()
