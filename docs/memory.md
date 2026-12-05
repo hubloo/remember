@@ -432,7 +432,9 @@ turn is too long to journal. A turn over the budget is cut, a cut at a time unti
 
 Each cut goes down to its marker before the next one starts, and stops at the least that fits. A
 text cut keeps its start and its end around `[N bytes cut]`; `actions_left_out` and
-`files_left_out` count what was left out, and the prompt says so.
+`files_left_out` count what was left out, and the prompt says so. The budget counts bytes and the
+model reads tokens: a turn the model still finds too long, dense in tokens, is asked again once
+with half the budget.
 
 ### The session end (strong)
 

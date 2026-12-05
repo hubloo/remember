@@ -226,12 +226,14 @@ func (f *fakeDocuments) count() int {
 	return len(f.docs)
 }
 
-// fakeModel answers every request with its answer, or fails with its error; during runs while
-// it answers, as another run would. It records each request and the priority of its call.
+// fakeModel fails its first requests with fails, one each, then answers every request with its
+// answer, or fails with its error; during runs while it answers, as another run would. It records
+// each request and the priority of its call.
 type fakeModel struct {
 	mu         sync.Mutex
 	answer     string
 	err        error
+	fails      []error
 	during     func()
 	requests   []model.Request
 	priorities []jobs.Priority
@@ -242,6 +244,9 @@ func (m *fakeModel) Complete(ctx context.Context, req model.Request) (model.Resp
 	m.requests = append(m.requests, req)
 	m.priorities = append(m.priorities, jobs.PriorityOf(ctx))
 	answer, err, during := m.answer, m.err, m.during
+	if len(m.fails) > 0 {
+		err, m.fails = m.fails[0], m.fails[1:]
+	}
 	m.mu.Unlock()
 	if during != nil {
 		during()

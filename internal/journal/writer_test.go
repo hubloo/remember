@@ -243,6 +243,7 @@ func TestWriteFailsWithTheModelAndKeepsTheTrace(t *testing.T) {
 		require.ErrorIs(t, err, failure)
 		_, pending := h.pending(t, h.owner, id)
 		assert.True(t, pending, "%v", failure)
+		assert.Len(t, h.model.asked(), 1, "%v is not asked again", failure)
 	}
 }
 
@@ -285,6 +286,38 @@ func TestWriteBoundsThePromptOfATurnOfOneMiB(t *testing.T) {
 		assert.Contains(t, a.Output, cutMarker)
 	}
 	assert.Len(t, h.written(t, h.owner, session), 1, "the entry of the turn is written")
+}
+
+func TestWriteAsksAgainWithHalfTheBudgetForAPromptTooLong(t *testing.T) {
+	h := newHarness(t)
+	h.model.answer = change
+	h.model.fails = []error{fmt.Errorf("%w: over what the model reads", model.ErrPromptTooLong)}
+	id := h.add(t, h.owner, 7, megabyteTurn())
+
+	require.NoError(t, h.writer(t).Write(t.Context(), h.owner, id))
+
+	asked := h.model.asked()
+	require.Len(t, asked, 2)
+	assert.Greater(t, len(asked[0].Prompt), journal.PromptBudget/2)
+	assert.LessOrEqual(t, len(asked[1].Prompt), journal.PromptBudget/2)
+	assert.Equal(t, asked[0].System, asked[1].System)
+	assert.Equal(t, []jobs.Priority{jobs.PriorityJournal, jobs.PriorityJournal}, h.model.priorities)
+	assert.Len(t, h.written(t, h.owner, session), 1)
+	_, pending := h.pending(t, h.owner, id)
+	assert.False(t, pending)
+}
+
+func TestWriteFailsOnAPromptTooLongAtHalfTheBudgetAndKeepsTheTrace(t *testing.T) {
+	h := newHarness(t)
+	h.model.err = model.ErrPromptTooLong
+	id := h.add(t, h.owner, 7, megabyteTurn())
+
+	err := h.writer(t).Write(t.Context(), h.owner, id)
+
+	require.ErrorIs(t, err, model.ErrPromptTooLong)
+	assert.Len(t, h.model.asked(), 2, "asked again once")
+	_, pending := h.pending(t, h.owner, id)
+	assert.True(t, pending)
 }
 
 func TestWriteFindsNoTraceThePersonDoesNotHold(t *testing.T) {
