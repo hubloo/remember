@@ -148,6 +148,18 @@ func TestRedactStripeLiveKeys(t *testing.T) {
 	})
 }
 
+func TestRedactGoogleAPIKeys(t *testing.T) {
+	key := "AIza" + strings.Repeat("Fa-k_e1", 5)
+	runRedacts(t, []redacts{
+		{
+			"a key in a url", "https://maps.googleapis.com/maps/api/geocode/json?key=" + key + "&address=Paris",
+			"https://maps.googleapis.com/maps/api/geocode/json?key=[redacted google api key]&address=Paris",
+		},
+		{"a key in a configuration", `"apiKey": "` + key + `",`, `"apiKey": "[redacted google api key]",`},
+		{"a word that starts the same", "AIzaShort", "AIzaShort"},
+	})
+}
+
 func TestRedactKeepsTextWithoutSecrets(t *testing.T) {
 	runRedacts(t, []redacts{
 		{"empty", "", ""},

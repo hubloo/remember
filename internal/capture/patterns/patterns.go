@@ -122,6 +122,7 @@ var rules = []rule{
 	// The secret and restricted keys of live mode; those of test mode move no money and the
 	// publishable keys are public.
 	format("stripe key", `\b[rs]k_live_[A-Za-z0-9]{20,}`, 0, nil),
+	format("google api key", `\bAIza[0-9A-Za-z_-]{35}`, 0, nil),
 }
 
 // random reports whether s mixes digits, upper and lower case letters, as a random string of some
