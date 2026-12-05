@@ -10,6 +10,7 @@ suites=(
   autostart/autostarttest/autostarttest.go
   keystore/keystoretest/keystoretest.go
   mcp/mcptest/mcptest.go
+  model/modeltest/modeltest.go
   project/projecttest/projecttest.go
   secret/secrettest/secrettest.go
   store/storetest/storetest.go
