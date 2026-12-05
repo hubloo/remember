@@ -18,6 +18,7 @@ import (
 	"github.com/hubloo/remember/internal/api/apitest"
 	"github.com/hubloo/remember/internal/api/memory"
 	"github.com/hubloo/remember/internal/api/pairing"
+	projectapi "github.com/hubloo/remember/internal/api/project"
 	recallapi "github.com/hubloo/remember/internal/api/recall"
 	recapapi "github.com/hubloo/remember/internal/api/recap"
 	"github.com/hubloo/remember/internal/api/turn"
@@ -86,13 +87,15 @@ func rules(t *testing.T) []rule {
 
 func TestTheModulesOfEveryServiceServeTheWholeSchemaTogether(t *testing.T) {
 	s := apitest.New(t,
-		turn.Module, recallapi.Module, recapapi.Module, memory.Module, pairing.Module, admin.Module,
+		turn.Module, recallapi.Module, recapapi.Module, memory.Module, projectapi.Module, pairing.Module,
+		admin.Module,
 		fx.Provide(
 			func() journal.Journal { return journalmocks.NewJournal(t) },
 			func() session.Ender { return sessionmocks.NewEnder(t) },
 			func() recalldomain.Recalls { return recallmocks.NewRecalls(t) },
 			func() recap.Builder { return recapmocks.NewBuilder(t) },
 			func() search.Searcher { return searchmocks.NewSearcher(t) },
+			func() search.Index { return searchmocks.NewIndex(t) },
 			func() records.Records { return recordsmocks.NewRecords(t) },
 			func() knowledge.Knowledge { return knowledgemocks.NewKnowledge(t) },
 			func() person.Pairing { return personmocks.NewPairing(t) },
@@ -101,7 +104,7 @@ func TestTheModulesOfEveryServiceServeTheWholeSchemaTogether(t *testing.T) {
 	)
 
 	all := rules(t)
-	require.Len(t, all, 15)
+	require.Len(t, all, 16)
 	for _, r := range all {
 		target := wildcard.ReplaceAllString(r.path, "1")
 		callers := []string{apitest.Socket, apitest.Network}
