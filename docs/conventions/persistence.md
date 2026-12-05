@@ -53,7 +53,10 @@ implementation brings its own SQL and migrations, and passes the same contract s
 - **One sequence of identifiers** for everything the agent sees (journal entries, session summaries,
   threads, facts): a plain number, never reused, so that `get 88123` needs no kind. The repository
   gives the identifiers; a record that comes with one is refused, so a caller can never probe the
-  identifiers of another person.
+  identifiers of another person. It takes each from `conn.IDs.Next(ctx, personID, kind)`, in the
+  transaction that writes the record; the table `identifiers` keeps the person and the kind of each,
+  which `tx.IDs().Kind` tells `get`. The kinds are those of `remember.v1.Kind`, declared in
+  `internal/store`.
 - Times are stored as Unix nanoseconds in UTC.
 - A raw turn trace lives only until its journal entry is written (or the turn found trivial): the
   same unit of work writes the entry and deletes the trace.
