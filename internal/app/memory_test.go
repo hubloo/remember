@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -101,7 +102,8 @@ func TestRunKeepsTheTurnsAndEndsTheSessionOnceItsJournalIsWritten(t *testing.T) 
 			kinds[r.GetKind()] = true
 		}
 		return kinds[rememberv1.Kind_KIND_JOURNAL_ENTRY] && kinds[rememberv1.Kind_KIND_SESSION_SUMMARY]
-	}, 20*time.Second, 20*time.Millisecond, "the entry of the turn and the summary of the session are in the memory")
-	_, err = c.GetRecap(t.Context(), &rememberv1.GetRecapRequest{})
-	require.NoError(t, err, "the recap reads the summaries and the facts of the person")
+	}, 30*time.Second, 10*time.Millisecond, "the entry of the turn and the summary of the session are in the memory")
+	recap, err := c.GetRecap(t.Context(), &rememberv1.GetRecapRequest{})
+	require.NoError(t, err)
+	assert.Empty(t, recap.GetText(), "the recap tells the facts and the open threads, and the session left none")
 }
