@@ -15,8 +15,10 @@ import (
 )
 
 // settings are the settings a call lays over those of the account: no hook runs, whichever the
-// account declared.
-const settings = `{"disableAllHooks":true}`
+// account declared, and nothing is read, run or fetched for the prompt. Claude Code reads the file
+// a prompt names after an @, or lists its folder, into the request even without a tool: denying
+// Read stops it, and a deny wins over whatever the account allows.
+const settings = `{"disableAllHooks":true,"permissions":{"deny":["Read","Edit","Write","Bash","WebFetch","WebSearch"]}}`
 
 // arguments are the arguments of claude for one call of the model named m, with the instructions
 // in the file at system and the schema of the answer, when there is one. Each flag and its value
@@ -98,4 +100,13 @@ func locate() (string, error) {
 		return "", fmt.Errorf("find claude: %w", err)
 	}
 	return path, nil
+}
+
+// input is what claude reads for prompt. claude runs a prompt that starts with a slash as one of
+// its commands instead of sending it, so such a prompt is sent after a line break.
+func input(prompt string) string {
+	if strings.HasPrefix(prompt, "/") {
+		return "\n" + prompt
+	}
+	return prompt
 }
