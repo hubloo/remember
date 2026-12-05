@@ -22,6 +22,8 @@ import (
 	recallapi "github.com/hubloo/remember/internal/api/recall"
 	recapapi "github.com/hubloo/remember/internal/api/recap"
 	"github.com/hubloo/remember/internal/api/turn"
+	"github.com/hubloo/remember/internal/embedding"
+	"github.com/hubloo/remember/internal/embedding/embeddingtest"
 	"github.com/hubloo/remember/internal/journal"
 	journalmocks "github.com/hubloo/remember/internal/journal/mocks"
 	"github.com/hubloo/remember/internal/knowledge"
@@ -100,11 +102,12 @@ func TestTheModulesOfEveryServiceServeTheWholeSchemaTogether(t *testing.T) {
 			func() knowledge.Knowledge { return knowledgemocks.NewKnowledge(t) },
 			func() person.Pairing { return personmocks.NewPairing(t) },
 			func() person.Directory { return personmocks.NewDirectory(t) },
+			func() embedding.Embedder { return embeddingtest.NewFake("bge-m3", 8) },
 		),
 	)
 
 	all := rules(t)
-	require.Len(t, all, 16)
+	require.Len(t, all, 17)
 	for _, r := range all {
 		target := wildcard.ReplaceAllString(r.path, "1")
 		callers := []string{apitest.Socket, apitest.Network}

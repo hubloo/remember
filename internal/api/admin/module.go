@@ -9,8 +9,8 @@ import (
 )
 
 // Module gives the API the routes of AdminService, which take the person.Pairing, the
-// person.Directory and the records.Records of the server, and the codes of what they refuse or do
-// not know.
+// person.Directory, the records.Records, the embedding.Embedder and the download.Fetches of the
+// server, and the codes of what they refuse or do not know.
 var Module = fx.Module("api.admin",
 	api.Routes(routes),
 	api.Errors(

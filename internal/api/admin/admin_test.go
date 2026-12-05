@@ -19,6 +19,8 @@ import (
 	"github.com/hubloo/remember/internal/api"
 	"github.com/hubloo/remember/internal/api/admin"
 	"github.com/hubloo/remember/internal/api/apitest"
+	"github.com/hubloo/remember/internal/embedding"
+	"github.com/hubloo/remember/internal/embedding/embeddingtest"
 	"github.com/hubloo/remember/internal/person"
 	personmocks "github.com/hubloo/remember/internal/person/mocks"
 	"github.com/hubloo/remember/internal/project"
@@ -31,25 +33,29 @@ import (
 // written is when the records of the tests were first written.
 var written = time.Date(2025, 6, 1, 8, 0, 0, 0, time.UTC)
 
-// fixture is the API serving AdminService on the mocks of the people and of the records.
+// fixture is the API serving AdminService on the mocks of the people and of the records, and an
+// embedder that gets ready once the test says so.
 type fixture struct {
 	*apitest.Server
 	pairing   *personmocks.Pairing
 	directory *personmocks.Directory
 	records   *recordsmocks.Records
+	embedder  *embeddingtest.Fake
 }
 
-func newFixture(t *testing.T) *fixture {
+func newFixture(t *testing.T, options ...fx.Option) *fixture {
 	t.Helper()
 	f := &fixture{
 		pairing: personmocks.NewPairing(t), directory: personmocks.NewDirectory(t), records: recordsmocks.NewRecords(t),
+		embedder: embeddingtest.NewPending("bge-m3", 8),
 	}
-	f.Server = apitest.New(t,
+	f.Server = apitest.New(t, append([]fx.Option{
 		admin.Module,
 		fx.Provide(func() person.Pairing { return f.pairing }),
 		fx.Provide(func() person.Directory { return f.directory }),
 		fx.Provide(func() records.Records { return f.records }),
-	)
+		fx.Provide(func() embedding.Embedder { return f.embedder }),
+	}, options...)...)
 	return f
 }
 
