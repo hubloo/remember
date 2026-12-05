@@ -75,6 +75,33 @@ func TestCompleteRunsClaudeInPrintModeWithTheModelOfItsRole(t *testing.T) {
 	assert.Contains(t, args, "--no-session-persistence")
 }
 
+func TestCompleteLoadsNoneOfTheCustomizationsOfTheAccount(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+
+	_, err := newModel(t, f, haiku, secrettest.NewFake(nil), serverEnv(t)).Complete(t.Context(), model.Request{Prompt: "ping"})
+
+	require.NoError(t, err)
+	args := f.args()
+	require.Len(t, args, 11)
+	assert.True(t, strings.HasPrefix(args[3], "--system-prompt-file="), "the instructions are in a file")
+	args[3] = "--system-prompt-file=…"
+	assert.Equal(t, []string{
+		"--print",
+		"--output-format=json",
+		"--model=haiku",
+		"--system-prompt-file=…",
+		"--safe-mode",
+		"--setting-sources=user",
+		`--settings={"disableAllHooks":true}`,
+		"--strict-mcp-config",
+		"--tools=",
+		"--disable-slash-commands",
+		"--no-session-persistence",
+	}, args)
+	assert.Equal(t, "1", f.env()["REMEMBER_INTERNAL"], "the hooks of Remember know the call is the server's")
+}
+
 func TestCompleteGivesThePromptOnTheInputAndTheInstructionsInAFile(t *testing.T) {
 	f := newFakeClaude(t)
 	f.succeed("pong", model.Usage{})
