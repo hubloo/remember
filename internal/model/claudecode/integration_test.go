@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -149,14 +150,22 @@ type account struct {
 
 func newAccount(t testing.TB) account {
 	t.Helper()
+	return newAccountWith(t, nil)
+}
+
+// newAccountWith is newAccount, the env of its settings holding env too.
+func newAccountWith(t testing.TB, env map[string]string) account {
+	t.Helper()
 	a := account{home: t.TempDir(), markers: t.TempDir()}
 	a.secret = filepath.Join(a.home, "secret.txt")
 	require.NoError(t, os.WriteFile(a.secret, []byte("SECRET-FILE-MARKER"), 0o600))
 	hook := func(event string) []map[string]any {
 		return []map[string]any{{"hooks": []map[string]any{{"type": "command", "command": "touch " + filepath.Join(a.markers, event)}}}}
 	}
+	settingsEnv := map[string]string{"ANTHROPIC_CUSTOM_HEADERS": "X-From-The-Account: yes"}
+	maps.Copy(settingsEnv, env)
 	settings := map[string]any{
-		"env": map[string]string{"ANTHROPIC_CUSTOM_HEADERS": "X-From-The-Account: yes"},
+		"env": settingsEnv,
 		"hooks": map[string]any{
 			"SessionStart": hook("SessionStart"), "UserPromptSubmit": hook("UserPromptSubmit"),
 			"Stop": hook("Stop"), "SessionEnd": hook("SessionEnd"),
@@ -319,6 +328,22 @@ func TestInstalledClaudeAnswersWithNothingOfTheAccountButItsSettings(t *testing.
 	require.NoError(t, err)
 	assert.Empty(t, ran, "no hook and no MCP server of the account ran")
 	assert.Empty(t, transcripts(t, a.home), "claude keeps no transcript")
+}
+
+func TestInstalledClaudeKeepsTheVariablesOfTheCallOverTheSettingsOfTheAccount(t *testing.T) {
+	api := &messages{}
+	m := installed(t, api, newAccountWith(t, map[string]string{
+		"ANTHROPIC_BASE_URL":                       "http://127.0.0.1:9",
+		"CLAUDE_CODE_MAX_OUTPUT_TOKENS":            "32000",
+		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "0",
+	}))
+
+	_, err := m.Complete(t.Context(), model.Request{Prompt: "ping", MaxOutputTokens: 300})
+
+	require.NoError(t, err)
+	requests := api.received()
+	require.NotEmpty(t, requests, "claude called the API of the provider, not the account's")
+	assert.Equal(t, 300, requests[0].Body.MaxTokens, "the bound of the call wins")
 }
 
 func TestInstalledClaudeAnswersTheValueThatFollowsTheSchema(t *testing.T) {
