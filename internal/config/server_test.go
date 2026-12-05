@@ -225,6 +225,40 @@ func TestLoadServerRefusesAProviderWithoutATypeWithItsLine(t *testing.T) {
 	}
 }
 
+func TestLoadServerTakesAProviderNameThatCanNameAFile(t *testing.T) {
+	for _, name := range []string{"a", "0x", "my-gateway_2", strings.Repeat("a", 64)} {
+		serverHome(t, "providers:\n  '"+name+"': { type: claude-code }\n")
+
+		cfg, err := config.LoadServer()
+
+		require.NoError(t, err, name)
+		assert.Equal(t, "claude-code", cfg.Providers[name].Type, name)
+	}
+}
+
+func TestLoadServerRefusesAProviderNameThatCannotNameAFileWithItsLine(t *testing.T) {
+	for _, name := range []string{"Claude", "-x", "_x", "a.b", "a/b", "", "é", strings.Repeat("a", 65), "sk-ant-api03-Do-Not-Print"} {
+		home := serverHome(t, "providers:\n  claude: { type: claude-code }\n  '"+name+"': { type: claude-code }\n")
+
+		_, err := config.LoadServer()
+
+		require.ErrorIs(t, err, config.ErrInvalidProvider, name)
+		assert.Contains(t, err.Error(), home.ConfigFile()+": [3:3] a provider is named with", name)
+		if name != "" {
+			assert.NotContains(t, err.Error(), name, name)
+		}
+	}
+}
+
+func TestValidateRefusesAProviderNameThatCannotNameAFile(t *testing.T) {
+	cfg := config.Server{Providers: config.Providers{"Gateway": {Type: "claude-code"}}}
+
+	err := cfg.Validate()
+
+	require.ErrorIs(t, err, config.ErrInvalidProvider)
+	assert.NotContains(t, err.Error(), "Gateway")
+}
+
 func TestValidateRefusesAProviderWithoutAType(t *testing.T) {
 	cfg := config.Server{Providers: config.Providers{"gateway": {}}}
 
@@ -244,6 +278,15 @@ func TestLoadServerRefusesARoleNamingAnUnknownProvider(t *testing.T) {
 		require.ErrorIs(t, err, config.ErrUnknownProvider, content)
 		assert.Contains(t, err.Error(), `names "gateway", which is not one of the providers: claude, local`, content)
 	}
+}
+
+func TestLoadServerNeverQuotesARoleNamingWhatNoProviderMayBeNamed(t *testing.T) {
+	serverHome(t, "models:\n  fast: { provider: sk-ant-api03-Do-Not-Print }\n")
+
+	_, err := config.LoadServer()
+
+	require.ErrorIs(t, err, config.ErrUnknownProvider)
+	assert.NotContains(t, err.Error(), "Do-Not-Print")
 }
 
 func TestLoadServerRefusesAnUnknownNetworkMode(t *testing.T) {
