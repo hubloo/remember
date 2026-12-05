@@ -279,6 +279,8 @@ var redactors = []func(text string) string{
 	ifAnyFold(secretWords, redactSecretObjects),
 	ifAnyFold([]string{"cookies"}, redactCookieArrays),
 	ifAny([]string{"</"}, redactXML),
+	ifAnyFold([]string{"password", "identified"}, redactSQLPasswords),
+	ifAnyFold([]string{"insert", "replace"}, redactSQLInserts),
 	ifAnyFold([]string{"auth"}, redactBasicAuth),
 	byLines(secretWords, redactAssignments),
 	byLines(secretWords, redactBlankAssignments),
