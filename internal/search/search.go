@@ -134,13 +134,15 @@ func (f Filter) Matches(d Document) bool {
 	if d.Kind != store.KindFact {
 		return d.Project == f.Project
 	}
-	switch d.Level {
+	// A fact is where records.PlaceIn places it: one of the organization level written in a
+	// folder holds in its project alone.
+	switch place := records.PlaceIn(d.Level, d.project()); place.Level {
 	case records.LevelUser:
 		return true
 	case records.LevelOrganization:
-		return f.Organization != "" && d.Organization == f.Organization
+		return place.Key == f.Organization
 	case records.LevelProject:
-		return d.Project == f.Project
+		return place.Key == f.Project
 	default:
 		return false
 	}

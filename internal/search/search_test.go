@@ -42,10 +42,22 @@ func TestTheCurrentScopeHoldsTheProjectItsOrganizationAndTheUser(t *testing.T) {
 	assert.True(t, f.Matches(fact(records.LevelProject, goProject, records.StateActive)))
 	assert.False(t, f.Matches(fact(records.LevelProject, tools, records.StateActive)))
 	assert.False(t, f.Matches(fact(records.LevelProject, goProject, records.StateContested)))
-	assert.False(t, f.Matches(fact("", goProject, records.StateActive)))
 	closed := entry(goProject)
 	closed.Live = false
 	assert.False(t, f.Matches(closed))
+}
+
+func TestAScopeHoldsAFactWhereRecordsPlacesIt(t *testing.T) {
+	notes := project.Project{Key: "folder:notes", Name: "notes"}
+	inFolder := fact(records.LevelOrganization, notes, records.StateActive)
+	outside := fact(records.LevelProject, project.Project{}, records.StateActive)
+
+	assert.True(t, search.Within(notes).Matches(inFolder), "a fact of the organization written in a folder holds in it")
+	assert.False(t, search.Within(goProject).Matches(inFolder))
+	assert.False(t, search.Within(project.Project{}).Matches(inFolder))
+	assert.True(t, search.Within(goProject).Matches(outside), "a fact written outside any project is the user's")
+	assert.True(t, search.Within(notes).Matches(outside))
+	assert.True(t, search.Within(goProject).Matches(fact("", goProject, records.StateActive)), "a fact of no level holds in its project")
 }
 
 func TestOutsideAnyProjectTheScopeHoldsWhatWasWrittenOutsideAndTheUser(t *testing.T) {
