@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -74,6 +75,9 @@ type server struct {
 	hold map[string]bool
 	// fail, when set, is the status of the error the routes it names answer.
 	fail map[string]int
+	// delay is how long the server takes to answer each request, and handshake how much longer the
+	// first of each connection, as a server far from the machine over TLS.
+	delay, handshake time.Duration
 
 	versions     int
 	recapAsked   []*rememberv1.GetRecapRequest
@@ -177,7 +181,31 @@ func (s *server) handler() http.Handler {
 		s.ended = append(s.ended, req)
 		write(w, http.StatusOK, &rememberv1.EndSessionResponse{})
 	})
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		delay := s.delay
+		if first, ok := r.Context().Value(connection{}).(*atomic.Bool); ok && !first.Swap(true) {
+			delay += s.handshake
+		}
+		s.mu.Unlock()
+		select {
+		case <-time.After(delay):
+		case <-r.Context().Done():
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+// connection is the key of the context of a connection to the server: whether it served a request.
+type connection struct{}
+
+// slow makes the server answer each request after delay, and the first of each connection after
+// handshake more.
+func (s *server) slow(delay, handshake time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.delay, s.handshake = delay, handshake
 }
 
 // versionsAsked returns how many times the server was asked its version.
@@ -310,7 +338,12 @@ func (s *server) serve(t testing.TB, home config.Home) {
 	require.NoError(t, os.MkdirAll(home.ServerDir(), 0o700))
 	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "unix", home.Socket())
 	require.NoError(t, err)
-	srv := &http.Server{Handler: s.handler(), ReadHeaderTimeout: 10 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
+	srv := &http.Server{
+		Handler: s.handler(), ReadHeaderTimeout: 10 * time.Second, ErrorLog: log.New(io.Discard, "", 0),
+		ConnContext: func(ctx context.Context, _ net.Conn) context.Context {
+			return context.WithValue(ctx, connection{}, new(atomic.Bool))
+		},
+	}
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(func() { _ = srv.Close() })
 }
@@ -350,6 +383,8 @@ type machine struct {
 	session string
 	// lines are the lines of the transcript not written yet, which the next hook finds written.
 	lines *bytes.Buffer
+	// options are those of the client each hook makes.
+	options []client.Option
 }
 
 // newMachine returns a machine whose server answers, in a checkout of garden.
@@ -387,7 +422,7 @@ func (m *machine) run(moment agent.Moment, input map[string]any) string {
 	m.flush()
 	parts := m.parts
 	if parts.Server == nil {
-		parts.Server, err = client.New(m.home, file.New(m.home.ClientDir()))
+		parts.Server, err = client.New(m.home, file.New(m.home.ClientDir()), m.options...)
 		require.NoError(m.t, err)
 	}
 	var out bytes.Buffer

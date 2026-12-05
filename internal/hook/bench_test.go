@@ -5,10 +5,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/hubloo/remember/internal/agent"
+	"github.com/hubloo/remember/internal/client"
+	"github.com/hubloo/remember/internal/hook"
 	rememberv1 "github.com/hubloo/remember/pkg/gen/remember/v1"
 )
 
@@ -42,6 +45,43 @@ func BenchmarkMoments(b *testing.B) {
 			for b.Loop() {
 				m.run(moment.name, moment.input)
 			}
+		})
+	}
+}
+
+// BenchmarkRecallFromAFarServer measures the message of the user and the first action of its turn,
+// each a process of its own, against a server 50 ms away over TLS: each request takes a round
+// trip, and the first of a connection two more for its handshakes. The budgets are the defaults,
+// 300 ms for each call of the recall; it counts the recalls the first action delivers, with the
+// version of the server read by each hook, and with its check kept:
+//
+//	colony run test:package -- ./internal/hook -run '^$' -bench FarServer
+func BenchmarkRecallFromAFarServer(b *testing.B) {
+	for _, kept := range []bool{false, true} {
+		b.Run(map[bool]string{false: "version-read", true: "version-kept"}[kept], func(b *testing.B) {
+			m := newMachine(b)
+			m.parts.Budgets = hook.Budgets{}
+			if kept {
+				m.options = []client.Option{client.WithVersionChecked()}
+			}
+			m.server.slow(50*time.Millisecond, 100*time.Millisecond)
+			var message, action time.Duration
+			landed := 0
+			for b.Loop() {
+				m.server.answerRecall(uint32(m.turns+1), ready)
+				began := time.Now()
+				m.message("Why does the planner skip the beds?")
+				message += time.Since(began)
+				began = time.Now()
+				if m.action() != "" {
+					landed++
+				}
+				action += time.Since(began)
+				m.answer("Because.")
+			}
+			b.ReportMetric(float64(message.Milliseconds())/float64(b.N), "message-ms/op")
+			b.ReportMetric(float64(action.Milliseconds())/float64(b.N), "action-ms/op")
+			b.ReportMetric(float64(landed)/float64(b.N), "landed/op")
 		})
 	}
 }
