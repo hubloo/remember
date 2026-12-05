@@ -42,7 +42,11 @@
   variable in its cache of results: after setting it, run the tests with `-count=1`.
 - A domain is tested against the mocks of its interfaces (`make generate`) or a fake of its own; an
   implementation is tested against the real thing it drives (git, SQLite) in a temporary directory.
-- CI runs the tests on macOS, each job within two minutes.
+- CI runs the tests on macOS in the groups of packages of `scripts/coverage.sh`, side by side, the
+  slowest packages apart, each job within two minutes, then checks the threshold over the profiles
+  of every group together. A test that changes nothing its package shares (no `t.Setenv`, no
+  `t.Chdir`, no variable of the package it swaps) may run with `t.Parallel()`, as those of the
+  slowest packages do.
 - A test never bounds the time the machine takes to do work, which a busy runner exceeds: it proves
   what makes the work fast (what a filter reads, how many calls are made), and a benchmark measures
   it. A bound on time is the budget the code under test holds, against the next budget it would
