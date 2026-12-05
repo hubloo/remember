@@ -1,0 +1,161 @@
+// Package app assembles the modules of the server from its configuration and serves it
+// (remember serve), and holds the commands of the server: its install with the session of its
+// account, and the keys of its providers.
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/rs/zerolog"
+	"go.uber.org/fx"
+	"go.uber.org/fx/fxevent"
+
+	"github.com/hubloo/remember/internal/api"
+	"github.com/hubloo/remember/internal/config"
+	"github.com/hubloo/remember/internal/database/sqlite"
+	"github.com/hubloo/remember/internal/download"
+	"github.com/hubloo/remember/internal/download/https"
+	"github.com/hubloo/remember/internal/embedding"
+	"github.com/hubloo/remember/internal/embedding/onnx"
+	keystorefile "github.com/hubloo/remember/internal/keystore/file"
+	"github.com/hubloo/remember/internal/model"
+	"github.com/hubloo/remember/internal/model/claudecode"
+	"github.com/hubloo/remember/internal/person"
+	personsqlite "github.com/hubloo/remember/internal/person/sqlite"
+	"github.com/hubloo/remember/internal/secret/sealed"
+	storesqlite "github.com/hubloo/remember/internal/store/sqlite"
+	"github.com/hubloo/remember/internal/transport"
+	"github.com/hubloo/remember/internal/transport/mtls"
+	"github.com/hubloo/remember/internal/transport/unixsocket"
+)
+
+// ErrServerFailed is returned by Run when a module stopped the server because it failed.
+var ErrServerFailed = errors.New("SERVER_FAILED")
+
+// startTimeout bounds the start of the server, the migration of its database included.
+const startTimeout = time.Minute
+
+// startedMessage is the line of the log of a server whose every module started: it serves, and
+// remember install reads it.
+const startedMessage = "started"
+
+// Modules are the modules of the server, wired around its configuration and its logger.
+func Modules(cfg config.Server, log zerolog.Logger) fx.Option {
+	return fx.Options(
+		fx.WithLogger(func() fxevent.Logger { return fxevent.NopLogger }),
+		fx.StartTimeout(startTimeout),
+		fx.Supply(cfg, cfg.Home, cfg.Log, cfg.Providers, cfg.Models, cfg.Embedding, cfg.Network, log),
+		fx.Provide(newLock, paths, newOwner, newEmbedder),
+		sqlite.Module,
+		storesqlite.Module,
+		sealed.Module,
+		person.Module,
+		personsqlite.Module,
+		model.Module,
+		claudecode.Module,
+		embedding.Module,
+		onnx.Module,
+		https.Module,
+		// The embedder gets its model ready from the start, and a configuration of the models or of
+		// the embedder the registries refuse stops the start.
+		fx.Invoke(func(embedding.Embedder, model.Registry) {}),
+		api.Module,
+		unixsocket.Module,
+		network(cfg.Network),
+		transport.Module,
+	)
+}
+
+// places are the paths of the home folder each module keeps its part in, given by the Lock, so
+// that every module that keeps something there starts after the server holds the folder.
+type places struct {
+	fx.Out
+
+	Database  sqlite.Path
+	Secrets   sealed.Paths
+	Socket    unixsocket.Config
+	Downloads download.Folder
+}
+
+func paths(l Lock) places {
+	home := l.Home()
+	return places{
+		Database:  sqlite.Path(home.Database()),
+		Secrets:   sealed.Paths{Key: home.ServerKey(), Secrets: home.Secrets()},
+		Socket:    unixsocket.Config{Path: home.Socket()},
+		Downloads: download.Folder(home.Downloads()),
+	}
+}
+
+// newEmbedder returns the embedder of the configuration, made by the implementation of the type
+// of its provider. It gets its model ready in the background once the server starts.
+func newEmbedder(registry embedding.Registry, providers config.Providers, e config.Embedding) (embedding.Embedder, error) {
+	p := providers[e.Provider]
+	embedder, err := registry.New(embedding.Provider{Name: e.Provider, Type: p.Type, Settings: p.Settings}, e.Model)
+	if err != nil {
+		return nil, fmt.Errorf("make the embedder: %w", err)
+	}
+	return embedder, nil
+}
+
+// network is the transport of the machines the mode of n serves them through: none while the
+// network is off; in mtls, with the key of the server in its tls folder, which proves it to them.
+func network(n config.Network) fx.Option {
+	switch n.Mode {
+	case config.NetworkOff:
+		return fx.Options()
+	case config.NetworkMTLS:
+		return fx.Options(
+			fx.Supply(mtls.Config{Address: n.Address}),
+			fx.Provide(func(l Lock) keystorefile.Config { return keystorefile.Config{Dir: l.Home().TLS()} }),
+			keystorefile.Module,
+			mtls.Module,
+		)
+	case config.NetworkCloudflare:
+	}
+	return fx.Error(fmt.Errorf("%w: the server does not serve the network mode %s yet", config.ErrInvalidNetwork, n.Mode))
+}
+
+// Check builds the server cfg configures without starting it: a configuration the server would
+// refuse at start, such as a type of provider no implementation registered, is refused before an
+// install, without touching the home folder.
+func Check(cfg config.Server) error {
+	if err := fx.New(Modules(cfg, zerolog.Nop())).Err(); err != nil {
+		return fmt.Errorf("the server would not start: %w", err)
+	}
+	return nil
+}
+
+// Run starts the server, serves until ctx ends or a module stops it, then stops it. A home folder
+// another server holds fails with transport.ErrServerRunning, a module that stopped the server
+// because it failed with ErrServerFailed. The options are added to the modules, for a test to
+// replace one.
+func Run(ctx context.Context, cfg config.Server, log zerolog.Logger, opts ...fx.Option) error {
+	app := fx.New(Modules(cfg, log), fx.Options(opts...))
+	startCtx, cancelStart := context.WithTimeout(context.WithoutCancel(ctx), app.StartTimeout())
+	defer cancelStart()
+	if err := app.Start(startCtx); errors.Is(err, transport.ErrServerRunning) {
+		// The chain of the modules that could not start says nothing to whoever ran serve twice.
+		return fmt.Errorf("another remember server runs on %s: %w", cfg.Home.Dir, transport.ErrServerRunning)
+	} else if err != nil {
+		return fmt.Errorf("start the server: %w", err)
+	}
+	log.Info().Msg(startedMessage)
+	var signal fx.ShutdownSignal
+	select {
+	case <-ctx.Done():
+	case signal = <-app.Wait():
+	}
+	stopCtx, cancelStop := context.WithTimeout(context.WithoutCancel(ctx), app.StopTimeout())
+	defer cancelStop()
+	if err := app.Stop(stopCtx); err != nil {
+		return fmt.Errorf("stop the server: %w", err)
+	}
+	if signal.ExitCode != 0 {
+		return fmt.Errorf("the server stopped with the exit code %d: %w", signal.ExitCode, ErrServerFailed)
+	}
+	return nil
+}
