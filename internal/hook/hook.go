@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/hubloo/remember/internal/agent"
 	"github.com/hubloo/remember/internal/capture"
@@ -156,6 +158,23 @@ func (h *Hooks) work(moment agent.Moment) func(ctx context.Context, r *run, out 
 	switch moment {
 	case agent.MomentSessionStart:
 		return h.sessionStart
+	case agent.MomentUserMessage:
+		return h.userMessage
 	}
 	return nil
+}
+
+// index returns the index of a turn as the API takes it.
+func index(turn int) uint32 {
+	return uint32(max(turn, 0)) //nolint:gosec // an index of a turn, far below the limit
+}
+
+// size returns the size of m as the client sends it, in JSON, which is larger than its binary
+// encoding.
+func size(m proto.Message) int {
+	data, err := protojson.Marshal(m)
+	if err != nil {
+		return 0
+	}
+	return len(data)
 }
