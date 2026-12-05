@@ -899,6 +899,74 @@ func (_c *Admin_CreatePairing_Call) RunAndReturn(run func(ctx context.Context, r
 	return _c
 }
 
+// GetStatus provides a mock function for the type Admin
+func (_mock *Admin) GetStatus(ctx context.Context, req *rememberv1.GetStatusRequest) (*rememberv1.GetStatusResponse, error) {
+	ret := _mock.Called(ctx, req)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetStatus")
+	}
+
+	var r0 *rememberv1.GetStatusResponse
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *rememberv1.GetStatusRequest) (*rememberv1.GetStatusResponse, error)); ok {
+		return returnFunc(ctx, req)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *rememberv1.GetStatusRequest) *rememberv1.GetStatusResponse); ok {
+		r0 = returnFunc(ctx, req)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*rememberv1.GetStatusResponse)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *rememberv1.GetStatusRequest) error); ok {
+		r1 = returnFunc(ctx, req)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Admin_GetStatus_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetStatus'
+type Admin_GetStatus_Call struct {
+	*mock.Call
+}
+
+// GetStatus is a helper method to define mock.On call
+//   - ctx context.Context
+//   - req *rememberv1.GetStatusRequest
+func (_e *Admin_Expecter) GetStatus(ctx any, req any) *Admin_GetStatus_Call {
+	return &Admin_GetStatus_Call{Call: _e.mock.On("GetStatus", ctx, req)}
+}
+
+func (_c *Admin_GetStatus_Call) Run(run func(ctx context.Context, req *rememberv1.GetStatusRequest)) *Admin_GetStatus_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *rememberv1.GetStatusRequest
+		if args[1] != nil {
+			arg1 = args[1].(*rememberv1.GetStatusRequest)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *Admin_GetStatus_Call) Return(getStatusResponse *rememberv1.GetStatusResponse, err error) *Admin_GetStatus_Call {
+	_c.Call.Return(getStatusResponse, err)
+	return _c
+}
+
+func (_c *Admin_GetStatus_Call) RunAndReturn(run func(ctx context.Context, req *rememberv1.GetStatusRequest) (*rememberv1.GetStatusResponse, error)) *Admin_GetStatus_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetVersion provides a mock function for the type Admin
 func (_mock *Admin) GetVersion(ctx context.Context, req *rememberv1.GetVersionRequest) (*rememberv1.GetVersionResponse, error) {
 	ret := _mock.Called(ctx, req)
