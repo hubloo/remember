@@ -4,8 +4,9 @@
 //
 // A call loads nothing the account added to Claude Code, nor anything of a folder: the hooks of
 // Remember would record each call as a session of its own, without end, and an instruction file,
-// a plugin or an MCP server would change the answers. claude runs in an empty folder made for the
-// call and removed afterwards, with
+// a plugin or an MCP server would change the answers. claude runs in server/model/work under the
+// home folder of Remember, an empty folder every call shares, so that the account of the server
+// keeps one folder of claude's projects rather than one per call, with
 //
 //   - --safe-mode: no CLAUDE.md, memory, skills, plugins, hooks, MCP servers, agents or output
 //     styles, while the login, the settings and the choice of a model work as usual;
@@ -39,8 +40,8 @@
 // from the environment too: neither the server's environment nor the account's settings can put
 // another credential or another provider in its place. Without a key, claude runs under the login
 // and the credentials of the account. The key is never in the arguments of claude, which other
-// accounts of the machine can read, nor in a file; the instructions are in a file of the call, for
-// the same reason. A call with a key and a base URL in plain http to another machine than this one
+// accounts of the machine can read, nor in a file; the instructions are in a file only the owner
+// of the server reads, removed after the call, for the same reason. A call with a key and a base URL in plain http to another machine than this one
 // is refused, MODEL_UNAVAILABLE: the key would travel in clear.
 //
 // CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 and CLAUDE_CODE_ENABLE_TELEMETRY=0 replace what the
@@ -76,9 +77,10 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/internal/model"
 	"github.com/hubloo/remember/internal/secret"
-	"github.com/hubloo/remember/pkg/kit/config"
+	kitconfig "github.com/hubloo/remember/pkg/kit/config"
 )
 
 // Type is the type of provider the package runs, as the configuration names it.
@@ -93,17 +95,24 @@ const waitDelay = 5 * time.Second
 const stderrSize = 4 << 10
 
 type factory struct {
+	dir     string
 	keys    secret.Reader
 	log     zerolog.Logger
 	locate  func() (string, error)
 	environ func() []string
 }
 
-// NewFactory returns the Factory of the type claude-code. Its models look for claude and read the
-// key of their provider at each call, so that installing claude or setting a key takes effect
-// without a restart.
-func NewFactory(keys secret.Reader, log zerolog.Logger) model.Factory {
-	return &factory{keys: keys, log: log, locate: locate, environ: config.Environ}
+// NewFactory returns the Factory of the type claude-code, whose calls run under the home folder of
+// Remember. Its models look for claude and read the key of their provider at each call, so that
+// installing claude or setting a key takes effect without a restart.
+func NewFactory(home config.Home, keys secret.Reader, log zerolog.Logger) model.Factory {
+	return &factory{dir: callsDir(home), keys: keys, log: log, locate: locate, environ: kitconfig.Environ}
+}
+
+// callsDir is the folder of the calls under home: work, the empty folder claude runs in, and the
+// instructions of the calls that run.
+func callsDir(home config.Home) string {
+	return filepath.Join(home.ServerDir(), "model")
 }
 
 func (f *factory) Type() string { return Type }
@@ -131,6 +140,7 @@ func (f *factory) New(spec model.Spec) (model.Model, error) {
 		}
 	}
 	return &claudeCode{
+		dir:     f.dir,
 		spec:    spec,
 		baseURL: settings.BaseURL,
 		inClear: inClear(settings.BaseURL),
@@ -142,6 +152,7 @@ func (f *factory) New(spec model.Spec) (model.Model, error) {
 }
 
 type claudeCode struct {
+	dir     string
 	spec    model.Spec
 	baseURL string
 	// inClear tells that baseURL is plain http to another machine, where a key must never go.
@@ -190,7 +201,7 @@ func (c *claudeCode) Complete(ctx context.Context, req model.Request) (model.Res
 	return resp, err
 }
 
-// run runs claude once for req, in a folder of its own it removes afterwards.
+// run runs claude once for req, in the folder of the calls.
 func (c *claudeCode) run(ctx context.Context, req model.Request) (model.Response, error) {
 	path, err := c.locate()
 	if err != nil {
@@ -200,19 +211,15 @@ func (c *claudeCode) run(ctx context.Context, req model.Request) (model.Response
 	if err != nil {
 		return model.Response{}, err
 	}
-	dir, err := os.MkdirTemp("", "remember-model-")
+	work := filepath.Join(c.dir, "work")
+	if err := os.MkdirAll(work, 0o700); err != nil {
+		return model.Response{}, fmt.Errorf("%w: make the folder of the calls: %w", model.ErrFailed, err)
+	}
+	system, err := writeInstructions(c.dir, req.System)
 	if err != nil {
-		return model.Response{}, fmt.Errorf("%w: make the folder of the call: %w", model.ErrFailed, err)
+		return model.Response{}, err
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
-	work := filepath.Join(dir, "work")
-	if err := os.Mkdir(work, 0o700); err != nil {
-		return model.Response{}, fmt.Errorf("%w: make the folder of the call: %w", model.ErrFailed, err)
-	}
-	system := filepath.Join(dir, "system.md")
-	if err := os.WriteFile(system, []byte(req.System), 0o600); err != nil {
-		return model.Response{}, fmt.Errorf("%w: write the instructions: %w", model.ErrFailed, err)
-	}
+	defer func() { _ = os.Remove(system) }()
 
 	var stdout bytes.Buffer
 	stderr := &capped{size: stderrSize}
@@ -232,4 +239,22 @@ func (c *claudeCode) run(ctx context.Context, req model.Request) (model.Response
 		}
 	}
 	return interpret(stdout.Bytes(), stderr.bytes, req.Schema != nil)
+}
+
+// writeInstructions writes the instructions of a call into a file of dir that only the owner of
+// the server reads, and returns its path.
+func writeInstructions(dir, system string) (string, error) {
+	f, err := os.CreateTemp(dir, "system-*.md")
+	if err != nil {
+		return "", fmt.Errorf("%w: write the instructions: %w", model.ErrFailed, err)
+	}
+	_, err = f.WriteString(system)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+		return "", fmt.Errorf("%w: write the instructions: %w", model.ErrFailed, err)
+	}
+	return f.Name(), nil
 }

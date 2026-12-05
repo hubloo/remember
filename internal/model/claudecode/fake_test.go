@@ -11,6 +11,7 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/require"
 
+	"github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/internal/model"
 	"github.com/hubloo/remember/internal/model/claudecode"
 	"github.com/hubloo/remember/internal/secret"
@@ -163,11 +164,17 @@ func serverEnv(t testing.TB, more ...string) []string {
 }
 
 // newModel returns the model of spec, running the fake claude f with the keys k and the
-// environment env.
+// environment env, under a home folder of its own.
 func newModel(t testing.TB, f *fakeClaude, spec model.Spec, k secret.Reader, env []string) model.Model {
 	t.Helper()
+	return newModelIn(t, config.Home{Dir: t.TempDir()}, f, spec, k, env)
+}
+
+// newModelIn is newModel under the home folder home.
+func newModelIn(t testing.TB, home config.Home, f *fakeClaude, spec model.Spec, k secret.Reader, env []string) model.Model {
+	t.Helper()
 	env = append(env, "FAKE_CLAUDE_DIR="+f.dir)
-	factory := claudecode.NewFactoryWith(k, zerolog.Nop(),
+	factory := claudecode.NewFactoryWith(home, k, zerolog.Nop(),
 		func() (string, error) { return f.path, nil },
 		func() []string { return env })
 	m, err := factory.New(spec)

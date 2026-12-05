@@ -14,7 +14,7 @@ import (
 	"strings"
 
 	"github.com/hubloo/remember/internal/model"
-	"github.com/hubloo/remember/pkg/kit/config"
+	kitconfig "github.com/hubloo/remember/pkg/kit/config"
 )
 
 // callSettings are the settings a call lays over those of the account, which win over them: no
@@ -177,7 +177,7 @@ func locate() (string, error) {
 	if path, err := exec.LookPath("claude"); err == nil {
 		return path, nil
 	}
-	home, err := config.Home()
+	home, err := kitconfig.Home()
 	if err != nil {
 		home = ""
 	}
