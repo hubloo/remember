@@ -618,3 +618,17 @@ func executable(t *testing.T, path string) string {
 	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\n"), 0o700))
 	return path
 }
+
+func TestTheVariablesOfClaudeAreCopies(t *testing.T) {
+	t.Parallel()
+	credentials, session, quiet := claudecode.CredentialVariables(), claudecode.SessionVariables(), claudecode.QuietVariables()
+	assert.Contains(t, credentials, "ANTHROPIC_API_KEY")
+	assert.Contains(t, session, "CLAUDECODE")
+	assert.Equal(t, "1", quiet["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"])
+
+	credentials[0], session[0], quiet["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "", "", "0"
+
+	assert.Contains(t, claudecode.CredentialVariables(), "ANTHROPIC_API_KEY", "a caller changes its copy alone")
+	assert.Contains(t, claudecode.SessionVariables(), "CLAUDECODE")
+	assert.Equal(t, "1", claudecode.QuietVariables()["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"])
+}
