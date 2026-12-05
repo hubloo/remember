@@ -112,6 +112,9 @@ The summary and the threads left take the machine and the project of the session
   earlier summary, an open thread it showed; a thread closed meanwhile is not rewritten). Still
   due, the session is ended again from what it holds then. The turns a resumed session received
   meanwhile, above those the end covers, wait for its next end.
+- An end the model finds too long to read at once covers the turns of the first half of its
+  entries, then of a half of those, until the model reads them. Still due, the session is ended
+  again for the rest, after the summary just written.
 - _Builder's call_: the model has 5 minutes to answer; an end keeps 10 threads left and 20 facts
   at most, and cuts a text past its length: 2,000 characters for the summary, 200 for a subject,
   1,000 for the others.

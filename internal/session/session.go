@@ -222,6 +222,8 @@ type Ender interface {
 	// (the session end prompt); then one unit of work writes the summary, closes the threads the
 	// model named, writes the threads left, adds the facts found as drafts, and sets the turns
 	// ended (Session.EndCovers). An end with no entry to cover calls no model, and sets the turns
-	// ended alone. ErrSessionNotFound for a session the person does not have.
+	// ended alone. An end too long for the model at once covers the turns of the first half of its
+	// entries, then of a half of those, until the model reads them; the session stays due for the
+	// rest. ErrSessionNotFound for a session the person does not have.
 	End(ctx context.Context, person, id int64) error
 }
