@@ -475,3 +475,102 @@ func TestConfirmWaitsForTheLockAsLongAsItsContextLets(t *testing.T) {
 
 	require.ErrorIs(t, q.Confirm(ctx, b, 1), context.DeadlineExceeded)
 }
+
+func sessions(t *testing.T, q capture.Queue) []string {
+	t.Helper()
+	sessions, err := q.Sessions(t.Context())
+	require.NoError(t, err)
+	return sessions
+}
+
+func TestSessionsListsTheQueuesWithPendingRecords(t *testing.T) {
+	q := files.New(queueDir(t))
+	appendAll(t, q, "b", "record")
+	appendAll(t, q, "a.1", "record")
+	appendAll(t, q, "a", "record")
+	appendAll(t, q, session, "record")
+	confirm(t, q, batch(t, q, session), 1)
+
+	assert.Equal(t, []string{"a", "a.1", "b"}, sessions(t, q))
+}
+
+func TestSessionsIsEmptyWithoutAFolder(t *testing.T) {
+	dir := queueDir(t)
+
+	assert.Empty(t, sessions(t, files.New(dir)))
+	_, err := os.Stat(dir)
+	assert.ErrorIs(t, err, fs.ErrNotExist)
+}
+
+func TestSessionsClearsWhatACrashLeft(t *testing.T) {
+	dir := queueDir(t)
+	q := files.New(dir)
+	appendAll(t, q, session, "record")
+	write := func(name, content string) {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
+	}
+	write(".tmp-123", "remember-queue 1 gen 0\n")
+	write("torn.queue", "remember-queue 1 gen 0\n0123")
+	write("garbled.queue", "remember-queue 1 gen 0\n0123 abc\n")
+	write("headless.queue", "remember-")
+	write("notes.txt", "kept")
+	write(".hidden.queue", "kept")
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "folder.queue"), 0o700))
+
+	assert.Equal(t, []string{session}, sessions(t, q))
+
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	names := make([]string, len(entries))
+	for i, e := range entries {
+		names[i] = e.Name()
+	}
+	assert.ElementsMatch(t, []string{".lock", ".hidden.queue", "folder.queue", "notes.txt", session + ".queue"}, names)
+}
+
+func TestSessionsListsAQueueWhoseFirstLinesDoNotRead(t *testing.T) {
+	dir := queueDir(t)
+	q := files.New(dir)
+	appendAll(t, q, session, "record")
+	path := filepath.Join(dir, session+".queue")
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	head, rest, _ := strings.Cut(string(data), "\n")
+	require.NoError(t, os.WriteFile(path, []byte(head+"\nnot a record\n"+rest), 0o600))
+
+	assert.Equal(t, []string{session}, sessions(t, q))
+}
+
+func TestSessionsFailsWhenTheFolderCannotBeListed(t *testing.T) {
+	dir := queueDir(t)
+	q := files.New(dir)
+	appendAll(t, q, session, "record")
+	require.NoError(t, os.Chmod(dir, 0o300))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+	_, err := q.Sessions(t.Context())
+
+	require.ErrorContains(t, err, "list the queues")
+}
+
+func TestSessionsFailsWhenAQueueCannotBeRead(t *testing.T) {
+	dir := queueDir(t)
+	q := files.New(dir)
+	appendAll(t, q, session, "record")
+	path := filepath.Join(dir, session+".queue")
+	require.NoError(t, os.Chmod(path, 0o200))
+	t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
+
+	_, err := q.Sessions(t.Context())
+
+	require.ErrorContains(t, err, "read the queue of "+session)
+}
+
+func TestSessionsStopsWithItsContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := files.New(queueDir(t)).Sessions(ctx)
+
+	require.ErrorIs(t, err, context.Canceled)
+}

@@ -91,10 +91,6 @@ func (f *files) Pending(ctx context.Context, session string) (capture.Batch, err
 	return batch, nil
 }
 
-func (f *files) Sessions(context.Context) ([]string, error) {
-	return nil, nil
-}
-
 func check(ctx context.Context, session string) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("queue: %w", err)
