@@ -100,6 +100,8 @@ type Client interface {
 	Remember(ctx context.Context, req *rememberv1.RememberRequest) (*rememberv1.RememberResponse, error)
 	// Forget forgets a record for real.
 	Forget(ctx context.Context, req *rememberv1.ForgetRequest) (*rememberv1.ForgetResponse, error)
+	// ListProjects returns the projects the memory of the person knows, by key.
+	ListProjects(ctx context.Context, req *rememberv1.ListProjectsRequest) (*rememberv1.ListProjectsResponse, error)
 }
 
 // Admin is the server as its administration reaches it, over its Unix socket: one method per

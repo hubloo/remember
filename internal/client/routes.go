@@ -24,6 +24,7 @@ var (
 	getRoute           = route{http.MethodPost, "/v1/get"}
 	rememberRoute      = route{http.MethodPost, "/v1/remember"}
 	forgetRoute        = route{http.MethodPost, "/v1/forget"}
+	projectsRoute      = route{http.MethodGet, "/v1/projects"}
 	joinRoute          = route{http.MethodPost, "/v1/join"}
 	pairingsRoute      = route{http.MethodPost, "/v1/admin/pairings"}
 	peopleRoute        = route{http.MethodGet, "/v1/admin/people"}
@@ -111,6 +112,10 @@ func (c *client) Remember(ctx context.Context, req *rememberv1.RememberRequest) 
 
 func (c *client) Forget(ctx context.Context, req *rememberv1.ForgetRequest) (*rememberv1.ForgetResponse, error) {
 	return ask[rememberv1.ForgetResponse](ctx, c, forgetRoute, forgetRoute.pattern, nil, req)
+}
+
+func (c *client) ListProjects(ctx context.Context, _ *rememberv1.ListProjectsRequest) (*rememberv1.ListProjectsResponse, error) {
+	return ask[rememberv1.ListProjectsResponse](ctx, c, projectsRoute, projectsRoute.pattern, nil, nil)
 }
 
 func (c *client) CreatePairing(ctx context.Context, req *rememberv1.CreatePairingRequest) (*rememberv1.CreatePairingResponse, error) {
