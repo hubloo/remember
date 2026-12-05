@@ -9,6 +9,25 @@ import (
 	"github.com/hubloo/remember/internal/transport"
 )
 
+// Module provides the listeners of the server to transport.Module: the socket, and the network
+// when the configuration turns it on. They serve the routes the modules of the services give with
+// Routes, and answer the errors of the sentinels the domains give with Errors.
+var Module = fx.Module("api", fx.Provide(NewListeners))
+
+// Routes gives the API the routes constructor returns, a []Route, for the module of a service to
+// provide; constructor takes what the routes need from Fx.
+func Routes(constructor any) fx.Option {
+	return fx.Provide(fx.Annotate(constructor, fx.ResultTags(`group:"api.routes,flatten"`)))
+}
+
+// Errors gives the API the codes of the sentinel errors of a domain, for its module to provide.
+func Errors(codes ...ErrorCode) fx.Option {
+	return fx.Provide(fx.Annotate(
+		func() []ErrorCode { return codes },
+		fx.ResultTags(`group:"api.errors,flatten"`),
+	))
+}
+
 // Params are what the listeners serve, and the transports they serve it on.
 type Params struct {
 	fx.In
