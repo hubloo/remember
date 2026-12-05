@@ -37,6 +37,9 @@ var (
 	// ErrFactNotFound is returned for an id that names no fact of the person: the replaces of
 	// `remember`, among others.
 	ErrFactNotFound = errors.New("FACT_NOT_FOUND")
+	// ErrFactReplaced is returned for the replaces of `remember` that names a fact replaced
+	// already: the fact that replaced it is the one to name.
+	ErrFactReplaced = errors.New("FACT_REPLACED")
 	// ErrDraftNotFound is returned for a draft the person does not hold: merged already.
 	ErrDraftNotFound = errors.New("DRAFT_NOT_FOUND")
 	// ErrRewriteNotFound is returned for a rewrite the person does not hold: done already.
@@ -286,7 +289,8 @@ type Knowledge interface {
 	// its place and writes it, of origin said by the user: the merges of a person run one at a
 	// time, those of Remember with those of the background. With s.Replaces, the fact it names
 	// becomes replaced by the new one without asking the model; ErrFactNotFound, and nothing
-	// written, when it names no fact of the person. ErrEmptyStatement for no statement.
+	// written, when it names no fact of the person, ErrFactReplaced when it names one replaced
+	// already. ErrEmptyStatement for no statement.
 	Remember(ctx context.Context, person int64, s Statement) (Remembered, error)
 	// Forget deletes the record id, whatever its kind, with its document, its full-text entry and
 	// its vector, in one unit of work that also keeps the rewrite of the records it came from or

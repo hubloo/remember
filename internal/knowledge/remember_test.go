@@ -12,6 +12,7 @@ import (
 	"github.com/hubloo/remember/internal/model"
 	"github.com/hubloo/remember/internal/project"
 	"github.com/hubloo/remember/internal/records"
+	"github.com/hubloo/remember/internal/store"
 )
 
 // placed is the answer of the placing.
@@ -142,6 +143,38 @@ func TestRememberWritesNothingForAReplacesThatNamesNoFactOfThePerson(t *testing.
 	assert.Empty(t, h.model.asked())
 	assert.Empty(t, h.documentsOf(h.owner))
 	assert.Equal(t, records.StateActive, h.mustFact(h.other, theirs).State)
+}
+
+func TestRememberRefusesToReplaceAFactReplacedAlready(t *testing.T) {
+	h := newHarness(t)
+	f := projectFact("The tests run with make test.")
+	f.State, f.ReplacedBy = records.StateReplaced, 88123
+	old := h.addFact(h.owner, f)
+
+	_, err := h.mem.Remember(t.Context(), h.owner, knowledge.Statement{
+		Project: goProject, Statement: "The tests run with colony test.", Replaces: old,
+	})
+
+	require.ErrorIs(t, err, knowledge.ErrFactReplaced)
+	assert.Empty(t, h.model.asked())
+	assert.Equal(t, int64(88123), h.mustFact(h.owner, old).ReplacedBy)
+}
+
+func TestRememberRefusesAFactReplacedWhileItIsPlaced(t *testing.T) {
+	h := newHarness(t)
+	old := h.addFact(h.owner, projectFact("The tests run with make test."))
+	h.model.add(answer{text: `{"level":"project","nature":"rule"}`, before: func(context.Context) {
+		h.write(func(ctx context.Context, tx store.Tx) {
+			require.NoError(t, h.facts(tx).SetState(ctx, h.owner, old, records.StateReplaced, 88123))
+		})
+	}})
+
+	_, err := h.mem.Remember(t.Context(), h.owner, knowledge.Statement{
+		Project: goProject, Statement: "The tests run with colony test.", Replaces: old,
+	})
+
+	require.ErrorIs(t, err, knowledge.ErrFactReplaced)
+	assert.Len(t, h.documentsOf(h.owner), 1)
 }
 
 func TestRememberWritesNothingForAFactForgottenWhileItIsPlaced(t *testing.T) {
