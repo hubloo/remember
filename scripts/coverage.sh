@@ -17,6 +17,7 @@ suites=(
   jobs/jobstest/work.go
   journal/journaltest/journaltest.go
   keystore/keystoretest/keystoretest.go
+  knowledge/knowledgetest/knowledgetest.go
   mcp/mcptest/mcptest.go
   model/modeltest/modeltest.go
   person/persontest/persontest.go
