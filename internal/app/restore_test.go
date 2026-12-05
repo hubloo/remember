@@ -271,6 +271,38 @@ func ownedBy(t *testing.T, name string) *clientmocks.Admin {
 	return admin
 }
 
+func TestRestoreWritesTheSummariesAndTheThreadsOfTheServer(t *testing.T) {
+	home := home(t)
+	started(t, serverConfig(t))
+	const project = `"project":{"key":"github.com/golang/go","organization":"github.com/golang","name":"go"},` +
+		`"level":"LEVEL_PROJECT","agent":"claude-code","session_id":"s1"`
+	summary := `{"kind":"KIND_SESSION_SUMMARY","created_at":"2026-01-02T03:04:05Z",` + project +
+		`,"text":"The session moved the database of the server to one file."}`
+	thread := `{"kind":"KIND_THREAD","created_at":"2026-01-02T03:05:05Z",` + project +
+		`,"text":"Back up the file of the database. Nothing does it yet."}`
+	path := file(t, summary, thread)
+
+	code, stdout, stderr := run(t.Context(), administering(), nil, "restore", path)
+
+	require.Equal(t, 0, code, stderr)
+	assert.Contains(t, stdout, "Restored 2 of 2 records.")
+	ids := restored(t, home, summary, thread)
+	require.Len(t, ids, 2)
+	c, err := client.New(home, nil)
+	require.NoError(t, err)
+	got, err := c.Get(t.Context(), &rememberv1.GetRequest{Ids: ids})
+	require.NoError(t, err)
+	require.Len(t, got.GetRecords(), 2)
+	assert.Equal(t, rememberv1.Kind_KIND_SESSION_SUMMARY, got.GetRecords()[0].GetKind())
+	assert.Equal(t, "The session moved the database of the server to one file.", got.GetRecords()[0].GetText())
+	assert.Equal(t, rememberv1.Kind_KIND_THREAD, got.GetRecords()[1].GetKind())
+	assert.Contains(t, got.GetRecords()[1].GetText(), "Back up the file of the database.")
+	assert.Equal(t, "github.com/golang/go", got.GetRecords()[1].GetProject().GetKey())
+	code, _, stderr = run(t.Context(), administering(), nil, "restore", path)
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, ids, restored(t, home, summary, thread), "the session keeps each summary and each thread once")
+}
+
 func TestRestoreWritesTheJournalOfTheServer(t *testing.T) {
 	home := home(t)
 	started(t, serverConfig(t))
