@@ -13,7 +13,10 @@ their comments are its documentation; how it changes without breaking an older p
 - JSON follows the JSON mapping of protobuf: an id (`uint64`) is a string (`"88123"`), a time is
   RFC 3339 (`"2026-12-05T09:30:00Z"`), an enum value is its full name (`"KIND_FACT"`).
 - A route with a body takes the whole request in it (`body: "*"`); a `GET` or a `DELETE` takes its
-  fields in its path and its query. A field in the path wins over the same field in the body.
+  fields in its path and its query, a name of the query a field of the request (`project.key`), a
+  repeated field given once per value, an enum value its name or its number, bytes in base64. A
+  field in the path wins over the same field in the body or the query; a name of the query the
+  server does not know is ignored, as an unknown field of JSON.
 
   ```
   GET /v1/recap?project.key=github.com/golang/go&project.organization=github.com/golang&project.name=go
@@ -31,6 +34,13 @@ their comments are its documentation; how it changes without breaking an older p
 | 413    | `PAYLOAD_TOO_LARGE`: a request over the limits of its route (below)                      |
 | 429    | `RATE_LIMITED`: too many joins; the machine tries again later                            |
 | 500    | `INTERNAL`: a problem of the server, logged without what the request held                |
+| 503    | `UNAVAILABLE`: the server cannot tell who a request comes from for now; try again later  |
+
+- A sentence never quotes the request: a body that does not read is refused with the name of the
+  message it should hold, a field that does not read with its name alone.
+- The server logs each request it answers with its method, the pattern of its route, its status
+  and how long it took; never its path, its query nor its body. A request whose caller left before
+  its answer is logged with the status 499, and answered nothing.
 
 ## The transports and the people
 
@@ -71,16 +81,18 @@ their comments are its documentation; how it changes without breaking an older p
 | What                     | Limit                                                                   |
 | ------------------------ | ----------------------------------------------------------------------- |
 | A pairing code           | expires 10 minutes after it is made                                     |
-| `POST /v1/join`          | 64 KiB, and rate-limited (`RATE_LIMITED`)                               |
+| `POST /v1/join`          | 64 KiB, and 10 a minute per client address (`RATE_LIMITED`)             |
 | `POST /v1/turns`         | 4 MiB and 100 turns per request, 1 MiB per turn                         |
 | `POST /v1/recalls`       | 256 KiB; `session_so_far` holds the last 5 messages of the user at most |
 | `POST /v1/get`           | 50 ids                                                                  |
 | `POST /v1/admin/restore` | 500 records or 8 MiB per request                                        |
+| Any other request        | 64 KiB                                                                  |
 
-A request over a limit of its route is refused whole (`PAYLOAD_TOO_LARGE`), but for the turns and
-their count on `POST /v1/turns`, so that the queue of a machine never stays blocked: a turn over
-1 MiB is refused alone, in `refused`, and the turns past the first 100 of a request are in neither
-list, sent again with the next batch.
+A body over the bytes of its route is refused before it is read when its length says so, and as
+soon as it passes them otherwise. A request over a limit of its route is refused whole
+(`PAYLOAD_TOO_LARGE`), but for the turns and their count on `POST /v1/turns`, so that the queue of
+a machine never stays blocked: a turn over 1 MiB is refused alone, in `refused`, and the turns past
+the first 100 of a request are in neither list, sent again with the next batch.
 
 ## Who calls what
 
