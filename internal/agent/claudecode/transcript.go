@@ -29,6 +29,9 @@ const (
 // lines, the others are the bookkeeping of Claude Code.
 type head struct {
 	Type, UUID, Timestamp string
+	// PromptID identifies the message of the user a line belongs to, which the hooks of its turn
+	// are given as their prompt_id.
+	PromptID string
 	// Sidechain marks the work of a sub-agent, Meta the context Claude Code adds on its own,
 	// CompactSummary the summary that replaces the conversation after a compaction, TranscriptOnly
 	// a line the model never reads, APIError the error of the API Claude Code writes as an answer.
@@ -46,6 +49,8 @@ func readHead(data []byte) (head, bool) {
 			h.Type = stringOf(value)
 		case "uuid":
 			h.UUID = stringOf(value)
+		case "promptId":
+			h.PromptID = stringOf(value)
 		case "timestamp":
 			h.Timestamp = stringOf(value)
 		case "isSidechain":
@@ -288,14 +293,30 @@ func (c *claudeCode) LastTurn(ctx context.Context, event agent.Event) (agent.Tur
 
 // startedTurn reads the turn a message of the user starts from the turns before it: the
 // transcript holds the message without an answer, or not yet, and a session has no transcript
-// before its first message.
+// before its first message. A message the user sends while the agent works joins the turn at
+// work, whose id it carries: Claude Code gives it to the agent within that turn, and writes it as
+// no message of its own.
 func startedTurn(ctx context.Context, event agent.Event) (agent.Turn, error) {
 	var b before
-	err := readBackward(ctx, event.Transcript, b.read)
+	found := false
+	err := readBackward(ctx, event.Transcript, func(data []byte) {
+		if passed(data) {
+			return
+		}
+		e, ok := readEntry(data)
+		switch {
+		case !ok:
+		case !found && e.kind == asked && event.TurnID != "" && e.PromptID == event.TurnID:
+			// The turn starts at its message: what came after it is no turn before.
+			b, found = before{}, true
+		default:
+			b.add(e)
+		}
+	})
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return agent.Turn{}, err
 	}
-	turn := agent.Turn{Message: cut(event.Message, maxText)}
+	turn := agent.Turn{ID: event.TurnID, Message: cut(event.Message, maxText)}
 	b.fill(&turn)
 	return turn, nil
 }
@@ -428,7 +449,10 @@ func (b *building) keep(text string) string {
 
 // turn returns the turn the message of start started.
 func (b *building) turn(start entry) agent.Turn {
-	turn := agent.Turn{ID: start.UUID, Message: cut(start.text, maxText)}
+	turn := agent.Turn{ID: start.PromptID, Message: cut(start.text, maxText)}
+	if turn.ID == "" {
+		turn.ID = start.UUID
+	}
 	turn.Start, _ = start.time()
 	turn.End = turn.Start
 	if b.end.After(turn.End) {

@@ -44,7 +44,7 @@ func TestAMessageOfTheUserCarriesItsText(t *testing.T) {
 
 	require.True(t, ok)
 	assert.Equal(t, agent.Event{
-		Moment: agent.MomentUserMessage, Name: "UserPromptSubmit", SessionID: sessionID,
+		Moment: agent.MomentUserMessage, Name: "UserPromptSubmit", SessionID: sessionID, TurnID: promptID,
 		Folder: "/work/garden", Transcript: "/t.jsonl", Message: "Make the planner keep the empty beds.",
 	}, event)
 }
@@ -88,7 +88,7 @@ func TestTheEndOfATurnCarriesTheAnswer(t *testing.T) {
 
 	require.True(t, ok)
 	assert.Equal(t, agent.Event{
-		Moment: agent.MomentTurnEnd, Name: "Stop", SessionID: sessionID,
+		Moment: agent.MomentTurnEnd, Name: "Stop", SessionID: sessionID, TurnID: promptID,
 		Folder: "/work/garden", Transcript: "/t.jsonl", Answer: lastAnswer,
 	}, event)
 }

@@ -86,6 +86,7 @@ func (c *claudeCode) Parse(_ context.Context, moment agent.Moment, r io.Reader) 
 		Moment:     moment,
 		Name:       name,
 		SessionID:  in.text("session_id"),
+		TurnID:     in.text("prompt_id"),
 		Folder:     in.text("cwd"),
 		Transcript: in.text("transcript_path"),
 	}
