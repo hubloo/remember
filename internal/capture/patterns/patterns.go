@@ -179,6 +179,8 @@ var redactors = []func(text string) string{
 	// A secret key right after the id of its key, as the accessKeys.csv of the console writes it.
 	ifAny([]string{"AKIA", "ASIA"}, format("aws secret key",
 		`\b(?:AKIA|ASIA)[A-Z0-9]{16}[\s,;:|"']+([A-Za-z0-9/+]{40})(?:[^A-Za-z0-9/+=]|$)`, 1, nil)),
+	byLines([]string{"akia", "asia"}, redactAWSLineSecrets),
+	ifAny([]string{"SecureString"}, redactSecureStrings),
 	// The id of a long-term key (AKIA) or of temporary credentials (ASIA), and the like.
 	ifAny([]string{"AKIA", "ASIA", "ABIA", "ACCA"}, format("aws access key id", `\b(?:AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}\b`, 0, nil)),
 	// A secret key has no prefix of its own: 40 characters of base64 that only the name before

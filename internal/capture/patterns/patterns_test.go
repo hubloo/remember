@@ -642,3 +642,31 @@ func TestRedactTheTokensOfTelegramAndTheWebhooksOfTeams(t *testing.T) {
 		{"a webhook of teams in a call", `requests.post("` + teams + `", json=card)`, teams},
 	})
 }
+
+func TestRedactTheSecretsOfTheOutputsOfAWS(t *testing.T) {
+	awsID := "AKIA" + strings.Repeat("FAKE", 4)
+	awsSecret := strings.Repeat("Fake/Secret+Key0", 3)[:40]
+	session := "ASIA" + strings.Repeat("TEMP", 4)
+	runLeaks(t, []leak{
+		{"text", "ACCESSKEY\t" + awsID + "\t2026-12-05T10:00:00+00:00\t" + awsSecret + "\tActive\tdeploy", awsSecret},
+		{"a table", "|  " + awsID + " |  2026-12-05T10:00:00+00:00  |  " + awsSecret + "  |  Active  |  deploy  |", awsSecret},
+		{"credentials of sts", "CREDENTIALS\t" + session + "\t2026-12-05T11:00:00+00:00\t" + awsSecret + "\tFwoGZXIvYXdzEFake", awsSecret},
+		{"a secure string", `{"Parameter": {"Name": "/app/db", "Type": "SecureString", "Value": "hunter2xyz", "Version": 3}}`, "hunter2xyz"},
+		{"a secure string before its type", `{"Name": "/app/db", "Value": "hunter2xyz", "Type": "SecureString"}`, "hunter2xyz"},
+	})
+	runRedacts(t, []redacts{
+		{
+			"a commit beside a key id", awsID + " added in 3f2a9c1e5b7d4a6f8e0c2b4d6f8a0c2e4b6d8f0a",
+			"[redacted aws access key id] added in 3f2a9c1e5b7d4a6f8e0c2b4d6f8a0c2e4b6d8f0a",
+		},
+		{
+			"a string parameter", `{"Name": "/app/region", "Type": "String", "Value": "eu-west-3"}`,
+			`{"Name": "/app/region", "Type": "String", "Value": "eu-west-3"}`,
+		},
+		{
+			"a zone of asia", "TZ=Asia/Tokyo " + strings.Repeat("abcdefghij", 4),
+			"TZ=Asia/Tokyo " + strings.Repeat("abcdefghij", 4),
+		},
+		{"an id of another case", "asia0123456789abcdef " + strings.Repeat("abcdefghij", 4), "asia0123456789abcdef " + strings.Repeat("abcdefghij", 4)},
+	})
+}
