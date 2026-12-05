@@ -14,12 +14,19 @@ import (
 const serverName = "remember"
 
 var (
-	// memoryKey turns off the memory Claude Code keeps on its own, which Remember replaces.
+	// memoryKey turns off the memory Claude Code keeps on its own, which Remember replaces, in a
+	// session whose environment leaves memoryVariable unset.
 	memoryKey = []string{"autoMemoryEnabled"}
+	// memoryVariable turns that memory off whatever the environment a session starts with: Claude
+	// Code reads the variable before memoryKey, and lays the env of the settings over that
+	// environment, where a program that starts sessions may set it to 0.
+	memoryVariable = []string{"env", "CLAUDE_CODE_DISABLE_AUTO_MEMORY"}
 	// serverKey is where the MCP server of Remember sits among the servers of the user.
 	serverKey = []string{"mcpServers", serverName}
 	// memoryOff is the value of memoryKey that turns the memory off.
 	memoryOff = json.RawMessage("false")
+	// variableOff is the value of memoryVariable that turns the memory off.
+	variableOff = json.RawMessage(`"1"`)
 )
 
 // settingsPath is the file of the settings of the user: in the folder of the settings of Claude
@@ -93,6 +100,9 @@ func (c *claudeCode) Setup(ctx context.Context, options agent.SetupOptions) (age
 		return agent.Change{}, err
 	}
 	if err := rec.set(f.settings, memoryKey, memoryOff); err != nil {
+		return agent.Change{}, err
+	}
+	if err := rec.set(f.settings, memoryVariable, variableOff); err != nil {
 		return agent.Change{}, err
 	}
 	if f.settings.dirty && !f.settings.exists {
