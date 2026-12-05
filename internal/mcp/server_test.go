@@ -24,15 +24,20 @@ const bound = time.Minute
 // here is the project of the sessions of the tests.
 var here = project.Project{Key: "github.com/hubloo/remember", Organization: "github.com/hubloo", Name: "remember"}
 
-// connect starts the server of a session in the project here and connects an agent to it
-// through the in-memory transport of the SDK. Closing the agent at the end of the test ends the
-// server.
+// connect starts the server of a session in the project here and connects an agent to it.
 func connect(t *testing.T, memory mcp.Memory, log zerolog.Logger) *sdk.ClientSession {
+	t.Helper()
+	return serve(t, mcp.NewServer(memory, here, log))
+}
+
+// serve connects an agent to server through the in-memory transport of the SDK. Closing the agent
+// at the end of the test ends the server.
+func serve(t *testing.T, server *mcp.Server) *sdk.ClientSession {
 	t.Helper()
 	serverEnd, agentEnd := sdk.NewInMemoryTransports()
 	done := make(chan error, 1)
 	go func() {
-		done <- mcp.NewServer(memory, here, log).Serve(context.WithoutCancel(t.Context()), serverEnd)
+		done <- server.Serve(context.WithoutCancel(t.Context()), serverEnd)
 	}()
 	agent := sdk.NewClient(&sdk.Implementation{Name: "agent", Version: "v1"}, nil)
 	session, err := agent.Connect(t.Context(), agentEnd, nil)
