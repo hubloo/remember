@@ -53,7 +53,7 @@ func TestARecallIsKeptForItsTurnAndTheTurnAfter(t *testing.T) {
 	} {
 		s := c.state
 
-		assert.Equal(t, c.kept, keepRecall(&s, c.turn), c.name)
+		assert.Equal(t, c.kept, keepRecall(&s, c.turn, false), c.name)
 		assert.Equal(t, c.recalls, s.Recalls, c.name)
 	}
 }

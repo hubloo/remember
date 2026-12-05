@@ -240,6 +240,24 @@ func TestTheCommandGivesAHookTheAgentDoesNotWaitForTheSecondsOfAFarServer(t *tes
 	assert.Equal(t, []bool{false, true}, started, "the hook the agent waits for gives up within the budget of a recall")
 }
 
+func TestTheHookOfAMessageOfAnOlderSetupLeavesItsRecallToTheActions(t *testing.T) {
+	m := newCommandMachine(t)
+	m.server.answerRecall(1, pending)
+	input := m.local("Why does the planner skip the beds?", "p-1")
+
+	_, err := m.command(input, "user-message", "--async")
+	require.NoError(t, err)
+
+	data, err := os.ReadFile(m.home.HooksLog())
+	require.NoError(t, err)
+	var line map[string]any
+	require.NoError(t, json.Unmarshal([]byte(strings.TrimSpace(string(data))), &line))
+	assert.Equal(t, true, line["recall"])
+	assert.NotContains(t, line, "polled", "the hook does not watch, which the handler of an older setup would kill it for")
+	m.server.answerRecall(1, ready)
+	assert.Equal(t, readyBlock, m.action())
+}
+
 func TestTheCommandGivesTheHookOfAMessageTheAgentWaitsForItsTurnAlone(t *testing.T) {
 	m := newCommandMachine(t)
 

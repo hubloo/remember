@@ -15,7 +15,8 @@ import (
 	"github.com/hubloo/remember/internal/project"
 )
 
-// maxState bounds what is read of the state of a session: it holds a few hundred bytes.
+// maxState bounds what is read of the state of a session: it holds a few hundred bytes, and the
+// answers of its recalls, at most three, each written in maxKeptAnswer at most.
 const maxState = 64 << 10
 
 // lockRetry is how long lock waits before it tries again to take the lock another hook holds,
@@ -47,6 +48,13 @@ type pendingRecall struct {
 	Turn int `json:"turn"`
 	// Misses counts the questions the server did not answer.
 	Misses int `json:"misses,omitempty"`
+	// Far says that the server took longer to start the recall than an action may wait for it to
+	// answer: the actions leave the questions to the hook of the message, which watches it.
+	Far bool `json:"far,omitempty"`
+	// Answer is the answer of the server once the recall is no longer pending, as the hook that
+	// watches it received it, for an action to deliver with no call of its own: a
+	// GetRecallResponse in protojson.
+	Answer json.RawMessage `json:"answer,omitempty"`
 }
 
 // statePath is the file of the state of session, an id capture.CheckSession accepted.
@@ -86,6 +94,11 @@ func (h *Hooks) updateState(ctx context.Context, session string, change func(s *
 		return err
 	}
 	defer unlock()
+	return h.changeState(session, change)
+}
+
+// changeState changes the state of session with change, the lock of the folder held.
+func (h *Hooks) changeState(session string, change func(s *state) bool) error {
 	s, err := h.readState(session)
 	if err != nil {
 		return err
@@ -100,8 +113,20 @@ func (h *Hooks) updateState(ctx context.Context, session string, change func(s *
 	return writePrivate(h.statePath(session), data)
 }
 
-// removeState forgets the state of session, once it ended.
-func (h *Hooks) removeState(session string) error {
+// removeState forgets the state of session, once it ended, under the lock of the folder: a hook
+// that changes it at once writes it whole before, or finds it gone. It waits for the lock past the
+// budget of its hook, as a turn is queued: a state left behind would outlive its session.
+func (h *Hooks) removeState(ctx context.Context, session string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), appendBudget)
+	defer cancel()
+	unlock, err := lock(ctx, filepath.Join(h.sessions, lockFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := os.Remove(h.statePath(session)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("remove the state of the session: %w", err)
 	}
