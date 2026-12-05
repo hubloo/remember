@@ -1,0 +1,97 @@
+package hook_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"github.com/hubloo/remember/internal/agent"
+	"github.com/hubloo/remember/internal/agent/mocks"
+	"github.com/hubloo/remember/internal/hook"
+	"github.com/hubloo/remember/internal/project"
+)
+
+// lastLine returns the line a hook logs as it ends.
+func (m *machine) lastLine() map[string]any {
+	m.t.Helper()
+	lines := m.logLines()
+	require.NotEmpty(m.t, lines)
+	return lines[len(lines)-1]
+}
+
+func TestAHookOfAnUnknownMomentDoesNothing(t *testing.T) {
+	m := newMachine(t)
+
+	out := m.run("lunch", m.event("SessionStart", nil))
+
+	assert.Empty(t, out)
+	assert.Equal(t, "warn", m.lastLine()["level"])
+	assert.Contains(t, m.lastLine()["error"], "UNKNOWN_MOMENT")
+}
+
+func TestAHookWhoseInputDoesNotReadDoesNothing(t *testing.T) {
+	m := newMachine(t)
+	var out bytes.Buffer
+
+	hook.New(m.parts).Run(context.Background(), agent.MomentSessionStart, strings.NewReader("not json"), &out)
+
+	assert.Empty(t, out.String())
+	assert.Contains(t, m.lastLine()["error"], "read the event")
+	assert.Empty(t, m.server.recapAsked)
+}
+
+func TestAHookOfAnotherEventIsSkipped(t *testing.T) {
+	m := newMachine(t)
+
+	out := m.run(agent.MomentSessionStart, m.event("Stop", nil))
+
+	assert.Empty(t, out)
+	assert.Equal(t, true, m.lastLine()["skipped"])
+	assert.Empty(t, m.server.recapAsked)
+}
+
+func TestAHookOfASessionWithoutAValidIDDoesNothing(t *testing.T) {
+	m := newMachine(t)
+	m.session = "../../escape"
+
+	assert.Empty(t, m.start())
+	assert.Contains(t, m.lastLine()["error"], "INVALID_SESSION")
+	assert.Empty(t, m.server.recapAsked)
+}
+
+func TestAHookThatPanicsDoesNotFailTheAgent(t *testing.T) {
+	m := newMachine(t)
+	a := mocks.NewAgent(t)
+	a.EXPECT().Parse(mock.Anything, agent.MomentSessionStart, mock.Anything).Panic("a bug")
+	m.parts.Agent = a
+
+	assert.NotPanics(t, func() { m.run(agent.MomentSessionStart, m.event("SessionStart", nil)) })
+	assert.Equal(t, "error", m.lastLine()["level"])
+}
+
+func TestASessionWhoseProjectCannotBeToldIsInNone(t *testing.T) {
+	m := newMachine(t)
+	m.projects.err = errors.New("git failed")
+	m.projects.p = project.Project{}
+
+	m.start()
+
+	require.Len(t, m.server.recapAsked, 1)
+	assert.Empty(t, m.server.recapAsked[0].GetProject().GetKey())
+}
+
+func TestAProjectNamedInBytesThatAreNotUTF8IsAskedForValid(t *testing.T) {
+	m := newMachine(t)
+	m.projects.p = project.Project{Key: "folder:go\xff", Name: "go\xff"}
+
+	m.start()
+
+	require.Len(t, m.server.recapAsked, 1)
+	assert.Equal(t, "folder:go\uFFFD", m.server.recapAsked[0].GetProject().GetKey())
+}
