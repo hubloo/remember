@@ -76,6 +76,7 @@ their comments are its documentation; how it changes without breaking an older p
 | `POST /v1/admin/pairings`                   | `AdminService.CreatePairing`  | socket          | makes a pairing code for the owner or another person                                   |
 | `GET /v1/admin/people`                      | `AdminService.ListPeople`     | socket          | the people and their machines                                                          |
 | `DELETE /v1/admin/machines/{machine_id}`    | `AdminService.RemoveMachine`  | socket          | removes a machine, whose key never pairs again                                         |
+| `GET /v1/admin/status`                      | `AdminService.GetStatus`      | socket          | how the server stands: whether its embedder is ready, the files it fetches             |
 | `POST /v1/admin/restore`                    | `AdminService.Restore`        | socket          | writes records into the memory of a person with their original dates                   |
 
 ## The limits
