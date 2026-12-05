@@ -37,17 +37,19 @@ before any route.
 1. **Start of a session**: the hook computes the project (its git remote, else its folder name),
    asks the server for the recap within a short deadline, and prints it for the agent; when the
    server does not answer in time, the cached recap, with its age.
-2. **The user's message**: the hook sends it for recall and returns at once. The server rewrites it
-   into search queries with the fast model, searches the memory (full text and embeddings, fused by
-   rank), and lets the strong model pick 0 to 3 entries, each with what it changes for this message.
+2. **The user's message**: a hook keeps the turn on the machine, and another sends the message for
+   recall, which the agent does not wait for. The server rewrites it into search queries with the
+   fast model, searches the memory (full text and embeddings, fused by rank), and lets the strong
+   model pick 0 to 3 entries, each with what it changes for this message.
 3. **The agent's first actions**: the hook asks whether the recall of the turn is ready, and gives
    it to the agent as added context when it is; a recall not delivered by the end of the turn waits
    for the next one.
 4. **The end of the turn**: the hook builds the turn trace (the message, the actions trimmed, the
    answer), removes the secrets it recognizes, queues it and sends the queue. The server writes one
    journal entry with the strong model, or none for a trivial turn, then deletes the raw trace.
-5. **The end of the session** (its hook, or a long silence): the server writes the summary, the
-   threads left undone, and the facts the session taught, each compared with what is known.
+5. **The end of the session** (its hook, which the agent does not wait for, or a long silence): the
+   server writes the summary, the threads left undone, and the facts the session taught, each
+   compared with what is known.
 
 ## The rule of abstraction
 
