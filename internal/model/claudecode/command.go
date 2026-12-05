@@ -131,6 +131,10 @@ func (c *claudeCode) environment(ctx context.Context, req model.Request) ([]stri
 		return nil, "", fmt.Errorf("%w: read the key of the provider %q: %w", model.ErrUnavailable, c.spec.Provider, err)
 	}
 	if ok && key != "" {
+		if c.inClear {
+			return nil, "", fmt.Errorf("%w: the provider %q has a key and a base URL in plain http off this machine, "+
+				"where the key would travel in clear: give it an https base URL", model.ErrUnavailable, c.spec.Provider)
+		}
 		set[keyVariable] = key
 		settings.APIKeyHelper = keyHelper
 		for _, name := range credentials {
