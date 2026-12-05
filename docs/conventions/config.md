@@ -96,6 +96,17 @@ With a key, the server runs it with that key, and with `base_url` when the file 
   with the key of the server (AES-GCM) into `server/secrets/`; `--remove` forgets it.
 - A key is never logged, never returned, never written in clear, and reaches only the process of
   the provider, through its environment.
+- The key of the server is 256 bits, made once in `server/key` (`0600`, in a `0700` folder) as the
+  server starts. A key file open to others than its owner, or of another size, stops the server
+  with its reason (`SERVER_KEY_EXPOSED`, `INVALID_SERVER_KEY`): a new key would leave every key
+  sealed with the old one unable to open.
+- Each key is sealed with AES-256-GCM in a file of its own, `server/secrets/<provider>` (`0600`),
+  bound to the name of its provider: a file copied under the name of another provider does not
+  open, nor one sealed under another key of the server (`UNSEALABLE`), and its key is given again.
+- The name of a provider names its file: a provider has a key only when its name is lowercase
+  letters, digits, `-` and `_`, a letter or a digit first, 64 at most (`INVALID_PROVIDER`). A key
+  is read without the white space around it, and is text of 4096 bytes at most with no white space
+  nor control character in it (`INVALID_KEY`); an empty input is refused (`EMPTY_KEY`).
 
 ## The pairing codes and the keys of the machines
 
