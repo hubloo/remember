@@ -76,6 +76,13 @@ The first time, ask your agent to read the memory of its own tool and write what
 When something does not work, `remember doctor` says what is wrong, on the server or on a machine,
 and how to fix it.
 
+## Use
+
+You talk to your agent: it reads and writes the memory on its own. `remember status` tells whether
+the machine reaches its server. `remember search`, `remember get`, `remember remember` and
+`remember forget` do in your shell what the tools do for your agent: read the memory as it reads
+it, teach it something, correct it, or delete what should not be kept.
+
 ## Documentation
 
 - [The configuration](docs/conventions/config.md): the file of the server, its models and its
