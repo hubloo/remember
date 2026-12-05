@@ -38,6 +38,16 @@
 - `github.com/ncruces/go-sqlite3`, which needs no cgo and carries FTS5.
 - One file in the data folder of the server (config.md), readable by its account only (`0600`), in
   WAL mode, `secure_delete` on, so that what a deletion frees is overwritten.
+- `secure_delete` does not reach the write-ahead log, which keeps the pages from before a deletion
+  until it is emptied: the server empties it every 30 seconds, when something was written to it
+  since the last time (`wal_checkpoint(TRUNCATE)`), so that what a deletion frees lives in it at
+  most that long while no reader holds it. A reader of the WAL holds a checkpoint back: the
+  checkpoint waits a fraction of a second for each lock, holding the writes back while it waits for
+  the readers, then gives up, logged at debug level, and the next tick tries again; the server warns
+  once of a WAL left written ten ticks in a row, and of any other failure. The copy into the
+  database holds the writes back as well, for as long as it takes, which nothing cuts short.
+  `journal_size_limit = 0` cuts the log, each time it starts over, to what it then holds, so that no
+  page from before a deletion lives on past its end.
 - SQLite has one write lock, which a transaction takes when it begins (`_txlock=immediate`). A write
   waits for it up to a minute (`busy_timeout`) or until its context ends. A unit of work keeps it a
   fraction of a second: the model calls happen outside any transaction, which only records their
