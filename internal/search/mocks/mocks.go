@@ -112,6 +112,63 @@ func (_c *Documents_Delete_Call) RunAndReturn(run func(ctx context.Context, pers
 	return _c
 }
 
+// Forgotten provides a mock function for the type Documents
+func (_mock *Documents) Forgotten(ctx context.Context, person int64) error {
+	ret := _mock.Called(ctx, person)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Forgotten")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64) error); ok {
+		r0 = returnFunc(ctx, person)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Documents_Forgotten_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Forgotten'
+type Documents_Forgotten_Call struct {
+	*mock.Call
+}
+
+// Forgotten is a helper method to define mock.On call
+//   - ctx context.Context
+//   - person int64
+func (_e *Documents_Expecter) Forgotten(ctx any, person any) *Documents_Forgotten_Call {
+	return &Documents_Forgotten_Call{Call: _e.mock.On("Forgotten", ctx, person)}
+}
+
+func (_c *Documents_Forgotten_Call) Run(run func(ctx context.Context, person int64)) *Documents_Forgotten_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *Documents_Forgotten_Call) Return(err error) *Documents_Forgotten_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Documents_Forgotten_Call) RunAndReturn(run func(ctx context.Context, person int64) error) *Documents_Forgotten_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Put provides a mock function for the type Documents
 func (_mock *Documents) Put(ctx context.Context, person int64, d search.Document) error {
 	ret := _mock.Called(ctx, person, d)
@@ -824,6 +881,131 @@ func (_c *Index_Projects_Call) Return(projects []project.Project, err error) *In
 }
 
 func (_c *Index_Projects_Call) RunAndReturn(run func(ctx context.Context, person int64) ([]project.Project, error)) *Index_Projects_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Purge provides a mock function for the type Index
+func (_mock *Index) Purge(ctx context.Context, person int64) error {
+	ret := _mock.Called(ctx, person)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Purge")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64) error); ok {
+		r0 = returnFunc(ctx, person)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Index_Purge_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Purge'
+type Index_Purge_Call struct {
+	*mock.Call
+}
+
+// Purge is a helper method to define mock.On call
+//   - ctx context.Context
+//   - person int64
+func (_e *Index_Expecter) Purge(ctx any, person any) *Index_Purge_Call {
+	return &Index_Purge_Call{Call: _e.mock.On("Purge", ctx, person)}
+}
+
+func (_c *Index_Purge_Call) Run(run func(ctx context.Context, person int64)) *Index_Purge_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *Index_Purge_Call) Return(err error) *Index_Purge_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Index_Purge_Call) RunAndReturn(run func(ctx context.Context, person int64) error) *Index_Purge_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Purging provides a mock function for the type Index
+func (_mock *Index) Purging(ctx context.Context, limit int) ([]int64, error) {
+	ret := _mock.Called(ctx, limit)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Purging")
+	}
+
+	var r0 []int64
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int) ([]int64, error)); ok {
+		return returnFunc(ctx, limit)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int) []int64); ok {
+		r0 = returnFunc(ctx, limit)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]int64)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int) error); ok {
+		r1 = returnFunc(ctx, limit)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Index_Purging_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Purging'
+type Index_Purging_Call struct {
+	*mock.Call
+}
+
+// Purging is a helper method to define mock.On call
+//   - ctx context.Context
+//   - limit int
+func (_e *Index_Expecter) Purging(ctx any, limit any) *Index_Purging_Call {
+	return &Index_Purging_Call{Call: _e.mock.On("Purging", ctx, limit)}
+}
+
+func (_c *Index_Purging_Call) Run(run func(ctx context.Context, limit int)) *Index_Purging_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int
+		if args[1] != nil {
+			arg1 = args[1].(int)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *Index_Purging_Call) Return(int64s []int64, err error) *Index_Purging_Call {
+	_c.Call.Return(int64s, err)
+	return _c
+}
+
+func (_c *Index_Purging_Call) RunAndReturn(run func(ctx context.Context, limit int) ([]int64, error)) *Index_Purging_Call {
 	_c.Call.Return(run)
 	return _c
 }
