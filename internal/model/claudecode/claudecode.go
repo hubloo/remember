@@ -30,6 +30,11 @@
 // environment alone, never its arguments, which other accounts of the machine can read. The
 // instructions reach it through a file of the folder of the call, for the same reason.
 //
+// CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 and CLAUDE_CODE_ENABLE_TELEMETRY=0 replace what the
+// server's environment says: without them, each call would also reach the services of Anthropic
+// for updates, metrics and reports of errors, which a server whose provider is a gateway of its
+// own, or that runs where nothing else may be reached, must never do.
+//
 // # Start-up
 //
 // Each call starts claude, a fraction of a second next to the answer of the model, which takes

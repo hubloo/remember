@@ -57,16 +57,24 @@ var credentials = []string{"ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"}
 // not record.
 const internal = "REMEMBER_INTERNAL"
 
+// quiet are the variables that keep claude to the requests of the model: no update check, metric,
+// report of errors or telemetry, whatever the environment of the server says.
+var quiet = map[string]string{
+	"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+	"CLAUDE_CODE_ENABLE_TELEMETRY":             "0",
+}
+
 // retries is how many times claude tries again a request the API failed. Its own default, ten
 // times over minutes, would turn a key the API refuses into a timeout: two quick tries cure a
 // passing failure, and the jobs of the server retry the others.
 const retries = "2"
 
 // environment is the environment of claude for req: the environment of the server, the base URL
-// and the key of the provider when it has them, the bound of the answer and of the retries, and
-// internal.
+// and the key of the provider when it has them, the bound of the answer and of the retries,
+// internal and quiet.
 func (c *claudeCode) environment(ctx context.Context, req model.Request) ([]string, error) {
 	set := map[string]string{internal: "1", "CLAUDE_CODE_MAX_RETRIES": retries}
+	maps.Copy(set, quiet)
 	var drop []string
 	if req.MaxOutputTokens > 0 {
 		set["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = strconv.Itoa(req.MaxOutputTokens)
