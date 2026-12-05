@@ -124,3 +124,39 @@ func TestRedactThePasswordFlagsOfMoreCommands(t *testing.T) {
 	}
 	runRedacts(t, cases)
 }
+
+func TestRedactThePasswordsOfArgumentArrays(t *testing.T) {
+	runLeaks(t, []leak{
+		{"a flag in json", `["--db-password", "hunter2xyz"]`, "hunter2xyz"},
+		{"a flag in yaml", "args:\n  - --password\n  - hunter2xyz\n", "hunter2xyz"},
+		{"a quoted flag in yaml", "args:\n  - \"--password\"\n  - \"hunter2xyz\"\n", "hunter2xyz"},
+		{"sshpass in json", `["sshpass","-p","hunter2xyz","ssh","someone@example.com"]`, "hunter2xyz"},
+		{"mysql in json", `["mysql","-uroot","-phunter2xyz","app"]`, "hunter2xyz"},
+		{"sshpass in python", "subprocess.run(['/usr/bin/sshpass', '-p', 'hunter2xyz', 'ssh', 'host'])", "hunter2xyz"},
+		{"sshpass in yaml", "command:\n- sshpass\n- -p\n- hunter2xyz\n- ssh\n", "hunter2xyz"},
+		{"docker login in json", `["docker", "login", "-u", "me", "-p", "hunter2xyz"]`, "hunter2xyz"},
+		{"a flag in pretty json", "\"args\": [\n  \"--db-password\",\n  \"hunter2xyz\"\n]", "hunter2xyz"},
+		{"sshpass in pretty json", "[\n  \"sshpass\",\n  \"-p\",\n  \"hunter2xyz\",\n  \"ssh\"\n]", "hunter2xyz"},
+		{"a flag in a flow of yaml", "args: [--db-password, hunter2xyz]", "hunter2xyz"},
+		{"sshpass in a flow of yaml", "command: [sshpass, -p, hunter2xyz, ssh, host]", "hunter2xyz"},
+		{"a flag in a flow of yaml with blanks", "args: [ --db-password, Zx9kQ2mPw ]", "Zx9kQ2mPw"},
+		{"a flag in a list of yaml with blanks", "args:\n  -  --password\n  -  Zx9kQ2mPw", "Zx9kQ2mPw"},
+		{"a flag in a flow of yaml over lines", "args: [\n  --db-password,\n  Zx9kQ2mPw\n]", "Zx9kQ2mPw"},
+	})
+	runRedacts(t, []redacts{
+		{"the flag of sshpass", `["sshpass","-p","hunter2xyz"]`, `["sshpass","-p","[redacted password]"]`},
+		{"a token that starts with a dash", `["app", "--token", "-a8f3k9fake"]`, `["app", "--token", "[redacted token]"]`},
+		{"a flag after a token flag", `["app", "--token", "--verbose"]`, `["app", "--token", "--verbose"]`},
+	})
+	keeps := []string{
+		`["docker", "run", "-p", "8080:80", "app"]`,
+		`["mysql", "-u", "root", "-p"]`,
+		"args:\n  - --verbose\n  - app\n",
+		"args:\n  - --password-file\n  - /run/secrets/db\n",
+	}
+	cases := make([]redacts, len(keeps))
+	for i, text := range keeps {
+		cases[i] = redacts{name: text, text: text, want: text}
+	}
+	runRedacts(t, cases)
+}

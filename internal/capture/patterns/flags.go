@@ -233,7 +233,12 @@ func redactShortPasswords(text string) string {
 // flagPasswords returns where the passwords the flags of spec take are among the arguments of a
 // command, from start to end of text.
 func flagPasswords(text string, start, end int, spec passwordCommand) [][2]int {
-	args := commandArgWords(text, start, end)
+	return argPasswords(text, commandArgWords(text, start, end), spec)
+}
+
+// argPasswords returns where the passwords the flags of spec take are among args, where the
+// arguments of a command are in text.
+func argPasswords(text string, args [][2]int, spec passwordCommand) [][2]int {
 	var values [][2]int
 	subSeen := spec.sub == ""
 	for k, w := range args {
