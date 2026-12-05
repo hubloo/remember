@@ -12,6 +12,15 @@ import (
 	"github.com/hubloo/remember/internal/records"
 )
 
+// The hard bounds of an entry, well over the 25 words the prompt asks of its line: an answer over
+// them is refused, and one a little long kept, which asking again would not make shorter.
+const (
+	maxLineWords = 50
+	maxLineBytes = 400
+	maxWhyWords  = 80
+	maxWhyBytes  = 600
+)
+
 // schema is the JSON schema of the answer of the journal writer: {"trivial": true}, or the entry.
 // Neither shape is required by the schema, which a provider may not take as a choice of two; parse
 // tells them apart.
@@ -21,8 +30,8 @@ var schema = func() json.RawMessage {
 		"properties": map[string]any{
 			"trivial": map[string]any{"type": "boolean"},
 			"genre":   map[string]any{"type": "string", "enum": records.Genres()},
-			"line":    map[string]any{"type": "string"},
-			"why":     map[string]any{"type": "string"},
+			"line":    map[string]any{"type": "string", "maxLength": maxLineBytes},
+			"why":     map[string]any{"type": "string", "maxLength": maxWhyBytes},
 			"files":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 		},
 		"additionalProperties": false,
@@ -74,6 +83,10 @@ func parse(text string, t Trace) (Entry, bool, error) {
 		return Entry{}, false, offSchema("it has no line")
 	case e.Why == "":
 		return Entry{}, false, offSchema("it has no why")
+	case len(e.Line) > maxLineBytes || len(strings.Fields(e.Line)) > maxLineWords:
+		return Entry{}, false, offSchema(fmt.Sprintf("its line is over %d words or %d bytes", maxLineWords, maxLineBytes))
+	case len(e.Why) > maxWhyBytes || len(strings.Fields(e.Why)) > maxWhyWords:
+		return Entry{}, false, offSchema(fmt.Sprintf("its why is over %d words or %d bytes", maxWhyWords, maxWhyBytes))
 	}
 	for _, f := range a.Files {
 		if slices.Contains(t.FilesTouched, f) && !slices.Contains(e.Files, f) {
