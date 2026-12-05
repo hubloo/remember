@@ -214,8 +214,9 @@ A scope holds live records only.
 
 - The records of a project are its entries, summaries and threads, and its facts of the project
   level; for a session outside any project, the records written outside any.
-- A name that names no project of the person, or several, finds nothing: `search` answers the
-  projects of the person instead (`known_projects`).
+- A name that names no project of the person, or several, finds nothing: `search` tells it
+  (`unknown_project`), with the projects of the person instead (`known_projects`), none when the
+  person has none. `ListProjects` answers the same projects on their own.
 - The recall filters its scope further: only the records created before the message, and without
   the records of the current session from the last three hours, which the agent has in its context.
 

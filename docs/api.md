@@ -59,23 +59,24 @@ their comments are its documentation; how it changes without breaking an older p
 
 ## The routes
 
-| Route                                       | RPC                          | Served on       | What it does                                                                           |
-| ------------------------------------------- | ---------------------------- | --------------- | -------------------------------------------------------------------------------------- |
-| `GET /v1/version`                           | `VersionService.GetVersion`  | network, socket | the version of the server and the versions of the API it serves                        |
-| `POST /v1/turns`                            | `TurnService.SubmitTurns`    | network, socket | takes the turns a machine queued; answers those it keeps and those it refuses for good |
-| `POST /v1/sessions/{session_id}/end`        | `TurnService.EndSession`     | network, socket | ends a session: the server writes its summary, its threads and its facts               |
-| `POST /v1/recalls`                          | `RecallService.StartRecall`  | network, socket | starts the recall of a message, and answers at once                                    |
-| `GET /v1/recalls/{session_id}/{turn_index}` | `RecallService.GetRecall`    | network, socket | where the recall of a turn stands, and its items once ready                            |
-| `GET /v1/recap`                             | `RecapService.GetRecap`      | network, socket | the recap of a project, in Markdown                                                    |
-| `POST /v1/search`                           | `MemoryService.Search`       | network, socket | the records that match a query, one line each                                          |
-| `POST /v1/get`                              | `MemoryService.Get`          | network, socket | records in full, by their ids                                                          |
-| `POST /v1/remember`                         | `MemoryService.Remember`     | network, socket | keeps a fact, compared with what the memory knows                                      |
-| `POST /v1/forget`                           | `MemoryService.Forget`       | network, socket | forgets a record for real                                                              |
-| `POST /v1/join`                             | `PairingService.Join`        | network         | pairs a machine with a pairing code                                                    |
-| `POST /v1/admin/pairings`                   | `AdminService.CreatePairing` | socket          | makes a pairing code for the owner or another person                                   |
-| `GET /v1/admin/people`                      | `AdminService.ListPeople`    | socket          | the people and their machines                                                          |
-| `DELETE /v1/admin/machines/{machine_id}`    | `AdminService.RemoveMachine` | socket          | removes a machine, whose key never pairs again                                         |
-| `POST /v1/admin/restore`                    | `AdminService.Restore`       | socket          | writes records into the memory of a person with their original dates                   |
+| Route                                       | RPC                           | Served on       | What it does                                                                           |
+| ------------------------------------------- | ----------------------------- | --------------- | -------------------------------------------------------------------------------------- |
+| `GET /v1/version`                           | `VersionService.GetVersion`   | network, socket | the version of the server and the versions of the API it serves                        |
+| `POST /v1/turns`                            | `TurnService.SubmitTurns`     | network, socket | takes the turns a machine queued; answers those it keeps and those it refuses for good |
+| `POST /v1/sessions/{session_id}/end`        | `TurnService.EndSession`      | network, socket | ends a session: the server writes its summary, its threads and its facts               |
+| `POST /v1/recalls`                          | `RecallService.StartRecall`   | network, socket | starts the recall of a message, and answers at once                                    |
+| `GET /v1/recalls/{session_id}/{turn_index}` | `RecallService.GetRecall`     | network, socket | where the recall of a turn stands, and its items once ready                            |
+| `GET /v1/recap`                             | `RecapService.GetRecap`       | network, socket | the recap of a project, in Markdown                                                    |
+| `POST /v1/search`                           | `MemoryService.Search`        | network, socket | the records that match a query, one line each                                          |
+| `POST /v1/get`                              | `MemoryService.Get`           | network, socket | records in full, by their ids                                                          |
+| `POST /v1/remember`                         | `MemoryService.Remember`      | network, socket | keeps a fact, compared with what the memory knows                                      |
+| `POST /v1/forget`                           | `MemoryService.Forget`        | network, socket | forgets a record for real                                                              |
+| `GET /v1/projects`                          | `ProjectService.ListProjects` | network, socket | the projects the memory of the person knows, by key                                    |
+| `POST /v1/join`                             | `PairingService.Join`         | network         | pairs a machine with a pairing code                                                    |
+| `POST /v1/admin/pairings`                   | `AdminService.CreatePairing`  | socket          | makes a pairing code for the owner or another person                                   |
+| `GET /v1/admin/people`                      | `AdminService.ListPeople`     | socket          | the people and their machines                                                          |
+| `DELETE /v1/admin/machines/{machine_id}`    | `AdminService.RemoveMachine`  | socket          | removes a machine, whose key never pairs again                                         |
+| `POST /v1/admin/restore`                    | `AdminService.Restore`        | socket          | writes records into the memory of a person with their original dates                   |
 
 ## The limits
 
@@ -104,7 +105,8 @@ turns past the first 100 of a request are in neither list, sent again with the n
   `POST /v1/turns`; the end of a session, once the server accepted all its turns, ends it. A hook
   also sends the queues other sessions of the machine left, then their end.
 - **The MCP server of a session** (`remember mcp`): its tools `search` and `get` call the routes
-  of the same names; `remember` calls `POST /v1/remember`, or `POST /v1/forget` to forget.
+  of the same names; `remember` calls `POST /v1/remember`, or `POST /v1/forget` to forget. A
+  search in a project the memory does not know lists the projects from `GET /v1/projects`.
 - **The commands**: `remember join` calls `POST /v1/join`; `remember pair`, `remember users` and
   the restore call the routes of the administration, on the server's machine.
 
