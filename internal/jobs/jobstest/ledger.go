@@ -1,4 +1,4 @@
-// Package jobstest is the contract every Ledger passes.
+// Package jobstest is the contract every Ledger and every Work passes.
 package jobstest
 
 import (
