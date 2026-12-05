@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -26,6 +27,24 @@ const (
 // Roles returns every role, in the order the configuration lists them.
 func Roles() []Role {
 	return []Role{Fast, Strong}
+}
+
+// Effort is how hard a model thinks before it answers: more effort answers hard requests better,
+// and later.
+type Effort string
+
+const (
+	// EffortLow thinks little, for requests where every second counts.
+	EffortLow Effort = "low"
+	// EffortMedium thinks as much as most requests need.
+	EffortMedium Effort = "medium"
+	// EffortHigh thinks at length, for requests that are hard and can wait.
+	EffortHigh Effort = "high"
+)
+
+// Efforts returns every effort, from the least to the most.
+func Efforts() []Effort {
+	return []Effort{EffortLow, EffortMedium, EffortHigh}
 }
 
 // DefaultTimeout bounds a request that sets no timeout of its own: a call that hangs must not hold
@@ -74,14 +93,19 @@ type Request struct {
 	MaxOutputTokens int
 	// Schema is the JSON schema of the answer, a JSON object; nil asks for free text.
 	Schema json.RawMessage
+	// Effort is how hard the model thinks; empty is the default of the role of the model
+	// (DefaultEffort).
+	Effort Effort
 	// Timeout bounds the call; zero is DefaultTimeout.
 	Timeout time.Duration
 }
 
-// Validate returns ErrInvalidRequest when r cannot be sent: it has no prompt, a negative bound, or
-// a schema that is not a JSON object.
+// Validate returns ErrInvalidRequest when r cannot be sent: it has no prompt, a negative bound, a
+// schema that is not a JSON object, or an effort that is none of Efforts.
 func (r Request) Validate() error {
 	switch {
+	case r.Effort != "" && !slices.Contains(Efforts(), r.Effort):
+		return fmt.Errorf("%w: the effort %q is none of %s", ErrInvalidRequest, r.Effort, effortList())
 	case strings.TrimSpace(r.Prompt) == "":
 		return fmt.Errorf("%w: the prompt is empty", ErrInvalidRequest)
 	case r.MaxOutputTokens < 0:
@@ -120,6 +144,15 @@ type Usage struct {
 	CacheReadTokens int
 	// CacheWriteTokens are the tokens of the request the provider wrote to its cache.
 	CacheWriteTokens int
+}
+
+// effortList names the efforts, from the least to the most.
+func effortList() string {
+	names := make([]string, 0, len(Efforts()))
+	for _, effort := range Efforts() {
+		names = append(names, string(effort))
+	}
+	return strings.Join(names, ", ")
 }
 
 func isObject(raw json.RawMessage) bool {
