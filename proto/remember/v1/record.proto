@@ -1,0 +1,82 @@
+syntax = "proto3";
+
+package remember.v1;
+
+// Kind is what a record of the memory is. The records of every kind share one sequence of ids: an
+// id is never reused, and names its record without its kind.
+enum Kind {
+  KIND_UNSPECIFIED = 0;
+  // What one turn of a session did, written by the server at the end of the turn.
+  KIND_JOURNAL_ENTRY = 1;
+  // What a session did, written by the server at its end.
+  KIND_SESSION_SUMMARY = 2;
+  // Something a session left undone, written by the server at its end.
+  KIND_THREAD = 3;
+  // Something worth knowing in later sessions, learned from a session or remembered on request.
+  KIND_FACT = 4;
+}
+
+// Level is how widely a record holds.
+enum Level {
+  LEVEL_UNSPECIFIED = 0;
+  // Wherever the person works, in any project or none.
+  LEVEL_USER = 1;
+  // In every project of an organization (ProjectRef.organization).
+  LEVEL_ORGANIZATION = 2;
+  // In one project.
+  LEVEL_PROJECT = 3;
+}
+
+// FactNature is what a fact tells.
+enum FactNature {
+  FACT_NATURE_UNSPECIFIED = 0;
+  // How the person wants the work done: "answer in French", "one concern per commit".
+  FACT_NATURE_PREFERENCE = 1;
+  // A choice made, and why: "the storage is SQLite, so that the server needs nothing set up".
+  FACT_NATURE_DECISION = 2;
+  // What must always, or never, be done: "never edit generated code by hand".
+  FACT_NATURE_RULE = 3;
+  // A trap met, and how to avoid it: "the tests of the socket need a short temporary path".
+  FACT_NATURE_PITFALL = 4;
+  // How a part of the project works: "the recall runs while the agent starts on the message".
+  FACT_NATURE_HOW_IT_WORKS = 5;
+  // Where something is: a file, a document, a command, a dashboard.
+  FACT_NATURE_POINTER = 6;
+}
+
+// FactOrigin is how the memory learned a fact, which tells how far to trust it.
+enum FactOrigin {
+  FACT_ORIGIN_UNSPECIFIED = 0;
+  // The person said it.
+  FACT_ORIGIN_SAID_BY_USER = 1;
+  // A session saw it happen: a command that failed, a test that passed.
+  FACT_ORIGIN_OBSERVED = 2;
+  // The model concluded it from what a session did, without anyone saying or seeing it.
+  FACT_ORIGIN_INFERRED = 3;
+}
+
+// FactState is where a fact stands.
+enum FactState {
+  FACT_STATE_UNSPECIFIED = 0;
+  // It holds: the recap and the recall may give it.
+  FACT_STATE_ACTIVE = 1;
+  // A newer fact replaced it: kept, still readable by its id, but out of the recap and the recall.
+  FACT_STATE_REPLACED = 2;
+  // A later session contradicted it, and nobody settled which holds.
+  FACT_STATE_CONTESTED = 3;
+}
+
+// JournalGenre is what a journal entry records.
+enum JournalGenre {
+  JOURNAL_GENRE_UNSPECIFIED = 0;
+  // A change made to the project.
+  JOURNAL_GENRE_CHANGE = 1;
+  // The person corrected the agent.
+  JOURNAL_GENRE_CORRECTION = 2;
+  // Something tried that failed.
+  JOURNAL_GENRE_FAILURE = 3;
+  // Something looked into, and what came out of it.
+  JOURNAL_GENRE_RESEARCH = 4;
+  // A choice made.
+  JOURNAL_GENRE_DECISION = 5;
+}

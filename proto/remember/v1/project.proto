@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+package remember.v1;
+
+// ProjectRef names the project a session works in, the same on every machine and in every checkout
+// of it, as the machine computes it. An empty ref is no project: a session outside any project
+// reads and writes what the memory holds for the person alone (LEVEL_USER).
+message ProjectRef {
+  // The identity of the project: its git remote normalized to host/owner/repo
+  // (github.com/golang/go), whether it was cloned over SSH or HTTPS; or folder:<name> for a folder
+  // without a remote, after the name of the folder (folder:notes).
+  string key = 1;
+  // The organization of a git project, host/owner (github.com/golang), whose knowledge every
+  // project of it shares; empty for a folder.
+  string organization = 2;
+  // The short name of the project, which people and agents call it by: the repository of a git
+  // project (go), the name of a folder (notes).
+  string name = 3;
+}
