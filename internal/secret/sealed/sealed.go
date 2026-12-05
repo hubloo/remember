@@ -141,6 +141,16 @@ func (s *sealed) read(provider string) ([]byte, error) {
 	return data, nil
 }
 
+// start sweeps what a making of the key of the server left, then reads or makes the key, so that
+// the server stops at its start on a key it cannot read.
+func (s *sealed) start() error {
+	if err := sweepServerKey(s.paths.Key); err != nil {
+		return err
+	}
+	_, err := s.cipher()
+	return err
+}
+
 // cipher returns the AEAD of the key of the server, read or made once.
 func (s *sealed) cipher() (cipher.AEAD, error) {
 	s.mu.Lock()
