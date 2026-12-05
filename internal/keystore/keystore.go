@@ -21,6 +21,9 @@ var (
 	// ErrInvalidPublicKey is returned when a public key is not an ECDSA P-256 key in the one
 	// encoding ParsePublicKey takes.
 	ErrInvalidPublicKey = errors.New("INVALID_PUBLIC_KEY")
+	// ErrNoKey is returned by a KeyStore opened to read alone when the key was never made, or is
+	// gone.
+	ErrNoKey = errors.New("NO_KEY")
 )
 
 // KeyStore keeps the key of a machine, made on first use: files today, the keychain later.
