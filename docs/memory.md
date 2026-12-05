@@ -136,19 +136,24 @@ For each new fact, the hybrid search (below) finds the five facts of the same pl
 it, active or contested, and the strong model sees them with the new one (the merging prompt). It
 answers one of:
 
-| Answer            | What happens                                                                                     |
-| ----------------- | ------------------------------------------------------------------------------------------------ |
-| `new`             | the fact is written, active                                                                      |
-| `known(id)`       | the known fact gains the sources of the new one; nothing is written, and no id given             |
-| `replaces(id)`    | the fact is written; the old one becomes `replaced`, its `replaced_by` the new id                |
-| `contradicts(id)` | a new fact said by the user: as `replaces`; otherwise it is written, and both become `contested` |
+| Answer             | What happens                                                                                     |
+| ------------------ | ------------------------------------------------------------------------------------------------ |
+| `new`              | the fact is written, active                                                                      |
+| `known(id)`        | the known fact gains the sources of the new one; nothing is written, and no id given             |
+| `replaces(id)`     | the fact is written; the old one becomes `replaced`, its `replaced_by` the new id                |
+| `contradicts(id)`  | a new fact said by the user: as `replaces`; otherwise it is written, and both become `contested` |
+| either, by a guess | of a fact said by the user, by one observed or inferred: dropped, as `known` without its sources |
 
-- A fact said by the user is therefore replaced only by another said by the user, or by an explicit
-  `replaces`.
+- What the user said stands against what was observed or inferred. A fact said by the user is
+  replaced only by another said by the user, or by an explicit `replaces`, and a guess never makes
+  it replaced or contested, so that a rule of the user never leaves the recap because of a guess.
+  Between facts of the same standing, the table holds as it is.
 - A contested fact stays out of the recap and the recall until a later fact settles it: `known`
   makes it active again; `replaces`, or `contradicts` by a fact said by the user, makes it replaced.
 - Without a candidate, the fact is new, and the model is not asked. A merge writes in one unit of
-  work the new fact, the state of the old one, and their documents.
+  work the new fact, the state of the old one, and their documents. It reads its draft again there:
+  a draft deleted since is done, one rewritten since is merged again, and the fact takes the
+  sources the draft has then.
 - The merges of a person run one at a time, those of `remember` with those of the background, so
   that two copies of a fact never both pass for new.
 
@@ -156,7 +161,8 @@ answers one of:
 `KNOWN` with the id of the known fact (the tool says "already known as #1204"), or `REPLACED` with
 the new id and the id replaced. With an explicit `replaces`, the fact it names becomes replaced by
 the new one, without asking the model whether it does; a `replaces` that names anything but one of
-the person's facts is `NOT_FOUND`, and nothing is written.
+the person's facts is `NOT_FOUND`, one that names a fact replaced already is `FACT_REPLACED` (the
+fact that replaced it is the one to name), and nothing is written.
 
 ### Forgetting
 
