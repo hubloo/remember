@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/fx"
+	"go.uber.org/fx/fxtest"
 
 	"github.com/hubloo/remember/internal/jobs"
 	"github.com/hubloo/remember/internal/model"
@@ -270,6 +272,22 @@ func TestBoundModelsPassTheContract(t *testing.T) {
 			Received: s.received,
 		}
 	})
+}
+
+func TestBoundModelsReachEveryModule(t *testing.T) {
+	strong := newHeld()
+	var got model.Registry
+	app := fxtest.New(t,
+		fx.Supply(fx.Annotate(registry{model.Strong: strong}, fx.As(new(model.Registry)))),
+		jobs.BoundModels,
+		fx.Module("journal", fx.Populate(&got)),
+	)
+	app.RequireStart().RequireStop()
+
+	m, err := got.Model(model.Strong)
+
+	require.NoError(t, err)
+	assert.NotSame(t, strong, m, "the module receives the bounded model")
 }
 
 // scripted is a model as a provider would run it, whose answer the test scripts.
