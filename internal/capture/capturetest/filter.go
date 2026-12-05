@@ -35,6 +35,7 @@ func secrets() []secret {
 	urlPassword := "Fake-pass-1"
 	rawURLPassword := "Fake@pass2"
 	password := "hunter-fake"
+	flagSecret := "s3cr3t-fake value"
 	jsonFake := "f4k3-json-token"
 	slackWebhook := "https://hooks.slack.com/services/T0FAKE000/B0FAKE000/" + strings.Repeat("F4ke", 6)
 	discordWebhook := "https://discord.com/api/webhooks/123456789012345678/" + strings.Repeat("F4ke-Hook_", 6)
@@ -79,6 +80,10 @@ func secrets() []secret {
 		{"bearer token", bearer, `"{\"Authorization\": \"Bearer ` + bearer + `\"}"`},
 		{"password", password, `{"content":"database:\n  user: app\n  password: ` + password + `\n"}`},
 		{"password", symbols, `{"content":"DB_PASSWORD=` + symbols + `\nDEBUG=1\n"}`},
+		{"password", password, "mysql -u root --password " + password + " app"},
+		{"secret", flagSecret, "app --client-secret '" + flagSecret + "' --verbose"},
+		{"aws secret key", awsSecret, "aws configure set aws_secret_access_key " + awsSecret},
+		{"password", symbols, "curl -u admin:" + symbols + " https://api.example.com"},
 	}
 }
 

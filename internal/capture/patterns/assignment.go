@@ -234,7 +234,7 @@ func holdsSecret(value, name string) bool {
 	if !strings.ContainsFunc(value, func(c rune) bool { return 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9' }) {
 		return false
 	}
-	if reference(value) || strings.HasPrefix(value, "[redacted ") {
+	if reference(value) || strings.HasPrefix(value, "[redacted") {
 		return false
 	}
 	label := squash(value)
