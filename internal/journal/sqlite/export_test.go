@@ -7,3 +7,9 @@ var (
 	Traces  = storesqlite.Bind(newTraces)
 	Entries = storesqlite.Bind(newEntries)
 )
+
+// NewTraces and NewEntries build the repositories on conn, outside units of work as well.
+var (
+	NewTraces  = newTraces
+	NewEntries = newEntries
+)
