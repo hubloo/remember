@@ -10,7 +10,7 @@ import (
 // kills a hook that takes longer: the agent never waits for Remember longer than a budget, and a
 // hook it does not wait for ends all the same.
 type Budgets struct {
-	// Hook bounds any hook, whatever it does.
+	// Hook bounds any hook, whatever it does, but the hook of a message that watches its recall.
 	Hook time.Duration
 	// Recap bounds the start of a session, from the start of its hook to the recap: the project
 	// told and the server's answer. Past it, the hook prints the recap it keeps, and ends within
@@ -23,14 +23,19 @@ type Budgets struct {
 	Send time.Duration
 	// End bounds the end of a session by a hook the agent waits for, which it gives a short time.
 	End time.Duration
-	// Async bounds, in place of Recall and End, the start of the recall of a message and the end of
-	// a session by the hooks the agent runs without waiting for them: a server far away takes
-	// seconds to answer over a new connection, which no hook the agent waits for can spend.
+	// Async bounds, in place of Recall and End, each call of the hooks the agent runs without
+	// waiting for them: the start of the recall of a message and each question whether it is
+	// ready, and the end of a session. A server far away takes seconds to answer over a new
+	// connection, which no hook the agent waits for can spend.
 	Async time.Duration
+	// Watch bounds the hook of a message that watches its recall: it asks the server whether the
+	// recall is ready until it no longer is pending, Poll apart.
+	Watch time.Duration
+	Poll  time.Duration
 }
 
-// The default budgets. The agent gives its hooks 10 seconds, 30 at the end of a turn, and 1.5 at
-// the end of a session it waits for.
+// The default budgets. The agent gives its hooks 10 seconds, 30 at the end of a turn, 60 to the
+// recall of a message it does not wait for, and 1.5 at the end of a session it waits for.
 const (
 	defaultHook   = 8 * time.Second
 	defaultRecap  = 1500 * time.Millisecond
@@ -38,6 +43,8 @@ const (
 	defaultSend   = 3 * time.Second
 	defaultEnd    = time.Second
 	defaultAsync  = 5 * time.Second
+	defaultWatch  = 50 * time.Second
+	defaultPoll   = 250 * time.Millisecond
 )
 
 // startSlack is what the start of a session takes past the budget of the recap: reading the recap
@@ -60,6 +67,8 @@ func (b Budgets) withDefaults() Budgets {
 		{&b.Send, defaultSend},
 		{&b.End, defaultEnd},
 		{&b.Async, defaultAsync},
+		{&b.Watch, defaultWatch},
+		{&b.Poll, defaultPoll},
 	} {
 		if *d.budget <= 0 {
 			*d.budget = d.fallback
@@ -68,8 +77,9 @@ func (b Budgets) withDefaults() Budgets {
 	return b
 }
 
-// of returns the budget of the hook of a moment, which the agent waits for unless async.
-func (b Budgets) of(moment agent.Moment, async bool) time.Duration {
+// of returns the budget of the hook of a moment, which the agent waits for unless async, and which
+// watches the recall of its message when watching.
+func (b Budgets) of(moment agent.Moment, async, watching bool) time.Duration {
 	switch moment {
 	case agent.MomentSessionStart:
 		return min(b.Recap+startSlack, b.Hook)
@@ -78,7 +88,11 @@ func (b Budgets) of(moment agent.Moment, async bool) time.Duration {
 			return min(b.Async, b.Hook)
 		}
 		return min(b.End, b.Hook)
-	case agent.MomentUserMessage, agent.MomentAction, agent.MomentTurnEnd:
+	case agent.MomentUserMessage:
+		if watching {
+			return b.Watch
+		}
+	case agent.MomentAction, agent.MomentTurnEnd:
 	}
 	return b.Hook
 }

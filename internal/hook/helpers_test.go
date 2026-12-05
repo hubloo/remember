@@ -77,6 +77,9 @@ type server struct {
 	gates map[string]*gate
 	// fail, when set, is the status of the error the routes it names answer.
 	fail map[string]int
+	// failures, when set, are the statuses of the errors the next questions of a recall answer, one
+	// each.
+	failures []int
 	// delay is how long the server takes to answer each request, and handshake how much longer the
 	// first of each connection, as a server far from the machine over TLS.
 	delay, handshake time.Duration
@@ -102,8 +105,8 @@ func newServer() *server {
 	}
 }
 
-// gate keeps the answers of a route until the test opens it, and tells the test of each request
-// it keeps.
+// gate keeps the answers of a route until the test opens it, and tells the test of the first
+// requests it keeps.
 type gate struct {
 	arrived chan struct{}
 	open    chan struct{}
@@ -164,6 +167,12 @@ func (s *server) handler() http.Handler {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.recallsAsked = append(s.recallsAsked, uint32(turn))
+		if len(s.failures) > 0 {
+			status := s.failures[0]
+			s.failures = s.failures[1:]
+			writeError(w, status, codes[status])
+			return
+		}
 		answer, ok := s.recalls[uint32(turn)]
 		if !ok {
 			writeError(w, http.StatusNotFound, "NOT_FOUND")
@@ -246,6 +255,7 @@ var codes = map[int]string{
 	http.StatusBadRequest:            "INVALID_ARGUMENT",
 	http.StatusRequestEntityTooLarge: "PAYLOAD_TOO_LARGE",
 	http.StatusInternalServerError:   "INTERNAL",
+	http.StatusServiceUnavailable:    "UNAVAILABLE",
 }
 
 // failRoute answers route with an error of status, or as it should for 0.
@@ -253,6 +263,13 @@ func (s *server) failRoute(route string, status int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.fail[route] = status
+}
+
+// failRecalls answers the next questions of a recall with an error of each status, one each.
+func (s *server) failRecalls(statuses ...int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failures = append(s.failures, statuses...)
 }
 
 // holdRoute keeps the answers of route until their requests end, or answers them again.
@@ -306,7 +323,10 @@ func (s *server) held(r *http.Request, route string) bool {
 	hold, g := s.hold[route], s.gates[route]
 	s.mu.Unlock()
 	if g != nil {
-		g.arrived <- struct{}{}
+		select {
+		case g.arrived <- struct{}{}:
+		default:
+		}
 		select {
 		case <-g.open:
 		case <-r.Context().Done():
@@ -407,6 +427,24 @@ func (i *identifier) Identify(context.Context, string) (project.Project, error) 
 	return i.p, i.err
 }
 
+// logBuffer is the log of the hooks of a machine, which hooks that run at once write together.
+type logBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *logBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *logBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
 // machine is a machine of the tests: its home folder, a server over its socket, the folder of the
 // session in a checkout, and the transcript of the session.
 type machine struct {
@@ -418,7 +456,7 @@ type machine struct {
 	projects *identifier
 	queue    capture.Queue
 	parts    hook.Parts
-	logs     *bytes.Buffer
+	logs     *logBuffer
 	// transcript is the file of the transcript of the session, which turn writes.
 	transcript string
 	turns      int
@@ -432,7 +470,7 @@ type machine struct {
 // newMachine returns a machine whose server answers, in a checkout of garden.
 func newMachine(t testing.TB) *machine {
 	t.Helper()
-	m := &machine{t: t, home: newHome(t), server: newServer(), projects: &identifier{p: garden}, logs: &bytes.Buffer{}, session: session, lines: &bytes.Buffer{}}
+	m := &machine{t: t, home: newHome(t), server: newServer(), projects: &identifier{p: garden}, logs: &logBuffer{}, session: session, lines: &bytes.Buffer{}}
 	m.userHome = filepath.Join(m.home.Dir, "user")
 	m.folder = filepath.Join(m.userHome, "code", "go")
 	require.NoError(t, os.MkdirAll(filepath.Join(m.folder, ".git"), 0o700))
@@ -448,7 +486,7 @@ func newMachine(t testing.TB) *machine {
 		UserHome: m.userHome,
 		// Budgets far above what the tests take, side by side on a busy runner: a test that holds a
 		// route sets the budget it waits for.
-		Budgets: hook.Budgets{Hook: time.Minute, Recap: time.Minute, Recall: time.Minute, Send: time.Minute, End: time.Minute},
+		Budgets: hook.Budgets{Hook: time.Minute, Recap: time.Minute, Recall: time.Minute, Send: time.Minute, End: time.Minute, Watch: time.Minute, Poll: 5 * time.Millisecond},
 		Now:     func() time.Time { return now },
 		Log:     zerolog.New(m.logs),
 	}
@@ -463,11 +501,11 @@ func (m *machine) run(moment agent.Moment, input map[string]any) string {
 }
 
 // recall runs the hook of a message the agent does not wait for, as setup installs it, which
-// starts the recall, with the event input; and returns what it writes once it ends.
+// starts the recall and watches it, with the event input; and returns what it writes once it ends.
 func (m *machine) recall(input map[string]any) <-chan string {
 	m.t.Helper()
 	parts := m.parts
-	parts.Async = true
+	parts.Async, parts.Watch = true, true
 	return m.aside(parts, agent.MomentUserMessage, input)
 }
 

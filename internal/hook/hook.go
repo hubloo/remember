@@ -47,12 +47,16 @@ type Parts struct {
 	// Budgets bound the time of each hook; a budget left zero takes its default.
 	Budgets Budgets
 	// Async says that the agent runs the hooks without waiting for them: those of the message and
-	// of the end of a session then take the budget Async, and that of the message only starts its
-	// recall, the hook told Local keeping its turn.
+	// of the end of a session then take the budget Async for each call, and that of the message
+	// only starts its recall, the hook told Local keeping its turn.
 	Async bool
 	// Local says that the hook does the work of its moment on the machine alone: that of the
 	// message keeps its turn, and leaves its recall to the hook told Async.
 	Local bool
+	// Watch says that the hook of a message told Async watches the recall it started until it is
+	// ready, within the budget Watch: its handler gives it the time, which the handler of an
+	// older setup does not.
+	Watch bool
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
 	Log zerolog.Logger
@@ -73,6 +77,7 @@ type Hooks struct {
 	budgets  Budgets
 	async    bool
 	local    bool
+	watching bool
 	now      func() time.Time
 	log      zerolog.Logger
 }
@@ -98,6 +103,7 @@ func New(parts Parts) *Hooks {
 		budgets:  parts.Budgets.withDefaults(),
 		async:    parts.Async,
 		local:    parts.Local,
+		watching: parts.Async && parts.Watch,
 		now:      now,
 		log:      parts.Log,
 	}
@@ -127,7 +133,7 @@ func (h *Hooks) Run(ctx context.Context, moment agent.Moment, in io.Reader, out 
 	start := time.Now()
 	log := h.log.With().Str("moment", string(moment)).Logger()
 	r := &run{start: start, log: &log}
-	ctx, cancel := context.WithTimeout(ctx, h.budgets.of(moment, h.async))
+	ctx, cancel := context.WithTimeout(ctx, h.budgets.of(moment, h.async, h.watching))
 	defer cancel()
 	defer func() {
 		if recovered := recover(); recovered != nil {

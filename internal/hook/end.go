@@ -35,7 +35,7 @@ func (h *Hooks) sessionEnd(ctx context.Context, r *run, _ io.Writer) error {
 	}
 	r.note(func(c zerolog.Context) zerolog.Context { return c.Int("turns", count) })
 	if count == 0 {
-		if err := h.removeState(r.event.SessionID); err != nil {
+		if err := h.removeState(ctx, r.event.SessionID); err != nil {
 			r.warn(err, "forget the state")
 		}
 		return nil
@@ -56,7 +56,7 @@ func (h *Hooks) sessionEnd(ctx context.Context, r *run, _ io.Writer) error {
 	if err := h.queue.Append(queue, r.event.SessionID, data); err != nil {
 		return fmt.Errorf("queue the end: %w", err)
 	}
-	if err := h.removeState(r.event.SessionID); err != nil {
+	if err := h.removeState(ctx, r.event.SessionID); err != nil {
 		r.warn(err, "forget the state")
 	}
 	h.send(ctx, r, r.event.SessionID)

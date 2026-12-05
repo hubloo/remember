@@ -61,6 +61,7 @@ func Command() *cobra.Command {
 	cmd.Flags().StringVar(&f.agent, "agent", defaultAgent, "the agent that runs the hook")
 	cmd.Flags().BoolVar(&f.async, "async", false, "the agent runs the hook without waiting for it")
 	cmd.Flags().BoolVar(&f.local, "local", false, "the hook does the work of its moment on the machine alone")
+	cmd.Flags().BoolVar(&f.watch, "watch", false, "the hook of a message the agent runs without waiting watches its recall")
 	// A flag of a value the command does not take fails no more than an unknown one: the hook does
 	// nothing.
 	cmd.SetFlagErrorFunc(func(*cobra.Command, error) error { return nil })
@@ -72,6 +73,7 @@ type flags struct {
 	agent string
 	async bool
 	local bool
+	watch bool
 }
 
 // execute runs the hook of moment as f says: nothing at all in the Claude Code of the server, else
@@ -161,6 +163,7 @@ func wire(cfg config.Client, f flags, log zerolog.Logger) (*Hooks, error) {
 		UserHome: userHome,
 		Async:    f.async,
 		Local:    f.local,
+		Watch:    f.watch,
 		Log:      log,
 	}), nil
 }

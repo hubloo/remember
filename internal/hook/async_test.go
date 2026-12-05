@@ -177,23 +177,23 @@ func TestTheActionsOfATurnWhoseRecallStillStartsTellItFromTheTurnBefore(t *testi
 	gate.waitArrived(t)
 
 	assert.Equal(t, previousBlock, m.action(), "the recall of the turn before, while the server still starts this one's")
+	m.server.answerRecall(2, ready)
 	close(gate.open)
 	assert.Empty(t, <-written)
-	m.server.answerRecall(2, ready)
 	assert.Equal(t, readyBlock, m.action(), "the recall of this turn, once started")
-	assert.Equal(t, []uint32{1, 1, 2}, sorted(m.server.asked()))
+	assert.Equal(t, []uint32{1, 1, 2, 2}, sorted(m.server.asked()), "the recall of this turn by the hook of its message, then by the action of a near server")
 }
 
 func TestARecallThatStartsBeforeItsTurnIsKeptIsDelivered(t *testing.T) {
 	m := newMachine(t)
 	m.start()
 	input := m.prompt("Why does the planner skip the beds?", "p-1")
+	m.server.answerRecall(1, ready)
 
 	assert.Empty(t, <-m.recall(input), "the hook the agent does not wait for, first")
 	m.keepTurn(input)
 	m.written("Why does the planner skip the beds?", "p-1")
 
-	m.server.answerRecall(1, ready)
 	assert.Equal(t, readyBlock, m.action())
 }
 
@@ -236,8 +236,8 @@ func TestTheHookOfAMessageThatRunsLateLeavesTheTurnOfTheNext(t *testing.T) {
 
 func TestAMessageTheUserSendsWhileTheAgentWorksDeliversNoRecallTwice(t *testing.T) {
 	m := newMachine(t)
-	assert.Empty(t, <-m.recall(m.local("Why does the planner skip the beds?", "p-1")))
 	m.server.answerRecall(1, ready)
+	assert.Empty(t, <-m.recall(m.local("Why does the planner skip the beds?", "p-1")))
 	assert.Equal(t, readyBlock, m.action())
 
 	// Claude Code gives the message to the agent within the turn at work, and writes it as no

@@ -38,10 +38,18 @@ type asked struct {
 	err    error
 }
 
-// action asks the server for the recalls the state of the session holds, and gives the agent those
-// that are ready, once: a recall is delivered once its state no longer holds it, and only by the
-// hook that took it out. The recall of the turn before is asked once more, at the first action of
-// this one; the recall of this turn, until it is no longer pending.
+// settled says whether the server answered that the recall is no longer pending.
+func (a asked) settled() bool {
+	return a.err == nil && a.answer != nil && a.answer.GetState() != rememberv1.RecallState_RECALL_STATE_PENDING
+}
+
+// action gives the agent the recalls the state of the session holds that are ready, once: a recall
+// is delivered once its state no longer holds it, and only by the hook that took it out. The action
+// asks the server for a recall, unless the server is too far for its budget: the hook of the
+// message asks then, and keeps the answer in the state, which the action reads with no call of its
+// own. The recall of the turn before is asked once more, at the first action of this one; the
+// recall of this turn, until it is no longer pending. A far recall stays until the hook of its
+// message kept its answer, or the turn after the next begins.
 func (h *Hooks) action(ctx context.Context, r *run, out io.Writer) error {
 	s, err := h.readState(r.event.SessionID)
 	if err != nil {
@@ -50,41 +58,70 @@ func (h *Hooks) action(ctx context.Context, r *run, out io.Writer) error {
 	if len(s.Recalls) == 0 {
 		return nil
 	}
-	answers := h.ask(ctx, r.event.SessionID, s.Recalls)
+	var answers []asked
+	var asking []pendingRecall
+	for _, p := range s.Recalls {
+		switch {
+		case !p.Far:
+			asking = append(asking, p)
+		case len(p.Answer) > 0:
+			answers = append(answers, asked{recall: p})
+		}
+	}
+	r.note(func(c zerolog.Context) zerolog.Context { return c.Int("asked", len(asking)) })
+	if len(answers)+len(asking) == 0 {
+		return nil
+	}
+	answers = append(answers, h.ask(ctx, r.event.SessionID, asking)...)
 	var ready []delivery
 	err = h.updateState(ctx, r.event.SessionID, func(s *state) bool {
-		ready = nil
-		for _, a := range answers {
-			i := slices.IndexFunc(s.Recalls, func(p pendingRecall) bool { return p.Turn == a.recall.Turn })
-			if i < 0 {
-				continue
-			}
-			past := a.recall.Turn < s.Turn
-			switch {
-			case a.err != nil && !errors.Is(a.err, client.ErrNotFound):
-				r.warn(a.err, "get the recall")
-				s.Recalls[i].Misses++
-				if !past && s.Recalls[i].Misses < maxMisses {
-					continue
-				}
-			case a.answer.GetState() == rememberv1.RecallState_RECALL_STATE_READY:
-				ready = append(ready, delivery{items: a.answer.GetItems(), previous: past})
-				s.Delivered = max(s.Delivered, a.recall.Turn)
-			case a.answer.GetState() == rememberv1.RecallState_RECALL_STATE_PENDING && !past:
-				continue
-			}
-			s.Recalls = slices.Delete(s.Recalls, i, i+1)
-		}
+		ready = settle(s, answers, func(err error) { r.warn(err, "get the recall") })
 		return true
 	})
 	if err != nil {
 		return err
 	}
-	r.note(func(c zerolog.Context) zerolog.Context { return c.Int("asked", len(answers)).Int("ready", len(ready)) })
+	r.note(func(c zerolog.Context) zerolog.Context { return c.Int("ready", len(ready)) })
 	if err := h.agent.Answer(ctx, out, r.event, recallBlock(ready, h.now)); err != nil {
 		return fmt.Errorf("answer the recall: %w", err)
 	}
 	return nil
+}
+
+// settle takes out of s the recalls answers settles, and returns those ready, in their order. The
+// answer the hook of a message kept, read from s as it is now, answers a far recall, and a near one
+// whose question got no settled answer: it is the more recent then. A settled answer of the server
+// is the one that counts otherwise, which a record forgotten since the answer kept is out of. A
+// question without an answer counts as a miss: the recall of this turn is asked again, up to
+// maxMisses; that of the turn before, which had its last chance, is let go, as is one the server
+// does not know.
+func settle(s *state, answers []asked, warn func(error)) []delivery {
+	var ready []delivery
+	for _, a := range answers {
+		i := slices.IndexFunc(s.Recalls, func(p pendingRecall) bool { return p.Turn == a.recall.Turn })
+		if i < 0 {
+			continue
+		}
+		if kept := s.Recalls[i]; len(kept.Answer) > 0 && (kept.Far || !a.settled()) {
+			a = asked{recall: kept, answer: answerOf(kept)}
+		}
+		past := a.recall.Turn < s.Turn
+		switch {
+		case a.err != nil && !errors.Is(a.err, client.ErrNotFound):
+			warn(a.err)
+			s.Recalls[i].Misses++
+			if !past && s.Recalls[i].Misses < maxMisses {
+				continue
+			}
+		case a.answer.GetState() == rememberv1.RecallState_RECALL_STATE_READY:
+			ready = append(ready, delivery{items: a.answer.GetItems(), previous: past})
+			s.Delivered = max(s.Delivered, a.recall.Turn)
+		case a.answer.GetState() == rememberv1.RecallState_RECALL_STATE_PENDING && !past:
+			continue
+		}
+		s.Recalls = slices.Delete(s.Recalls, i, i+1)
+	}
+	return ready
 }
 
 // ask asks the server where each recall stands, all at once, each within the budget of a recall. A
