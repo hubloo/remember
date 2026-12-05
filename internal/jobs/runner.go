@@ -23,6 +23,8 @@ const (
 	// stopGrace is how long a stop lets the items that run end before it cancels them: within the
 	// 15 seconds Fx gives the stop of the server, with time left for the items to return.
 	stopGrace = 10 * time.Second
+	// setAsideFor is how long an item stays set aside, before the runner forgets its attempts.
+	setAsideFor = 30 * 24 * time.Hour
 )
 
 // Runner runs the works in the background, from the start of the server to its stop, and tells
@@ -240,6 +242,7 @@ func (r *runner) startReady(ctx, runs context.Context, l *lane, now time.Time) t
 			return pollEvery
 		}
 	}
+	r.release(ctx, l, now)
 	free := l.workers - len(l.running)
 	if free == 0 {
 		// The end of an item wakes the dispatcher.
@@ -290,6 +293,20 @@ func (r *runner) load(ctx context.Context, l *lane, now time.Time) error {
 		l.attempts[a.Key] = a
 	}
 	return nil
+}
+
+// release forgets the attempts of the items of l set aside for setAsideFor. The work gives such an
+// item again if it still waits, for MaxAttempts more tries, once what it needs is fixed; an item
+// gone with its person, which the work no longer gives, leaves nothing in the ledger.
+func (r *runner) release(ctx context.Context, l *lane, now time.Time) {
+	for key, a := range l.attempts {
+		if !a.SetAside() || now.Before(a.SetAsideAt.Add(setAsideFor)) {
+			continue
+		}
+		delete(l.attempts, key)
+		r.clear(ctx, l, key)
+		r.log.Info().Str("work", l.name).Str("key", key).Msg("item set aside released")
+	}
 }
 
 // forgetGone forgets the attempts of the items of l that wait for their next try but are no longer
@@ -454,7 +471,7 @@ func (r *runner) succeeded(ctx context.Context, l *lane, key string) {
 }
 
 // failed records how the run of an item failed, counted as it began: the item runs again once
-// its backoff has passed, or never once it failed MaxAttempts times.
+// its backoff has passed, or not before its release once it failed MaxAttempts times.
 func (r *runner) failed(ctx context.Context, l *lane, e ended, now time.Time) {
 	a := l.attempts[e.key]
 	a.Error = code(e.err)
