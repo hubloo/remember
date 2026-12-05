@@ -18,3 +18,17 @@ func TestIsZero(t *testing.T) {
 		Name:         "go",
 	}.IsZero())
 }
+
+func TestNameOf(t *testing.T) {
+	t.Parallel()
+	for key, name := range map[string]string{
+		"folder:notes":                  "notes",
+		"folder:":                       "",
+		"github.com/golang/go":          "go",
+		"gitlab.com/group/sub/repo":     "repo",
+		"example.com/repo":              "repo",
+		"folder:with/a/slash/elsewhere": "with/a/slash/elsewhere",
+	} {
+		assert.Equal(t, name, project.NameOf(key), key)
+	}
+}

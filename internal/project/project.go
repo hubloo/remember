@@ -7,6 +7,8 @@ package project
 import (
 	"context"
 	"errors"
+	"path"
+	"strings"
 )
 
 // ErrNotAbsolute is returned for a folder given by a relative path, which names no folder of its
@@ -32,6 +34,15 @@ type Project struct {
 // everything of its person, and has the level of its person alone.
 func (p Project) IsZero() bool {
 	return p == Project{}
+}
+
+// NameOf returns the name of the project whose key is key, which it is read from: the name of a
+// folder, or the last segment of the path of a repository.
+func NameOf(key string) string {
+	if name, ok := strings.CutPrefix(key, folderKey); ok {
+		return name
+	}
+	return path.Base(key)
 }
 
 // Identifier tells which project a session works on.
