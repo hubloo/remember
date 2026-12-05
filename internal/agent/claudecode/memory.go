@@ -35,3 +35,24 @@ func variableSays(raw json.RawMessage) says {
 		return saysNothing
 	}
 }
+
+// memoryLeft names the settings that turn the memory off as Setup sets them, by their path in the
+// settings: those Remove leaves without the record of what they were before Setup.
+func memoryLeft(settings *jsonFile) ([]string, error) {
+	var left []string
+	memory, ok, err := settings.lookup(memoryKey)
+	if err != nil {
+		return nil, err
+	}
+	if ok && same(memory, memoryOff) {
+		left = append(left, strings.Join(memoryKey, "."))
+	}
+	variable, _, err := settings.lookup(memoryVariable)
+	if err != nil {
+		return nil, err
+	}
+	if variableSays(variable) == saysOff {
+		left = append(left, strings.Join(memoryVariable, "."))
+	}
+	return left, nil
+}

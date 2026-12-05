@@ -96,6 +96,10 @@ type Change struct {
 	// Files are the files of settings it changed, itself or through the program of the agent; none
 	// when they already were as it wants them.
 	Files []string
+	// Left are the settings of the agent's own memory that Remove, finding Remember without the
+	// record of what Setup changed, leaves as Setup sets them: nothing says what they were before.
+	// None when Remove has the record.
+	Left []string
 }
 
 // Changed says whether it wrote any file.
