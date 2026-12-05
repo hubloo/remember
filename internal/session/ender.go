@@ -89,17 +89,24 @@ func (e *ender) AskEnd(ctx context.Context, person int64, end End) error {
 // and writes the end in a unit of work that checks first that the session did not change in
 // between: an end written meanwhile, a trace received of a turn the end covers, a record the model
 // read forgotten or rewritten. Then it writes nothing, and the session, still due, is ended again
-// from what it holds then.
+// from what it holds then. An end too long for the model at once covers the turns of the first
+// half of its entries, then of a half of those, until the model reads them: the session, still
+// due, is ended again for the rest.
 func (e *ender) End(ctx context.Context, person, id int64) error {
 	r, err := e.read(ctx, person, id)
 	if err != nil || !r.due {
 		return err
 	}
 	var out ending
-	if len(r.entries) > 0 {
-		if out, err = e.ask(ctx, r); err != nil {
-			return err
+	for len(r.entries) > 0 {
+		out, err = e.ask(ctx, r)
+		if !errors.Is(err, model.ErrPromptTooLong) || len(r.entries) == 1 {
+			break
 		}
+		r = r.firstHalf()
+	}
+	if err != nil {
+		return err
 	}
 	err = e.p.Store.WithTx(ctx, func(ctx context.Context, tx store.Tx) error {
 		return e.write(ctx, tx, person, r, out)
@@ -116,6 +123,8 @@ type reading struct {
 	// it is not.
 	due     bool
 	session Session
+	// covers is the turns the end covers, which become the turns ended of the session.
+	covers int
 	// entries are the entries of the turns the end covers.
 	entries []journal.Entry
 	// earlier is the latest summary of a session ended before; the zero Summary for none.
@@ -138,8 +147,8 @@ func (e *ender) read(ctx context.Context, person, id int64) (reading, error) {
 		if err != nil || pending > 0 {
 			return err
 		}
-		r.due, r.session = true, s
-		r.entries, err = e.p.Entries(tx).OfTurns(ctx, person, s.Key, s.TurnsEnded, s.EndCovers())
+		r.due, r.session, r.covers = true, s, s.EndCovers()
+		r.entries, err = e.p.Entries(tx).OfTurns(ctx, person, s.Key, s.TurnsEnded, r.covers)
 		if err != nil || len(r.entries) == 0 {
 			return err
 		}
@@ -155,6 +164,17 @@ func (e *ender) read(ctx context.Context, person, id int64) (reading, error) {
 		return reading{}, fmt.Errorf("read the end of a session: %w", err)
 	}
 	return r, nil
+}
+
+// firstHalf returns r covering the turns of the first half of its entries alone.
+func (r reading) firstHalf() reading {
+	r.covers = r.entries[len(r.entries)/2-1].Turn
+	kept := len(r.entries) / 2
+	for kept < len(r.entries) && r.entries[kept].Turn <= r.covers {
+		kept++
+	}
+	r.entries = r.entries[:kept]
+	return r
 }
 
 // ask asks the strong model for the end r covers (the session end prompt).
@@ -188,12 +208,11 @@ func (e *ender) write(ctx context.Context, tx store.Tx, person int64, r reading,
 	if s.TurnsEnded != r.session.TurnsEnded {
 		return nil
 	}
-	held, err := e.heldBack(ctx, tx, person, r.session, s)
+	held, err := e.heldBack(ctx, tx, person, r, s)
 	if err != nil || held {
 		return err
 	}
-	covers := r.session.EndCovers()
-	entries, err := e.p.Entries(tx).OfTurns(ctx, person, s.Key, r.session.TurnsEnded, covers)
+	entries, err := e.p.Entries(tx).OfTurns(ctx, person, s.Key, r.session.TurnsEnded, r.covers)
 	if err != nil || !sameEntries(entries, r.entries) {
 		return err
 	}
@@ -212,15 +231,15 @@ func (e *ender) write(ctx context.Context, tx store.Tx, person int64, r reading,
 			return err
 		}
 	}
-	return e.p.Sessions(tx).Ended(ctx, person, s.ID, covers)
+	return e.p.Sessions(tx).Ended(ctx, person, s.ID, r.covers)
 }
 
-// heldBack tells whether a trace of a turn the end of read covers came while the model answered,
-// and is pending: the end would cover a turn without its entry. A turn received since read is
-// above the turns read received, so only an end asked for more turns than those can be held back;
-// the turns a resumed session receives above those its end covers wait for its next end.
-func (e *ender) heldBack(ctx context.Context, tx store.Tx, person int64, read, now Session) (bool, error) {
-	if now.TurnsReceived == read.TurnsReceived || read.TurnsReceived >= read.EndCovers() {
+// heldBack tells whether a trace of a turn the end r covers came while the model answered, and
+// is pending: the end would cover a turn without its entry. A turn received since r is above the
+// turns r read received, so only an end that covers more turns than those can be held back; the
+// turns a resumed session receives above those its end covers wait for its next end.
+func (e *ender) heldBack(ctx context.Context, tx store.Tx, person int64, r reading, now Session) (bool, error) {
+	if now.TurnsReceived == r.session.TurnsReceived || r.session.TurnsReceived >= r.covers {
 		return false, nil
 	}
 	pending, err := e.p.Traces(tx).Pending(ctx, person, now.Key)

@@ -3,6 +3,7 @@ package session_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -454,6 +455,61 @@ func TestAnEndAskedForTurnsNotReceivedYetWaitsForTheTracesOfThoseThatCameMeanwhi
 			require.ErrorIs(t, err, c.err)
 		})
 	}
+}
+
+func TestAnEndTooLongForTheModelCoversTheTurnsOfTheFirstHalfOfItsEntries(t *testing.T) {
+	h := newHarness(t)
+	long := due
+	long.TurnsReceived, long.EndAsked = 6, 6
+	tested := journal.Entry{ID: 103, Session: key, Turn: 5, Line: "Tested the parser."}
+	again := journal.Entry{ID: 104, Session: key, Turn: 5, Line: "Tested the parser again."}
+	shipped := journal.Entry{ID: 105, Session: key, Turn: 6, Line: "Shipped the parser."}
+	h.covers(long, []journal.Entry{parsed, tested, again, shipped}, 1)
+	h.context()
+	h.registry.EXPECT().Model(model.Strong).Return(h.strong, nil)
+	var sent [][]string
+	h.strong.EXPECT().Complete(mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, req model.Request) (model.Response, error) {
+			var input struct {
+				Entries []struct{ ID string } `json:"entries"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(req.Prompt), &input))
+			ids := make([]string, len(input.Entries))
+			for i, entry := range input.Entries {
+				ids[i] = entry.ID
+			}
+			sent = append(sent, ids)
+			if len(ids) > 1 {
+				return model.Response{}, fmt.Errorf("ask: %w", model.ErrPromptTooLong)
+			}
+			return model.Response{Text: `{"summary": "Moved the parser.", "threads_closed": [], "threads_left": [],
+				"facts": [{"statement": "S.", "level": "user", "nature": "rule", "origin": "observed", "why": "",
+				"sources": ["101", "103"]}]}`}, nil
+		})
+	h.sessions.EXPECT().Get(mock.Anything, ada, int64(5)).Return(long, nil).Once()
+	h.entries.EXPECT().OfTurns(mock.Anything, ada, key, 2, 3).Return([]journal.Entry{parsed}, nil).Once()
+	h.unchanged()
+	h.summaries.EXPECT().Add(mock.Anything, ada, mock.Anything).Return(301, nil)
+	h.documents.EXPECT().Put(mock.Anything, ada, mock.Anything).Return(nil)
+	h.drafts.EXPECT().Add(mock.Anything, ada, mock.MatchedBy(func(d knowledge.Draft) bool {
+		return assert.Equal(t, []int64{101}, d.Sources, "the sources are among the entries sent")
+	})).Return(401, nil)
+	h.sessions.EXPECT().Ended(mock.Anything, ada, int64(5), 3).Return(nil)
+
+	require.NoError(t, h.ender.End(t.Context(), ada, 5))
+
+	assert.Equal(t, [][]string{{"101", "103", "104", "105"}, {"101", "103", "104"}, {"101"}}, sent,
+		"a half keeps every entry of the turn it ends on")
+}
+
+func TestAnEndOfOneEntryTooLongForTheModelFails(t *testing.T) {
+	h := newHarness(t)
+	h.covers(due, []journal.Entry{parsed}, 1)
+	h.context()
+	h.registry.EXPECT().Model(model.Strong).Return(h.strong, nil)
+	h.strong.EXPECT().Complete(mock.Anything, mock.Anything).Return(model.Response{}, model.ErrPromptTooLong).Once()
+
+	require.ErrorIs(t, h.ender.End(t.Context(), ada, 5), model.ErrPromptTooLong)
 }
 
 func TestAnEndClosesTheThreadsStillOpenAlone(t *testing.T) {
