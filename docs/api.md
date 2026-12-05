@@ -52,6 +52,13 @@ their comments are its documentation; how it changes without breaking an older p
   machines for the clients of that account. At its first start, the server makes its owner, a
   person named after the account it runs under, and a machine of the owner for itself, without a
   key (`Machine.key_id` empty): every request of the socket acts for that person and that machine.
+- The server keeps when each machine was last seen (`Machine.last_seen_at`), which
+  `remember users` lists: when it made its last request, to the minute. It records the first
+  request of a machine, then none of its requests until a minute has passed, so that a burst of
+  requests, such as the hooks of a turn, costs one write; it writes it in the background, so that
+  no request waits for it nor fails with it, and drops it when too many wait for a database that
+  does not answer. Each request of the socket is one of the machine of the server. A machine that
+  made no request since it joined has no time: `remember users` says `never`.
 - A route of the administration asked over the network is not found (`NOT_FOUND`), and
   `POST /v1/join` is served on the network alone.
 - `remember pair` makes a code for another machine of the owner; `remember pair <name>` makes one
