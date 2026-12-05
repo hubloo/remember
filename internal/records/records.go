@@ -303,9 +303,9 @@ type Records interface {
 	// Restore writes rs into the memory of the person with their dates, in one unit of work, so
 	// that they land together or none does, without merging the facts; it returns the id of each,
 	// in the order of rs: a new one, or that of the same record held already. A record that
-	// Restored.Validate refuses, a ref twice, or a ReplacedByRef that names no fact of rs, is
-	// refused with ErrInvalidRestore, and nothing is written; more than RestoreLimit records are
-	// refused with ErrTooMany.
+	// Restored.Validate refuses, a ref twice, a ReplacedByRef that names no fact of rs, or facts
+	// whose ReplacedByRef lead back to themselves, is refused with ErrInvalidRestore, and nothing
+	// is written; more than RestoreLimit records are refused with ErrTooMany.
 	Restore(ctx context.Context, person int64, rs []Restored) ([]int64, error)
 }
 
