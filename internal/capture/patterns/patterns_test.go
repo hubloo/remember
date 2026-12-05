@@ -232,3 +232,46 @@ func TestRedactKeepsTextWithoutSecrets(t *testing.T) {
 		{"prose", "The tests pass now.", "The tests pass now."},
 	})
 }
+
+func TestNamesSecretFileFindsADotEnvFile(t *testing.T) {
+	filter := patterns.New()
+	for _, input := range []string{
+		`{"file_path":"/home/dev/app/.env"}`,
+		`{"command":"cat .env"}`,
+		"cat .env.local | grep API",
+		"source .env && npm start",
+		`{"pattern":"TOKEN","path":".env.production"}`,
+		"diff .env.example .env",
+		`{"file_path":"C:\\app\\.env"}`,
+		"docker run --env-file=.env app",
+		`{"file_path":"/app/.env","content":"API_KEY=x"}`,
+		`{"file_path":"/app/.env.local","old_string":"a","new_string":"b"}`,
+		`{"pattern":"API_KEY","glob":".env*"}`,
+		`{"pattern":"API_KEY","glob":"**/.env.*"}`,
+		`{"pattern":"API_KEY","glob":".env.{local,prod}"}`,
+		`{"pattern":"API_KEY","glob":"{.env,.env.local}"}`,
+		"cat .env*.local",
+		"ls -la .env.[a-z]*",
+	} {
+		assert.True(t, filter.NamesSecretFile(input), input)
+	}
+}
+
+func TestNamesSecretFileKeepsOtherFiles(t *testing.T) {
+	filter := patterns.New()
+	for _, input := range []string{
+		`{"file_path":"/home/dev/app/config.ts"}`,
+		"grep -rn process.env.API_URL src/",
+		"const key = import.meta.env.VITE_KEY",
+		"cat .envrc",
+		"cat .envrc*",
+		".env/bin/python -m pip install requests",
+		"cat .environment",
+		"cat app.env",
+		`{"pattern":"API_KEY","glob":"*.ts"}`,
+		"ls -la",
+		"",
+	} {
+		assert.False(t, filter.NamesSecretFile(input), input)
+	}
+}

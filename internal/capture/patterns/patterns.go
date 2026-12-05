@@ -27,9 +27,19 @@ func (p patterns) Redact(text string) string {
 	return text
 }
 
-func (p patterns) NamesSecretFile(string) bool {
-	return false
+// NamesSecretFile finds a .env file or a variant of it in the input of a tool: every value such a
+// file holds is a secret, under any name.
+func (p patterns) NamesSecretFile(input string) bool {
+	return envFile.MatchString(input)
 }
+
+// envFile finds the name of a .env file, of a variant of it (.env.local, .env.production), or a
+// glob that matches them (.env*, .env.*, .env.{local,prod}), as a path, a word of a command or the
+// glob of a search; never a folder of that name (.env/bin/python), a .envrc, nor the env of
+// process.env.
+var envFile = regexp.MustCompile(`(?:^|[\s"'` + "`" + `=:/\\(,;|&<>{])\.env` +
+	`(?:[*?]|\.[A-Za-z0-9_*?-]+|\.?\{[^{}\s"'` + "`" + `]*\}|\.?\[[^\]\s"'` + "`" + `]*\])*` +
+	`(?:$|[\s"'` + "`" + `),;|&<>:\\\]}])`)
 
 // rule recognizes one family of secrets: re finds the candidates, and secret says which part of a
 // candidate is a secret and of which family, or that the candidate is none.
