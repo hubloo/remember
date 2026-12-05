@@ -41,13 +41,16 @@ type Options struct {
 	// Stall is how long a download may receive nothing before it is given up; DefaultStall when
 	// zero.
 	Stall time.Duration
+	// Fetches is told how far each fetch stands, for the status of the server; nil tells nothing.
+	Fetches *download.Fetches
 }
 
 type downloads struct {
-	folder string
-	client *http.Client
-	stall  time.Duration
-	log    zerolog.Logger
+	folder  string
+	client  *http.Client
+	stall   time.Duration
+	fetches *download.Fetches
+	log     zerolog.Logger
 
 	mu sync.Mutex
 	// locks holds one token per path being fetched, so that two fetches of one artifact download it
@@ -65,8 +68,8 @@ func NewDownloads(folder download.Folder, log zerolog.Logger, o Options) (downlo
 		client = defaultClient()
 	}
 	d := &downloads{
-		folder: filepath.Clean(string(folder)), client: httpsOnly(client), stall: o.Stall, log: log,
-		locks: map[string]chan struct{}{},
+		folder: filepath.Clean(string(folder)), client: httpsOnly(client), stall: o.Stall, fetches: o.Fetches,
+		log: log, locks: map[string]chan struct{}{},
 	}
 	if d.stall <= 0 {
 		d.stall = DefaultStall
@@ -311,8 +314,9 @@ func (d *downloads) receive(ctx context.Context, rel, address string, pin downlo
 	if resp.ContentLength > pin.Size-have {
 		return fmt.Errorf("%w: %s gives %d bytes more than its pin of %d", download.ErrTooLarge, address, have+resp.ContentLength-pin.Size, pin.Size)
 	}
-	progress := &progress{log: d.log, path: rel, total: pin.Size, done: have}
+	progress := &progress{log: d.log, fetches: d.fetches, path: rel, total: pin.Size, done: have}
 	progress.start()
+	defer d.fetches.End(rel)
 	stalled := time.AfterFunc(d.stall, func() { cancel(errStalled) })
 	defer stalled.Stop()
 	body := &watchdog{r: resp.Body, timer: stalled, stall: d.stall}
@@ -549,23 +553,27 @@ func (w *watchdog) Read(p []byte) (int, error) {
 	return n, err //nolint:wrapcheck // the error of the body, as it is
 }
 
-// progress logs how much of a download is done, at its start, at every tenth, and at its end.
+// progress logs how much of a download is done, at its start, at every tenth, and at its end, and
+// tells fetches as it goes.
 type progress struct {
-	log   zerolog.Logger
-	path  string
-	total int64
-	done  int64
+	log     zerolog.Logger
+	fetches *download.Fetches
+	path    string
+	total   int64
+	done    int64
 	// next is the percentage of the next line.
 	next int64
 }
 
 func (p *progress) start() {
+	p.report()
 	p.next = p.percent()/10*10 + 10
 	p.log.Info().Str("path", p.path).Int64("bytes", p.done).Int64("total", p.total).Int64("percent", p.percent()).Msg("downloading")
 }
 
 func (p *progress) Write(b []byte) (int, error) {
 	p.done += int64(len(b))
+	p.report()
 	if pct := p.percent(); pct >= p.next && pct < 100 {
 		p.log.Info().Str("path", p.path).Int64("bytes", p.done).Int64("total", p.total).Int64("percent", pct).Msg("downloading")
 		p.next = pct/10*10 + 10
@@ -575,6 +583,11 @@ func (p *progress) Write(b []byte) (int, error) {
 
 func (p *progress) end() {
 	p.log.Info().Str("path", p.path).Int64("bytes", p.done).Msg("downloaded")
+}
+
+// report tells the fetches how far the download stands.
+func (p *progress) report() {
+	p.fetches.Report(download.Progress{Path: p.path, Done: p.done, Total: p.total})
 }
 
 func (p *progress) percent() int64 {
