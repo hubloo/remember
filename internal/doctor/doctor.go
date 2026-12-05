@@ -8,6 +8,8 @@ package doctor
 import (
 	"context"
 	"errors"
+
+	"github.com/hubloo/remember/internal/jobs"
 )
 
 // Status is how a check found what it looks at.
@@ -138,4 +140,22 @@ type Provider interface {
 	// environment the server started as start says runs it, without calling a model. It reads
 	// nothing more of the account.
 	Login(ctx context.Context, program Program, start Start) (Login, error)
+}
+
+// Embedder is a type of provider of the embedding whose files the server runs it on, as the doctor
+// sees them on the server's machine. Each type gives its own: no provider is known to the core.
+type Embedder interface {
+	// Type is the type of provider the configuration names: onnx.
+	Type() string
+	// Verify tells, reading alone and fetching nothing, whether the server holds what model runs on:
+	// an error that wraps download.ErrAbsent for a file not fetched yet, download.ErrChecksum for one
+	// that differs from its pin, any other for a model it cannot run here.
+	Verify(ctx context.Context, model string) error
+}
+
+// Ledger reads the attempts the runner of the work in the background keeps in the database of the
+// server, beside the server and without changing them.
+type Ledger interface {
+	// SetAside returns the items set aside, of every work, the first set aside first.
+	SetAside(ctx context.Context) ([]jobs.Attempts, error)
 }
