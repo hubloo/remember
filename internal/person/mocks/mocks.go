@@ -1774,6 +1774,75 @@ func (_c *MachineRepository_List_Call) RunAndReturn(run func(ctx context.Context
 	return _c
 }
 
+// MarkSeen provides a mock function for the type MachineRepository
+func (_mock *MachineRepository) MarkSeen(ctx context.Context, personID int64, id int64, seenAt time.Time) error {
+	ret := _mock.Called(ctx, personID, id, seenAt)
+
+	if len(ret) == 0 {
+		panic("no return value specified for MarkSeen")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, time.Time) error); ok {
+		r0 = returnFunc(ctx, personID, id, seenAt)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MachineRepository_MarkSeen_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'MarkSeen'
+type MachineRepository_MarkSeen_Call struct {
+	*mock.Call
+}
+
+// MarkSeen is a helper method to define mock.On call
+//   - ctx context.Context
+//   - personID int64
+//   - id int64
+//   - seenAt time.Time
+func (_e *MachineRepository_Expecter) MarkSeen(ctx any, personID any, id any, seenAt any) *MachineRepository_MarkSeen_Call {
+	return &MachineRepository_MarkSeen_Call{Call: _e.mock.On("MarkSeen", ctx, personID, id, seenAt)}
+}
+
+func (_c *MachineRepository_MarkSeen_Call) Run(run func(ctx context.Context, personID int64, id int64, seenAt time.Time)) *MachineRepository_MarkSeen_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 time.Time
+		if args[3] != nil {
+			arg3 = args[3].(time.Time)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MachineRepository_MarkSeen_Call) Return(err error) *MachineRepository_MarkSeen_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MachineRepository_MarkSeen_Call) RunAndReturn(run func(ctx context.Context, personID int64, id int64, seenAt time.Time) error) *MachineRepository_MarkSeen_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // OfPerson provides a mock function for the type MachineRepository
 func (_mock *MachineRepository) OfPerson(ctx context.Context, personID int64) ([]person.Machine, error) {
 	ret := _mock.Called(ctx, personID)
