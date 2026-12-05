@@ -53,7 +53,11 @@
   waits for it up to a minute (`busy_timeout`) or until its context ends. A unit of work keeps it a
   fraction of a second: the model calls happen outside any transaction, which only records their
   result. One that holds it, or waits for it, over a second is logged (`slow unit of work`), with
-  the functions that ran it and nothing of what it wrote.
+  the functions that ran it and nothing of what it wrote. The purge of the full-text index after a
+  forget holds it as long as a rebuild of the index of every person takes, a second for twenty
+  thousand documents, growing with the server: it runs in the background, and one that holds it,
+  or waits for it, over a second is logged as a warning by the name of its work
+  (`purge of the full-text index`).
 
 ## database/sql, not GORM
 
@@ -67,7 +71,9 @@ implementation brings its own SQL and migrations, and passes the same contract s
 - Every query is scoped to a person (`WHERE … person_id = ?`), proven by the contract suites. The
   administration alone reads across people, to list them and their machines; and the work in the
   background, to find what waits, which reads the person and the row of each alone, nothing they
-  hold (`records.Job`).
+  hold (`records.Job`). The purge of the full-text index is the one write across people: it writes
+  the index of every person again from the table `documents`, and marks the ask of every person
+  purged (`index_purges`), reading nothing else of theirs.
 - **The people are the root** of everything the server keeps for them: the table `people`, whose ids
   are never reused, and every table scoped to a person declares
   `person_id INTEGER NOT NULL REFERENCES people (id) ON DELETE CASCADE`, indexed, so that removing a
@@ -92,7 +98,12 @@ implementation brings its own SQL and migrations, and passes the same contract s
   same content in the entries it came from or produced, rewritten without it. A replaced fact is
   kept, out of the recap and the recall, still readable with `get`.
 - The full-text index is an FTS5 table with external content, kept by triggers in the same
-  transaction as its rows.
+  transaction as its rows, with `secure-delete` on, so that a deletion overwrites the words it
+  takes out. The keys of its pages keep the first letters of a word that began a page until the
+  page is written again: the unit of work that deletes the last copy of what was forgotten (the
+  forget, or the end of the rewrite it queued) asks for a purge (`index_purges`), which the work in
+  the background runs once it is kept, with `rebuild`. `optimize` would not do: it leaves an index
+  of one segment as it is.
 - A vector is stored next to what it embeds, as the little-endian `float32` values of a `BLOB`,
   with the name of the model that made it: a vector of another model is never compared, and the
   server makes the missing ones again in the background when the model changes.
