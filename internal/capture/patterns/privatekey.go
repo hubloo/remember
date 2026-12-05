@@ -24,6 +24,9 @@ var (
 	// of PGP (=XXXX), a header, or an empty line.
 	pemLine = regexp.MustCompile(`^(` + pemLinePrefix + `)(?:[A-Za-z0-9+/]{16,}=*|[A-Za-z0-9+/]*={1,2}|=[A-Za-z0-9+/]{4}|` +
 		armorHeader + `.*|)\\?\r?$`)
+	// pemShort is the last line of base64 of a key, before its last line or its checksum, which
+	// may be as short as 4 characters, its padding left out when it needs none.
+	pemShort = regexp.MustCompile(`^(` + pemLinePrefix + `)[A-Za-z0-9+/]+={0,2}\\?\r?$`)
 	// pemTail is the base64 that ends a line, which may be the part of a line of a key a cut left.
 	pemTail = regexp.MustCompile(`[A-Za-z0-9+/=]{16,}$`)
 )
@@ -54,25 +57,49 @@ func redactKeyTails(text string) string {
 
 // keyStart returns where the lines of a key that end at the line starting at end start, going
 // back line by line while they read as lines of a key: the lines of a text, or the strings of a
-// list that each hold a line, as the source of a notebook does.
+// list that each hold a line, as the source of a notebook does. The line before the last line or
+// the checksum may be short: it is taken once a line of the key before it is, a word on its own
+// before a last line being no key.
 func keyStart(text string, end int) int {
-	start := end
+	// short is where the key starts without the short line taken last, until a line before it
+	// shows it is one of a key; -1 when no line waits for one.
+	start, short, last := end, -1, true
 	for {
 		lineEnd, ok := separatorBefore(text, start)
 		if !ok {
-			return start
+			return keptStart(start, short)
 		}
 		from := keyLineStart(text, lineEnd)
 		line := text[from:lineEnd]
 		m := pemLine.FindStringSubmatchIndex(line)
+		if m == nil && last {
+			if m = pemShort.FindStringSubmatchIndex(line); m != nil {
+				start, short, last = from+m[3], start, false
+				continue
+			}
+		}
 		if m == nil {
 			if tail := pemTail.FindStringIndex(line); tail != nil {
 				return from + tail[0]
 			}
-			return start
+			return keptStart(start, short)
 		}
-		start = from + m[3]
+		body := strings.TrimRight(line[m[3]:], "\\\r")
+		if body != "" {
+			short = -1
+		}
+		// A checksum (=XXXX) follows the last line of base64 of an armor.
+		start, last = from+m[3], strings.HasPrefix(body, "=")
 	}
+}
+
+// keptStart returns start, or short when the short line that starts the key at start waits for a
+// line of the key before it.
+func keptStart(start, short int) int {
+	if short >= 0 {
+		return short
+	}
+	return start
 }
 
 // lookBack bounds how far back from a position the rules look for the start of its line: what
