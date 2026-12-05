@@ -2,6 +2,7 @@ package knowledge
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -29,6 +30,10 @@ func (m *memory) Merge(ctx context.Context, person, id int64) error {
 	return nil
 }
 
+// errDraftChanged fails the merge of a draft rewritten while the model judged it, which the work
+// in the background merges again.
+var errDraftChanged = errors.New("the draft changed while the model judged it")
+
 // merge merges d with the facts of its place, and writes what the verdict says in one unit of
 // work, which deletes the draft d.ID when d has one. The caller holds the turn of the person.
 func (m *memory) merge(ctx context.Context, person int64, d Draft) (Remembered, error) {
@@ -38,14 +43,24 @@ func (m *memory) merge(ctx context.Context, person int64, d Draft) (Remembered, 
 	}
 	var done Remembered
 	err = m.store.WithTx(ctx, func(ctx context.Context, tx store.Tx) error {
-		var err error
-		if done, err = m.apply(ctx, tx, person, d, verdict, target); err != nil {
-			return err
-		}
 		if d.ID != 0 {
-			return m.drafts(tx).Delete(ctx, person, d.ID)
+			// The draft is read again: a forgotten entry may have left its sources, or the draft
+			// may be gone, since the model judged it.
+			current, err := m.drafts(tx).Get(ctx, person, d.ID)
+			if err != nil {
+				return err
+			}
+			if current.Statement != d.Statement || current.Why != d.Why {
+				return errDraftChanged
+			}
+			d.Sources = current.Sources
+			if err := m.drafts(tx).Delete(ctx, person, d.ID); err != nil {
+				return err
+			}
 		}
-		return nil
+		var err error
+		done, err = m.apply(ctx, tx, person, d, verdict, target)
+		return err
 	})
 	if err != nil {
 		return Remembered{}, fmt.Errorf("write a merge: %w", err)
