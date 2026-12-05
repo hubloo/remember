@@ -10,6 +10,8 @@ suites=(
   autostart/autostarttest/autostarttest.go
   download/downloadtest/downloadtest.go
   embedding/embeddingtest/embeddingtest.go
+  jobs/jobstest/ledger.go
+  jobs/jobstest/work.go
   keystore/keystoretest/keystoretest.go
   mcp/mcptest/mcptest.go
   model/modeltest/modeltest.go
