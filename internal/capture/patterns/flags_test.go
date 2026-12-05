@@ -25,6 +25,7 @@ func TestRedactFlagsOfACommandLine(t *testing.T) {
 		{"a user of curl", "curl -u admin:hunter2 https://api.example.com", "curl -u admin:[redacted password] https://api.example.com"},
 		{"a quoted user of curl", `curl --user "admin:hunter2" https://x.example`, `curl --user "admin:[redacted password]" https://x.example`},
 		{"a user of curl on another line", "curl -s \\\n  -uadmin:hunter2 https://x.example", "curl -s \\\n  -uadmin:[redacted password] https://x.example"},
+		{"a value that starts with a dash", "app --password -Xy9secret --verbose", "app --password [redacted password] --verbose"},
 	})
 }
 
@@ -69,4 +70,57 @@ func TestRedactTheShortFlagsOfCommands(t *testing.T) {
 		{"a variable of sshpass", `sshpass -p "$PASS" ssh host`, `sshpass -p "$PASS" ssh host`},
 		{"a user of curl after another command", "true && curl -u someone https://x.example", "true && curl -u someone https://x.example"},
 	})
+}
+
+func TestRedactThePasswordFlagsOfMoreCommands(t *testing.T) {
+	runLeaks(t, []leak{
+		{"sqlcmd", "sqlcmd -S db -U sa -P 'Str0ng!Pass' -Q 'SELECT 1'", "Str0ng!Pass"},
+		{"the login of azure", "az login -u admin@example.com -p hunter2xyz", "hunter2xyz"},
+		{"the login of openshift", "oc login -u admin -p hunter2xyz https://api.example.com:6443", "hunter2xyz"},
+		{"the login of cloud foundry", "cf login -a api.example.com -u admin -p hunter2xyz", "hunter2xyz"},
+		{"twine", "twine upload -u someone -p tw1ne-fake-pass dist/*", "tw1ne-fake-pass"},
+		{"mongosh", `mongosh "mongodb://db:27017" -u admin -p hunter2xyz`, "hunter2xyz"},
+		{"mongodump", "mongodump -u admin -p hunter2xyz --db app", "hunter2xyz"},
+		{"ldapsearch", "ldapsearch -x -D cn=admin,dc=example,dc=com -w hunter2xyz -b dc=example,dc=com", "hunter2xyz"},
+		{"htpasswd to a file", "htpasswd -b .htpasswd admin hunter2xyz", "hunter2xyz"},
+		{"htpasswd creating a file", "htpasswd -bc /etc/nginx/.htpasswd admin hunter2xyz", "hunter2xyz"},
+		{"htpasswd to the output", "htpasswd -nb admin hunter2xyz", "hunter2xyz"},
+		{"smbclient", "smbclient //server/share -U admin%hunter2xyz", "hunter2xyz"},
+		{"zip", "zip -P hunter2xyz secret.zip notes.txt", "hunter2xyz"},
+		{"7z", "7z a -phunter2xyz archive.7z dir", "hunter2xyz"},
+		{"ssh-keygen", "ssh-keygen -t ed25519 -N 'hunter2xyz' -f key", "hunter2xyz"},
+		{"the proxy user of curl", "curl --proxy-user admin:hunter2xyz https://x.example", "hunter2xyz"},
+		{"the proxy user of curl in short", "curl -U admin:hunter2xyz -x proxy:8080 https://x.example", "hunter2xyz"},
+		{"a password piped to sudo", "echo hunter2xyz | sudo -S apt update", "hunter2xyz"},
+		{"a password piped to docker", "echo 'hunter2xyz' | docker login -u me --password-stdin registry.example.com", "hunter2xyz"},
+		{"the second flag of ssh-keygen", "ssh-keygen -p -f key -P 0ld-fake-pass -N n3w-fake-pass", "0ld-fake-pass"},
+		{"the last flag of ssh-keygen", "ssh-keygen -p -f key -P 0ld-fake-pass -N n3w-fake-pass", "n3w-fake-pass"},
+		{"a password that starts with a dash", "sshpass -p -x9-fake-pass ssh someone@example.com", "-x9-fake-pass"},
+		{"a password of docker that starts with a dash", "docker login -u me -p -d4sh-fake-pass registry.example.com", "-d4sh-fake-pass"},
+		{"a password printed to passwd", `printf '%s\n' "hunter2xyz" | passwd --stdin someone`, "hunter2xyz"},
+		{"a password glued to the flag of docker", "docker login -u me -phunter2xyz registry.example.com", "hunter2xyz"},
+		{"an equal sign glued to the flag of oc", "oc login -u me -p=hunter2xyz https://api.example.com:6443", "hunter2xyz"},
+		{"a quoted glued flag of mysql", `mysql -u root "-phunter2xyz" app`, "hunter2xyz"},
+		{"sudo with more flags", "echo hunter2xyz | sudo -kS apt update", "hunter2xyz"},
+		{"sudo by its path", "echo hunter2xyz | /usr/bin/sudo -S apt update", "hunter2xyz"},
+		{"a here string to sudo", "sudo -S apt update <<< 'hunter2xyz'", "hunter2xyz"},
+		{"a here string to docker", "docker login -u me --password-stdin registry.example.com <<< hunter2xyz", "hunter2xyz"},
+		{"a password piped to chpasswd", "echo 'root:hunter2xyz' | chpasswd", "hunter2xyz"},
+		{"a password piped to chpasswd by sudo", `echo "app:hunter2xyz" | sudo chpasswd`, "hunter2xyz"},
+		{"a here string to chpasswd", "chpasswd <<< 'app:hunter2xyz'", "hunter2xyz"},
+	})
+	keeps := []string{
+		`ssh-keygen -t ed25519 -N "" -f key`,
+		"mongosh -u admin --authenticationDatabase admin",
+		"zip -r out.zip dir",
+		"7z x archive.7z -o/tmp/out",
+		"echo $TOKEN | docker login -u me --password-stdin",
+		"echo done | sudo tee /etc/motd",
+		"htpasswd -c .htpasswd admin",
+	}
+	cases := make([]redacts, len(keeps))
+	for i, text := range keeps {
+		cases[i] = redacts{name: text, text: text, want: text}
+	}
+	runRedacts(t, cases)
 }
