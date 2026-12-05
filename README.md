@@ -62,7 +62,7 @@ not logged in at the screen, as one reached over ssh, the server runs at once, b
 it runs again only once your account logs in: log in at the screen, which automatic login does at
 each boot when FileVault is off, and run `install` again, for the server to start with the
 graphical session. `pair` prints a one-time code; `remember users` lists the people and their
-machines.
+machines, with when each was last seen.
 
 On each machine:
 
