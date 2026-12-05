@@ -327,6 +327,9 @@ var redactors = []func(text string) string{
 	ifAnyFold([]string{"password", "identified"}, redactSQLPasswords),
 	ifAnyFold([]string{"insert", "replace"}, redactSQLInserts),
 	ifAnyFold([]string{"auth"}, redactBasicAuth),
+	// French prose before the rules of English, which would read a word after a name as its value
+	// (le token v2 est x) and leave the French no name to read.
+	byLinesWhere(frenchLine, redactFrenchProse),
 	byLines(secretWords, redactAssignments),
 	byLines(secretWords, redactBlankAssignments),
 	ifAny([]string{"Secret"}, redactKubernetesSecrets),
@@ -368,6 +371,11 @@ var secretWords = []string{"pass", "pw", "secret", "token", "key", "credential",
 // byLines returns redact, run only on the lines of a text that hold one of words in any case: an
 // assignment or a flag never spans two lines, and most lines name no secret.
 func byLines(words []string, redact func(text string) string) func(text string) string {
+	return byLinesWhere(func(line string) bool { return holdsAny(line, words) }, redact)
+}
+
+// byLinesWhere returns redact, run only on the lines of a text that keep says it may change.
+func byLinesWhere(keep func(line string) bool, redact func(text string) string) func(text string) string {
 	return func(text string) string {
 		var b strings.Builder
 		last := 0
@@ -378,7 +386,7 @@ func byLines(words []string, redact func(text string) string) func(text string) 
 			} else {
 				end += start
 			}
-			if line := text[start:end]; holdsAny(line, words) {
+			if line := text[start:end]; keep(line) {
 				if redacted := redact(line); redacted != line {
 					b.WriteString(text[last:start])
 					b.WriteString(redacted)
