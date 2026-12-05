@@ -2,6 +2,7 @@ package client
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"net/http/httptrace"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -50,12 +52,16 @@ type client struct {
 	base  string
 	http  *http.Client
 	codec codec
+	// turn holds one token: the call that takes it reads the version of the server while the
+	// others wait.
+	turn    chan struct{}
+	checked atomic.Bool
 }
 
 // newClient returns the client of the server at base, reached through rt.
 func newClient(base string, rt *http.Transport, o options) *client {
 	rt.IdleConnTimeout = idleTimeout
-	return &client{
+	c := &client{
 		base: strings.TrimSuffix(base, "/"),
 		http: &http.Client{
 			Transport: rt,
@@ -64,7 +70,46 @@ func newClient(base string, rt *http.Transport, o options) *client {
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 		codec: o.codec,
+		turn:  make(chan struct{}, 1),
 	}
+	c.turn <- struct{}{}
+	return c
+}
+
+// call sends in to the route r at path with query, and reads the answer into out, once the version
+// of the server is checked.
+func (c *client) call(ctx context.Context, r route, path string, query url.Values, in, out proto.Message) error {
+	if err := c.check(ctx); err != nil {
+		return err
+	}
+	return c.send(ctx, r, path, query, in, out)
+}
+
+// check reads the version of the server before the first call of the client, and refuses a server
+// that does not serve APIVersion. The next call checks again after a check that failed.
+func (c *client) check(ctx context.Context) error {
+	if c.checked.Load() {
+		return nil
+	}
+	select {
+	case <-c.turn:
+	case <-ctx.Done():
+		return fmt.Errorf("%s: %w: wait for the version of the server: %w", versionRoute, ErrUnreachable, ctx.Err())
+	}
+	defer func() { c.turn <- struct{}{} }()
+	if c.checked.Load() {
+		return nil
+	}
+	version := &rememberv1.GetVersionResponse{}
+	if err := c.send(ctx, versionRoute, versionRoute.pattern, nil, nil, version); err != nil {
+		return err
+	}
+	if !slices.Contains(version.GetApiVersions(), APIVersion) {
+		return fmt.Errorf("%w: the server, remember %s, serves the api %s, and this remember speaks %s: update the older one",
+			ErrIncompatibleAPI, clip(version.GetVersion()), cmp.Or(clip(strings.Join(version.GetApiVersions(), ", ")), "none"), APIVersion)
+	}
+	c.checked.Store(true)
+	return nil
 }
 
 // send sends in to the route r at path with query, and reads the answer into out.

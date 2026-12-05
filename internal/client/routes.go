@@ -30,14 +30,15 @@ var (
 	restoreRoute       = route{http.MethodPost, "/v1/admin/restore"}
 )
 
-// ask calls the route r at path with query and in, and returns its answer.
+// ask calls the route r at path with query and in, once the version of the server is checked,
+// and returns its answer.
 func ask[Out any, POut interface {
 	*Out
 	proto.Message
 }](ctx context.Context, c *client, r route, path string, query url.Values, in proto.Message,
 ) (POut, error) {
 	out := POut(new(Out))
-	if err := c.send(ctx, r, path, query, in, out); err != nil {
+	if err := c.call(ctx, r, path, query, in, out); err != nil {
 		return nil, err
 	}
 	return out, nil
