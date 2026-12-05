@@ -37,6 +37,17 @@ var (
 	ErrInvalidRestore = errors.New("INVALID_RESTORE")
 	// ErrInvalidJob is returned for the key of a job that names none.
 	ErrInvalidJob = errors.New("INVALID_JOB")
+	// ErrTooMany is returned for a get of more than GetLimit ids, or a restore of more than
+	// RestoreLimit records, refused whole.
+	ErrTooMany = errors.New("TOO_MANY_RECORDS")
+)
+
+const (
+	// GetLimit is the most ids one get reads (docs/api.md).
+	GetLimit = 50
+	// RestoreLimit is the most records one restore writes (docs/api.md), so that its unit of work
+	// holds the write lock a short while.
+	RestoreLimit = 500
 )
 
 // SessionKey names a session of a person: the agent it runs in, as Remember names it
@@ -286,13 +297,15 @@ type Found struct {
 // store.IDs keeps of it.
 type Records interface {
 	// Get reads the records of ids in full, in one unit of work that only reads: every record of
-	// the person, live or not. An id twice is read once, at its first place.
+	// the person, live or not. An id twice is read once, at its first place. More than GetLimit
+	// ids are refused with ErrTooMany.
 	Get(ctx context.Context, person int64, ids []int64) (Found, error)
 	// Restore writes rs into the memory of the person with their dates, in one unit of work, so
 	// that they land together or none does, without merging the facts; it returns the id of each,
 	// in the order of rs: a new one, or that of the same record held already. A record that
 	// Restored.Validate refuses, a ref twice, or a ReplacedByRef that names no fact of rs, is
-	// refused with ErrInvalidRestore, and nothing is written.
+	// refused with ErrInvalidRestore, and nothing is written; more than RestoreLimit records are
+	// refused with ErrTooMany.
 	Restore(ctx context.Context, person int64, rs []Restored) ([]int64, error)
 }
 
