@@ -95,6 +95,24 @@ var credentials = []string{
 // run each call as a part of that session.
 var session = []string{"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT"}
 
+// CredentialVariables returns the variables through which claude finds a credential other than
+// the key of a provider, or runs another provider.
+func CredentialVariables() []string {
+	return slices.Clone(credentials)
+}
+
+// SessionVariables returns the variables through which a Claude Code session tells the processes
+// it starts that they run inside it.
+func SessionVariables() []string {
+	return slices.Clone(session)
+}
+
+// QuietVariables returns the variables, and their values, that keep claude to what it is asked: no
+// update check, metric, report of errors or telemetry.
+func QuietVariables() map[string]string {
+	return maps.Clone(quiet)
+}
+
 // internal tells the hooks of Remember that the session is a call of the server, which they must
 // not record.
 const internal = "REMEMBER_INTERNAL"
