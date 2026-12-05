@@ -178,10 +178,16 @@ var redactors = []func(text string) string{
 	ifAnyFold([]string{"cookie", "-b"}, redactCookies),
 	ifAny([]string{"\tTRUE\t", "\tFALSE\t"}, format("cookie", cookiesFile.String(), 1, nil)),
 	// The user and the password of a URL, of any scheme: a database, a broker, a clone over HTTPS.
-	// A password left unencoded may hold an @: it runs to the last one before the path, the query,
-	// the fragment, a blank or a quote. A user alone (ssh://git@host) is no secret, nor a password
-	// a variable holds.
-	ifAny([]string{"://"}, format("url credentials", "\\b[A-Za-z][A-Za-z0-9+.-]*://([^\\s/?#@:\"'`<>\\[\\]]*:([^\\s/?#\"'`<>\\[\\]]+))@", 1,
+	// A password left unencoded may hold an @, a slash, a question mark or a number sign: it runs
+	// to the last @ before a blank or a quote. A port is no password (host:8080/users/@me), a user
+	// alone (ssh://git@host) is no secret unless it reads as a token, nor a password a variable
+	// holds. The data source of the MySQL driver of Go names its user and its password the same
+	// way, before the protocol of its address.
+	ifAny([]string{"://"}, format("url credentials", "\\b[A-Za-z][A-Za-z0-9+.-]*://([^\\s/?#@:\"'`<>\\[\\]]*:([^\\s\"'`<>]+))@", 1,
+		func(subs []string) bool { return !reference(subs[2]) && !port.MatchString(subs[2]) })),
+	ifAny([]string{"://"}, format("url credentials", "\\b[A-Za-z][A-Za-z0-9+.-]*://([A-Za-z0-9_-]{20,})@", 1,
+		func(subs []string) bool { return opaque(subs[1]) })),
+	ifAny([]string{"@tcp(", "@tcp6(", "@unix("}, format("url credentials", "(?:^|[\\s\"'`=])([^\\s:@/\"'`()]+:([^\\s\"'`]+))@(?:tcp6?|unix)\\(", 1,
 		func(subs []string) bool { return !reference(subs[2]) })),
 	// The flags of a command line given their value after a blank, and the password of curl.
 	byLines(secretWords, redactFlags),
@@ -274,6 +280,9 @@ func reference(value string) bool {
 	}
 	return len(value) > 1 && value[0] == '%' && (value[1] == '(' || isLetter(value[1]))
 }
+
+// port is the port of a host, then its path, which follows a colon as a password would.
+var port = regexp.MustCompile(`^[0-9]{1,5}/`)
 
 func isLetter(c byte) bool {
 	return 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z'
