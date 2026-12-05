@@ -78,6 +78,57 @@ func TestAutostartCheckPassesAServerThatStartsAndFindsItsPrograms(t *testing.T) 
 		"its PATH finds claude at /Users/you/.local/bin/claude"), result)
 }
 
+func TestAutostartCheckSaysTheSessionThatHoldsTheServer(t *testing.T) {
+	t.Parallel()
+	home := newHome(t)
+	a := installedAs(t, autostart.State{
+		Installed: true, Server: autostart.Server{Program: program(t), Home: home.Dir, Path: "/usr/bin"},
+		Path: "/usr/bin", Loaded: true, Session: "gui/501",
+	})
+	provider := newProvider(t, "/usr/bin", doctor.Program{Path: "/usr/bin/claude"}, nil)
+
+	result := doctor.NewAutostartCheck(home, a, []doctor.Provider{provider}).Run(t.Context())
+
+	assert.Equal(t, doctor.OK("the server starts with your session (/Users/you/Library/LaunchAgents/io.github.hubloo.remember.plist) "+
+		"in gui/501; its PATH finds claude at /usr/bin/claude"), result)
+}
+
+func TestAutostartCheckWarnsOfAServerNoBootStarts(t *testing.T) {
+	t.Parallel()
+	home := newHome(t)
+	a := installedAs(t, autostart.State{
+		Installed: true, Server: autostart.Server{Program: program(t), Home: home.Dir, Path: "/usr/bin"},
+		Path: "/usr/bin", Loaded: true, Session: "user/501", Background: true, Running: true, PID: 42,
+	})
+	provider := newProvider(t, "/usr/bin", doctor.Program{Path: "/usr/bin/claude"}, nil)
+
+	result := doctor.NewAutostartCheck(home, a, []doctor.Provider{provider}).Run(t.Context())
+
+	assert.Equal(t, doctor.Warn("the server runs in user/501, the background session of the account: "+
+		"after a restart it runs again only once the account logs in; its PATH finds claude at /usr/bin/claude",
+		"log in at the screen (automatic login does it at each boot, when FileVault is off), "+
+			"then run `remember install` again: the server then starts with the graphical session"), result)
+}
+
+func TestAutostartCheckWarnsOfAServerNoBootStartsAfterAPathThatMissesItsProgram(t *testing.T) {
+	t.Parallel()
+	home := newHome(t)
+	a := installedAs(t, autostart.State{
+		Installed: true, Server: autostart.Server{Program: program(t), Home: home.Dir, Path: "/usr/bin"},
+		Path: "/usr/bin", Loaded: true, Session: "user/501", Background: true,
+	})
+	provider := newProvider(t, "/usr/bin", doctor.Program{}, doctor.ErrNotInstalled)
+	provider.EXPECT().FindInstalled(mock.Anything).Return(doctor.Program{Path: "/Users/you/.local/bin/claude"}, nil)
+
+	result := doctor.NewAutostartCheck(home, a, []doctor.Provider{provider}).Run(t.Context())
+
+	assert.Equal(t, doctor.StatusWarn, result.Status)
+	assert.Contains(t, result.Finding, "but its PATH misses claude, and runs the one at /Users/you/.local/bin/claude; "+
+		"the server runs in user/501, the background session of the account")
+	assert.Contains(t, result.Fix, "run `remember install` again from a shell where `claude` runs")
+	assert.Contains(t, result.Fix, "log in at the screen")
+}
+
 func TestAutostartCheckLooksInThePathTheSessionGivesAServerThatSetsNone(t *testing.T) {
 	t.Parallel()
 	home := newHome(t)
@@ -105,7 +156,7 @@ func TestAutostartCheckWarnsOfAServerTheSessionDoesNotHold(t *testing.T) {
 	result := doctor.NewAutostartCheck(home, a, []doctor.Provider{provider}).Run(t.Context())
 
 	assert.Equal(t, doctor.Warn("the server starts with your session (/Users/you/Library/LaunchAgents/io.github.hubloo.remember.plist), "+
-		"but the session does not hold it now: it starts again at your next login",
+		"but the session does not hold it now: it starts again at your next login at the screen",
 		"run `remember install` again to start it now"), result)
 }
 

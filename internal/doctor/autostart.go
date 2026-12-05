@@ -15,6 +15,11 @@ import (
 // fixInstall is how to install the server again, from a shell whose PATH the server then takes.
 const fixInstall = "run `remember install` again from a shell where %s runs: the server takes its PATH"
 
+// fixBackground is how to make a server of the background session of the account start with its
+// graphical session, which runs it at each login at the screen.
+const fixBackground = "log in at the screen (automatic login does it at each boot, when FileVault is off), " +
+	"then run `remember install` again: the server then starts with the graphical session"
+
 // autostartCheck tells whether the server starts with the session of its account, as the home
 // folder of the doctor, and whether its PATH finds the programs of the providers it runs.
 type autostartCheck struct {
@@ -80,14 +85,32 @@ func (c autostartCheck) Run(ctx context.Context) Result {
 		finding += " (" + where + ")"
 	}
 	if !state.Loaded {
-		return Warn(finding+", but the session does not hold it now: it starts again at your next login",
+		return Warn(finding+", but the session does not hold it now: it starts again at your next login at the screen",
 			"run `remember install` again to start it now")
 	}
+	if state.Session != "" {
+		finding += " in " + state.Session
+	}
+	var background string
+	if state.Background {
+		background = fmt.Sprintf("the server runs in %s, the background session of the account: "+
+			"after a restart it runs again only once the account logs in", state.Session)
+	}
 	if len(missed) > 0 {
-		return Warn(finding+", but its PATH misses "+strings.Join(missed, "; "), fixMissed)
+		finding += ", but its PATH misses " + strings.Join(missed, "; ")
+		if background != "" {
+			return Warn(finding+"; "+background, fixMissed+"; "+fixBackground)
+		}
+		return Warn(finding, fixMissed)
+	}
+	if background != "" {
+		finding = background
 	}
 	if len(found) > 0 {
 		finding += "; its PATH finds " + strings.Join(found, ", ")
+	}
+	if background != "" {
+		return Warn(finding, fixBackground)
 	}
 	return OK(finding)
 }
