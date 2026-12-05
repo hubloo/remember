@@ -2,6 +2,7 @@ package patterns_test
 
 import (
 	"encoding/base64"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -426,6 +427,29 @@ func TestRedactPrivateKeysCutIndentedOrEncoded(t *testing.T) {
 			"notes\n[redacted private key]\ndone",
 		},
 		{"an end alone", end, end},
+	})
+}
+
+// armoredKey returns the 20 lines of a private key of PGP in ASCII armor: its first line, a header
+// of the version of gpg, a blank line, 15 lines of base64, its checksum and its last line.
+func armoredKey() []string {
+	lines := []string{"-----BEGIN " + "PGP PRIVATE KEY BLOCK-----", "Version: GnuPG v1", ""}
+	for i := range 15 {
+		lines = append(lines, strings.Repeat(fmt.Sprintf("%02dPgpK3yL1ne", i), 6)[:64])
+	}
+	return append(lines, "=Xy7q", "-----END "+"PGP PRIVATE KEY BLOCK-----")
+}
+
+func TestRedactArmoredKeysCut(t *testing.T) {
+	key := armoredKey()
+	tail := "$ tail -n 18 key.asc\n" + strings.Join(key[2:], "\n") + "\n"
+	head := "$ head -n 15 key.asc\n" + strings.Join(key[:15], "\n") + "\n"
+	runLeaks(t, []leak{
+		{"the first line of base64 of a tail", tail, key[3]},
+		{"the last line of base64 of a tail", tail, key[17]},
+		{"the checksum of a tail", tail, key[18]},
+		{"the first line of base64 of a head", head, key[3]},
+		{"the last line of base64 of a head", head, key[14]},
 	})
 }
 
