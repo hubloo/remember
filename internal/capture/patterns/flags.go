@@ -103,13 +103,17 @@ var (
 	smbclientU  = passwordCommand{flags: []passwordFlag{{flag: "-U", glued: true, apart: true, after: "%"}, {flag: "--user=", glued: true, after: "%"}, {flag: "--user", apart: true, after: "%"}}}
 	ldapW       = passwordCommand{flags: []passwordFlag{{flag: "-w", glued: true, apart: true}}}
 	sshKeygenNP = passwordCommand{flags: []passwordFlag{{flag: "-N", apart: true}, {flag: "-P", apart: true}}}
+	ghSecretB   = passwordCommand{sub: "secret", flags: []passwordFlag{
+		{flag: "-b", glued: true, apart: true}, {flag: "--body=", glued: true}, {flag: "--body", apart: true},
+	}}
 )
 
 // passwordCommands are the commands whose flags of one letter take a password: mysql and its tools
 // and 7z glued to -p; sshpass and the tools of MongoDB after -p; the login of docker and its kin,
 // of Azure, OpenShift and Cloud Foundry, and twine after -p; sqlcmd after -P; zip after -P; the
 // tools of LDAP after -w; ssh-keygen after -N or -P; redis-cli and httpie after -a (user:password);
-// smbclient after the % of its user.
+// smbclient after the % of its user; the secret of GitHub that gh secret set takes as its body,
+// whatever its name.
 var passwordCommands = map[string]passwordCommand{
 	"mysql": gluedP, "mysqldump": gluedP, "mysqladmin": gluedP, "mariadb": gluedP, "mariadb-dump": gluedP,
 	"7z": gluedP, "7za": gluedP, "7zz": gluedP, "7zr": gluedP,
@@ -122,6 +126,7 @@ var passwordCommands = map[string]passwordCommand{
 	"zip": {flags: []passwordFlag{{flag: "-P", apart: true}}}, "unzip": {flags: []passwordFlag{{flag: "-P", apart: true}}},
 	"ssh-keygen": sshKeygenNP, "smbclient": smbclientU,
 	"redis-cli": apartA, "http": apartA, "https": apartA, "xh": apartA, "xhs": apartA,
+	"gh": ghSecretB,
 }
 
 // passwordCommandSpan is a command of passwordCommands, or of the tools of LDAP, from its name
@@ -184,7 +189,7 @@ func commandStarts(text string) []int {
 // passwordCommandNames are the literals one of which a text holds for redactShortPasswords to run.
 var passwordCommandNames = []string{
 	"mysql", "mariadb", "7z", "sshpass", "mongo", "login", "twine", "sqlcmd", "bcp", "zip", "ldap",
-	"ssh-keygen", "smbclient", "redis-cli", "http", "xh",
+	"ssh-keygen", "smbclient", "redis-cli", "http", "xh", "gh ", "gh\t",
 }
 
 // redactShortPasswords redacts the passwords commands take after their flags of one letter, every
