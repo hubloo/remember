@@ -323,3 +323,37 @@ func TestRedactNamesWhoseAnyWordSaysSecret(t *testing.T) {
 	}
 	runRedacts(t, cases)
 }
+
+func TestRedactTheSecretArgumentsOfACall(t *testing.T) {
+	runLeaks(t, []leak{
+		{"a constant of php", "define( 'DB_PASSWORD', 'hunter2xyz' );", "hunter2xyz"},
+		{"a default of getenv", `os.getenv("SECRET_KEY", "dj4ngo-fake-secret")`, "dj4ngo-fake-secret"},
+		{"a default of laravel", "env('DB_PASSWORD', 'hunter2xyz')", "hunter2xyz"},
+		{"a default of ruby", `ENV.fetch("API_TOKEN", "r4ils-fake-token")`, "r4ils-fake-token"},
+		{"a setting", "config.set('password', 'hunter2xyz')", "hunter2xyz"},
+		{"a header", `headers.set("X-Api-Key", "k3y-fake-value")`, "k3y-fake-value"},
+		{"a fallback of node", "const secret = process.env.JWT_SECRET || 'jwt-fake-s3cret';", "jwt-fake-s3cret"},
+		{"a fallback of typescript", `const token = process.env.API_TOKEN ?? "t0ken-fake-value";`, "t0ken-fake-value"},
+		{"a fallback of python", `password = os.environ.get("DB_PASSWORD") or "hunter2xyz"`, "hunter2xyz"},
+		{"a fallback of ruby", `token = ENV["API_TOKEN"] || "r4ils-fake-token"`, "r4ils-fake-token"},
+		{"the auth of requests", "requests.get(url, auth=('admin', 'hunter2xyz'))", "hunter2xyz"},
+		{"basic auth of requests", "HTTPBasicAuth('admin','hunter2xyz')", "hunter2xyz"},
+		{"basic auth of go", `req.SetBasicAuth("admin","hunter2xyz")`, "hunter2xyz"},
+		{"a flag among the items of an array", `["app", "-v", "--db-password", "hunter2xyz"]`, "hunter2xyz"},
+		{"a qualifier of tests in a fallback", "const secret = process.env.JWT_SECRET_TEST || 'jwt-fake-s3cret';", "jwt-fake-s3cret"},
+	})
+	keeps := []string{
+		`password := os.Getenv("DB_PASSWORD")`,
+		`const req = opts.authTokenReq || "r3q-f4ke-v1";`,
+		"localStorage.setItem('token', token);",
+		`os.getenv("SECRET_KEY", default)`,
+		`const token = process.env.API_TOKEN || "";`,
+		`req.SetBasicAuth(user, password)`,
+		`headers.set("Content-Type", "application/json")`,
+	}
+	cases := make([]redacts, len(keeps))
+	for i, text := range keeps {
+		cases[i] = redacts{name: text, text: text, want: text}
+	}
+	runRedacts(t, cases)
+}
