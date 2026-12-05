@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"sync"
 
+	"go.uber.org/fx"
+
 	"github.com/hubloo/remember/internal/model"
 )
 
@@ -18,6 +20,11 @@ type Limits struct {
 
 // DefaultLimits are the bounds of the server: three calls of each model at once.
 var DefaultLimits = Limits{Fast: 3, Strong: 3}
+
+// BoundModels gives every module the models of the roles bounded by DefaultLimits (Bound). The
+// server puts it at the root of its modules: a decoration reaches the module that holds it and
+// those under it alone.
+var BoundModels = fx.Decorate(func(r model.Registry) model.Registry { return Bound(r, DefaultLimits) })
 
 // Bound returns registry, whose model of each role runs at most as many calls at once as limits
 // says, a limit below one taking its default. The other calls wait, the greatest priority of their
