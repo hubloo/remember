@@ -11,7 +11,7 @@ const getDescription = "Read the full text of what the memory holds under ids th
 	"(#1204 is 1204), several at once, whatever their kind."
 
 // getLimit is the most identifiers one get reads: those of one search.
-const getLimit = searchLimit
+const getLimit = SearchLimit
 
 var getSchema = &jsonschema.Schema{
 	Type: "object",
@@ -48,9 +48,9 @@ func (s *Server) get(ctx context.Context, _ *sdk.CallToolRequest, in getInput) (
 	ids := distinct(in.IDs)
 	found, err := s.memory.Get(ctx, ids)
 	if err != nil {
-		return s.failure(ctx, "get", err, reading), nil, nil
+		return s.failure(ctx, "get", err, Reading), nil, nil
 	}
-	return answer(entries(ids, found)), nil, nil
+	return answer(Entries(ids, found)), nil, nil
 }
 
 // distinct keeps the first of each identifier, in order.

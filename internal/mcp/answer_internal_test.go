@@ -26,10 +26,10 @@ func TestAnUnreachableServerTellsWhatDidNotHappen(t *testing.T) {
 	s := &Server{log: zerolog.New(&log)}
 	unreachable := fmt.Errorf("post /v1/facts: %w", ErrUnreachable)
 
-	for c, want := range map[consequence]string{
-		reading:    "the memory server is unreachable; nothing was read",
-		writing:    "the memory server is unreachable; nothing was written",
-		forgetting: "the memory server is unreachable; nothing was forgotten",
+	for c, want := range map[Consequence]string{
+		Reading:    "the memory server is unreachable; nothing was read",
+		Writing:    "the memory server is unreachable; nothing was written",
+		Forgetting: "the memory server is unreachable; nothing was forgotten",
 	} {
 		result := s.failure(t.Context(), "remember", unreachable, c)
 
@@ -46,12 +46,12 @@ func TestAFailureOfTheMemoryTellsWhatMayHaveHappened(t *testing.T) {
 	s := &Server{log: zerolog.New(&log)}
 	failed := errors.New("INCOMPATIBLE_API")
 
-	assert.Equal(t, "the memory failed (INCOMPATIBLE_API); nothing was read", text(t, s.failure(t.Context(), "search", failed, reading)))
+	assert.Equal(t, "the memory failed (INCOMPATIBLE_API); nothing was read", text(t, s.failure(t.Context(), "search", failed, Reading)))
 	assert.Equal(t, "the memory failed (INCOMPATIBLE_API); it may be written or not: remembering it again is safe",
-		text(t, s.failure(t.Context(), "remember", failed, writing)))
+		text(t, s.failure(t.Context(), "remember", failed, Writing)))
 	assert.Equal(t, "the memory failed (INCOMPATIBLE_API); it may be forgotten or not: forgetting it again is safe",
-		text(t, s.failure(t.Context(), "remember", failed, forgetting)))
-	assert.True(t, s.failure(t.Context(), "get", failed, reading).IsError)
+		text(t, s.failure(t.Context(), "remember", failed, Forgetting)))
+	assert.True(t, s.failure(t.Context(), "get", failed, Reading).IsError)
 	assert.Contains(t, log.String(), `"level":"error"`)
 	assert.Contains(t, log.String(), `"tool":"search"`)
 }
@@ -62,13 +62,13 @@ func TestACallEndedByItsContextIsNoFailureOfTheMemory(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	result := s.failure(ctx, "search", fmt.Errorf("post /v1/search: %w", ctx.Err()), reading)
+	result := s.failure(ctx, "search", fmt.Errorf("post /v1/search: %w", ctx.Err()), Reading)
 
 	assert.True(t, result.IsError)
 	assert.Empty(t, log.String(), "logged at debug level at most")
 
 	var debug bytes.Buffer
-	(&Server{log: zerolog.New(&debug)}).failure(ctx, "search", ErrUnreachable, reading)
+	(&Server{log: zerolog.New(&debug)}).failure(ctx, "search", ErrUnreachable, Reading)
 	assert.Contains(t, debug.String(), `"level":"debug"`)
 }
 

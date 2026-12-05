@@ -9,10 +9,11 @@ import (
 	"unicode/utf8"
 )
 
+// SearchLimit is the most lines a search answers: enough to choose from, few enough to cost the
+// agent little.
+const SearchLimit = 10
+
 const (
-	// searchLimit is the most lines a search answers: enough to choose from, few enough to cost the
-	// agent little.
-	searchLimit = 10
 	// lineLimit is the most runes of the line of a hit, for the same reason.
 	lineLimit = 200
 	// knownLimit is the most projects an answer names, for a person with many.
@@ -32,8 +33,8 @@ func (p Place) String() string {
 	return p.Name
 }
 
-// ref is an identifier as the agent reads and writes it.
-func ref(id ID) string {
+// Ref is an identifier as the agent reads and writes it: #1204.
+func Ref(id ID) string {
 	return "#" + strconv.FormatInt(int64(id), 10)
 }
 
@@ -47,9 +48,9 @@ func head(item Item, more ...string) string {
 		}
 	}
 	if len(parts) == 0 {
-		return ref(item.ID)
+		return Ref(item.ID)
 	}
-	return fmt.Sprintf("%s (%s)", ref(item.ID), strings.Join(parts, " · "))
+	return fmt.Sprintf("%s (%s)", Ref(item.ID), strings.Join(parts, " · "))
 }
 
 func date(t time.Time) string {
@@ -72,17 +73,17 @@ func clip(s string, limit int) string {
 	return strings.TrimRightFunc(string([]rune(s)[:limit-1]), unicode.IsSpace) + "…"
 }
 
-// hitLines answers a search: one line per hit, at most searchLimit.
-func hitLines(hits []Hit) string {
-	lines := make([]string, 0, min(len(hits), searchLimit))
-	for _, hit := range hits[:min(len(hits), searchLimit)] {
+// HitLines answers a search: one line per hit, at most SearchLimit.
+func HitLines(hits []Hit) string {
+	lines := make([]string, 0, min(len(hits), SearchLimit))
+	for _, hit := range hits[:min(len(hits), SearchLimit)] {
 		lines = append(lines, strings.TrimSpace(head(hit.Item)+" "+clip(oneLine(hit.Line), lineLimit)))
 	}
 	return strings.Join(lines, "\n")
 }
 
-// nothingFound answers a search that found nothing where the query looked.
-func nothingFound(q Query) string {
+// NothingFound answers a search that found nothing where the query looked.
+func NothingFound(q Query) string {
 	switch {
 	case q.In == AllProjects:
 		return "nothing found in any project; try other words"
@@ -95,30 +96,30 @@ func nothingFound(q Query) string {
 	}
 }
 
-// unknownProject answers a search in a project the memory does not know, when the memory could not
+// UnknownProject answers a search in a project the memory does not know, when the memory could not
 // say which ones it knows.
-func unknownProject(name string) string {
+func UnknownProject(name string) string {
 	return fmt.Sprintf("no project named %q", name)
 }
 
-// knownProjects answers a search in a project the memory does not know with the ones it knows, at
+// KnownProjects answers a search in a project the memory does not know with the ones it knows, at
 // most knownLimit of them.
-func knownProjects(name string, known []string) string {
+func KnownProjects(name string, known []string) string {
 	switch {
 	case len(known) == 0:
-		return unknownProject(name) + "; the memory knows no project yet"
+		return UnknownProject(name) + "; the memory knows no project yet"
 	case len(known) > knownLimit:
 		return fmt.Sprintf("%s; the projects the memory knows: %s, and %d more",
-			unknownProject(name), strings.Join(known[:knownLimit], ", "), len(known)-knownLimit)
+			UnknownProject(name), strings.Join(known[:knownLimit], ", "), len(known)-knownLimit)
 	default:
-		return unknownProject(name) + "; the projects the memory knows: " + strings.Join(known, ", ")
+		return UnknownProject(name) + "; the projects the memory knows: " + strings.Join(known, ", ")
 	}
 }
 
-// entries answers a get: the entry of each identifier, in the order the agent asked them, or what
+// Entries answers a get: the entry of each identifier, in the order the agent asked them, or what
 // the memory did not find, each apart from the next by a line "---", since an entry may hold blank
 // lines of its own.
-func entries(ids []ID, found []Entry) string {
+func Entries(ids []ID, found []Entry) string {
 	byID := make(map[ID]Entry, len(found))
 	for _, e := range found {
 		byID[e.ID] = e
@@ -127,7 +128,7 @@ func entries(ids []ID, found []Entry) string {
 	for _, id := range ids {
 		e, ok := byID[id]
 		if !ok {
-			blocks = append(blocks, ref(id)+" not found")
+			blocks = append(blocks, Ref(id)+" not found")
 			continue
 		}
 		blocks = append(blocks, entry(e))
@@ -139,7 +140,7 @@ func entries(ids []ID, found []Entry) string {
 func entry(e Entry) string {
 	var more []string
 	if e.ReplacedBy != 0 {
-		more = append(more, "replaced by "+ref(e.ReplacedBy))
+		more = append(more, "replaced by "+Ref(e.ReplacedBy))
 	}
 	lines := []string{head(e.Item, more...)}
 	if text := strings.TrimSpace(e.Text); text != "" {
@@ -151,20 +152,20 @@ func entry(e Entry) string {
 	return strings.Join(lines, "\n")
 }
 
-// remembered answers what the memory did with a fact: "new #95001", "already known as #1204",
+// String answers what the memory did with a fact: "new #95001", "already known as #1204",
 // followed by ", replaces #12" when one stopped holding.
-func remembered(r Remembered) string {
-	answer := "new " + ref(r.ID)
+func (r Remembered) String() string {
+	answer := "new " + Ref(r.ID)
 	if r.Known {
-		answer = "already known as " + ref(r.ID)
+		answer = "already known as " + Ref(r.ID)
 	}
 	if r.Replaced != 0 {
-		answer += ", replaces " + ref(r.Replaced)
+		answer += ", replaces " + Ref(r.Replaced)
 	}
 	return answer
 }
 
-// forgotten answers a forget.
-func forgotten(id ID) string {
-	return "forgotten " + ref(id)
+// Forgotten answers a forget.
+func Forgotten(id ID) string {
+	return "forgotten " + Ref(id)
 }
