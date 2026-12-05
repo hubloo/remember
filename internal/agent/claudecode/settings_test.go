@@ -506,7 +506,7 @@ func TestSettingUpWithoutAFolderForItsRecordFails(t *testing.T) {
 
 	_, err := claudecode.New(folders).Setup(t.Context(), agent.SetupOptions{Program: program})
 
-	require.Error(t, err)
+	require.ErrorIs(t, err, agent.ErrNoState)
 	entries, readErr := os.ReadDir(folders.Home)
 	require.NoError(t, readErr)
 	assert.Empty(t, entries, "nothing was written without a record")
