@@ -93,6 +93,20 @@ func TestOpenSetsUpEachConnection(t *testing.T) {
 	}
 }
 
+func TestEachConnectionSearchesTheFullTextWithFTS5(t *testing.T) {
+	db := open(t, filepath.Join(t.TempDir(), "remember.db"))
+	db.SetMaxIdleConns(0)
+	_, err := db.ExecContext(t.Context(), "CREATE VIRTUAL TABLE probe USING fts5 (text)")
+	require.NoError(t, err)
+	_, err = db.ExecContext(t.Context(), "INSERT INTO probe (text) VALUES ('the write lock'), ('a turn')")
+	require.NoError(t, err)
+
+	var found string
+	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT text FROM probe WHERE probe MATCH 'lock'").Scan(&found))
+
+	assert.Equal(t, "the write lock", found)
+}
+
 func TestEveryFileOfTheFolderIsTheOwnersAfterAWrite(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "server")
 	db := open(t, filepath.Join(dir, "remember.db"))
