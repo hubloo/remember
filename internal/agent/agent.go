@@ -18,6 +18,9 @@ var (
 	// ErrInvalidProgram is returned for a path of the program that is not absolute: the agent runs
 	// the hooks from the folder of each session.
 	ErrInvalidProgram = errors.New("INVALID_PROGRAM")
+	// ErrNoState is returned by Setup without a folder to keep what it changes in (Folders.State):
+	// it writes nothing it could not put back.
+	ErrNoState = errors.New("NO_STATE")
 )
 
 // Agent is a coding agent Remember plugs into: it reads what the agent gives the hooks of Remember,

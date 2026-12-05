@@ -16,9 +16,6 @@ import (
 // own even when the record of Setup is lost.
 const programName = "remember"
 
-// errNoState is returned when Setup has no folder to keep its record in.
-var errNoState = errors.New("no folder to keep what setup changes in")
-
 // record is what Setup changed in the files of Claude Code, for Remove to put it back. It lives in
 // the state folder of Remember, never in the files of Claude Code, which a repository of dotfiles
 // may share between machines.
@@ -81,7 +78,7 @@ func (c *claudeCode) readRecord() (*record, bool, error) {
 func (c *claudeCode) writeRecord(data []byte) error {
 	path := c.recordPath()
 	if path == "" {
-		return errNoState
+		return agent.ErrNoState
 	}
 	return writeAtomically(path, append(data, '\n'), 0o600)
 }
