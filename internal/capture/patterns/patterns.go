@@ -326,6 +326,8 @@ var redactors = []func(text string) string{
 	byLines(secretWords, redactAssignments),
 	byLines(secretWords, redactBlankAssignments),
 	ifAny([]string{"Secret"}, redactKubernetesSecrets),
+	// Last of all, the tokens that look generated, which no rule above named.
+	redactRandomTokens,
 }
 
 // pemBegin and pemEnd are what start and end a private key in PEM.
