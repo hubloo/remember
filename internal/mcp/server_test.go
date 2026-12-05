@@ -94,7 +94,7 @@ func receive(t *testing.T, l lines) string {
 func TestEveryToolRefusesAnArgumentItDoesNotTake(t *testing.T) {
 	session := connect(t, mocks.NewMemory(t), zerolog.Nop())
 
-	for _, tool := range []string{"search", "get"} {
+	for _, tool := range []string{"search", "get", "remember"} {
 		answer, isError := call(t, session, tool, map[string]any{"level": "user"})
 
 		assert.True(t, isError, tool)
