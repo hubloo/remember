@@ -402,3 +402,16 @@ func TestRedactKeepsTheVerdictsOfGoTest(t *testing.T) {
 	runRedacts(t, cases)
 	runLeaks(t, []leak{{"a pass of a configuration", "user: app\npass: hunter2/xyz\n", "hunter2/xyz"}})
 }
+
+func TestRedactAStringItsPrefixOpens(t *testing.T) {
+	runLeaks(t, []leak{
+		{"a raw string of python", `password = r"hunter2xyz"`, "hunter2xyz"},
+		{"bytes of python", "token = b't0ken-fake-value'", "t0ken-fake-value"},
+		{"a verbatim string of c#", `var password = @"hunter2xyz";`, "hunter2xyz"},
+	})
+	runRedacts(t, []redacts{
+		{"a national string of sql", "ALTER LOGIN app WITH PASSWORD=N'hunter2xyz'", "ALTER LOGIN app WITH PASSWORD=N'[redacted password]'"},
+		{"a raw string", `password = r"hunter2xyz"`, `password = r"[redacted password]"`},
+		{"a call that starts like a prefix", "password = b(x)", "password = b(x)"},
+	})
+}
