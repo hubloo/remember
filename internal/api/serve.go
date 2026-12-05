@@ -232,10 +232,14 @@ func read(w http.ResponseWriter, r *http.Request, route Route, req protoreflect.
 }
 
 // fail answers err, which reading the request or serving it returned: with the code the domains,
-// or the API, gave its sentinel; nothing a caller that left would read; INTERNAL otherwise, logged
-// with the route and the error, which never holds what a session holds.
+// or the API, gave its sentinel; nothing a caller that left would read; INTERNAL otherwise. A
+// problem of the server, INTERNAL or a code of its status, is logged with the route and the error,
+// which never holds what a session holds.
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	if c, ok := s.errors.find(err); ok {
+		if c.Code.Status() >= http.StatusInternalServerError {
+			s.log.Error().Err(err).Str("method", r.Method).Str("route", r.Pattern).Msg("serve a request")
+		}
 		s.enc.error(w, r, c.Code, c.sentence(err))
 		return
 	}

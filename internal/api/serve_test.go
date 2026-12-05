@@ -381,6 +381,17 @@ func TestAnErrorNoDomainGaveIsInternalAndLogged(t *testing.T) {
 	assert.NotContains(t, logs, "secret")
 }
 
+func TestAnErrorOfADomainAnsweredAsAProblemOfTheServerIsLogged(t *testing.T) {
+	s := failing(t, fmt.Errorf("make a code: %w", errNoRows),
+		api.ErrorCode{Err: errNoRows, Code: api.Unavailable, Message: "the server is starting"})
+
+	rec := serve(s.network, laptop, request(http.MethodGet, "/v1/recalls/s1/3", ""))
+
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	assert.Equal(t, "the server is starting", apiError(t, rec).GetMessage())
+	assert.Contains(t, s.logs.String(), `"error":"make a code: NO_ROWS"`)
+}
+
 func TestARequestWhoseCallerLeftIsAnsweredNothing(t *testing.T) {
 	spy, route := recall()
 	s := newServer(t, []api.Route{route})
