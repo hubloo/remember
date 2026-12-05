@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/require"
@@ -58,17 +59,18 @@ type server struct {
 	socket, network, join http.Handler
 	refuse                func(http.ResponseWriter, *http.Request, error)
 	logs                  *syncBuffer
+	clock                 *time.Time
 }
 
 // newServer returns the listeners serving routes, which answer the errors of codes.
 func newServer(t *testing.T, routes []api.Route, codes ...api.ErrorCode) *server {
 	t.Helper()
-	s := &server{logs: &syncBuffer{}}
-	out, err := api.NewListeners(api.Params{
+	s := &server{logs: &syncBuffer{}, clock: new(time.Date(2026, 12, 5, 9, 30, 0, 0, time.UTC))}
+	out, err := api.NewListenersAt(api.Params{
 		Routes: routes, Errors: codes,
 		Socket: mocks.NewTransport(t), Network: mocks.NewNetwork(t),
 		Log: zerolog.New(s.logs).Level(zerolog.DebugLevel),
-	})
+	}, func() time.Time { return *s.clock })
 	require.NoError(t, err)
 	require.Len(t, out.Listeners, 2)
 	socket, network := out.Listeners[0], out.Listeners[1]

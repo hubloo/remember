@@ -7,7 +7,9 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rs/zerolog"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -42,17 +44,19 @@ type handlers struct {
 type server struct {
 	enc    encoder
 	errors registry
+	joins  *limiter
 	log    zerolog.Logger
 }
 
 // newHandlers returns the handlers of the listeners serving routes, which answer the errors of
-// codes with their code. It refuses a route that cannot be served, or served twice.
-func newHandlers(routes []Route, codes []ErrorCode, log zerolog.Logger) (handlers, error) {
+// codes with their code; the joins are limited on the clock now. It refuses a route that cannot be
+// served, or served twice.
+func newHandlers(routes []Route, codes []ErrorCode, log zerolog.Logger, now func() time.Time) (handlers, error) {
 	errs, err := newRegistry(codes)
 	if err != nil {
 		return handlers{}, err
 	}
-	s := &server{enc: encoder{log: log}, errors: errs, log: log}
+	s := &server{enc: encoder{log: log}, errors: errs, joins: newLimiter(joinLimit, joinWindow, now), log: log}
 	var socket, network, join []entry
 	seen := map[string]bool{}
 	for _, route := range routes {
@@ -68,7 +72,7 @@ func newHandlers(routes []Route, codes []ErrorCode, log zerolog.Logger) (handler
 			socket = append(socket, entry{route, s.route(route, member)})
 		case route.Path == joinPath:
 			// A paired machine that asks to join is refused as any join is.
-			joined := s.route(route, joining)
+			joined := s.limited(s.route(route, joining))
 			network = append(network, entry{route, joined})
 			join = append(join, entry{route, joined})
 		default:
@@ -242,4 +246,18 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	s.log.Error().Err(err).Str("method", r.Method).Str("route", r.Pattern).Msg("serve a request")
 	s.enc.error(w, r, Internal, "")
+}
+
+// limited returns next, which refuses the clients that asked too many joins.
+func (s *server) limited(next http.Handler) http.Handler {
+	retry := strconv.Itoa(int(joinWindow / time.Second))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.joins.allow(r.RemoteAddr) {
+			w.Header().Set("Connection", "close")
+			w.Header().Set("Retry-After", retry)
+			s.enc.error(w, r, RateLimited, "")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }

@@ -1,6 +1,8 @@
 package api
 
 import (
+	"time"
+
 	"github.com/rs/zerolog"
 	"go.uber.org/fx"
 
@@ -32,8 +34,13 @@ type Listeners struct {
 // the administration to the paired machines, and the join alone to the machines joining. It refuses
 // a route that cannot be served (Handle), or an error code that cannot be answered (ErrorCode).
 func NewListeners(p Params) (Listeners, error) {
+	return newListeners(p, time.Now)
+}
+
+// newListeners is NewListeners with the clock of the limit of the joins.
+func newListeners(p Params, now func() time.Time) (Listeners, error) {
 	log := p.Log.With().Str("module", "api").Logger()
-	h, err := newHandlers(p.Routes, p.Errors, log)
+	h, err := newHandlers(p.Routes, p.Errors, log, now)
 	if err != nil {
 		return Listeners{}, err
 	}
