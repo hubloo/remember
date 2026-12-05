@@ -17,7 +17,7 @@ import (
 
 // Sessions also clears what is not worth keeping: a file whose records were all lost to a crash,
 // a file a crash left half written before its rename. It reads each file only up to its first
-// record.
+// record, the first line too when it is no header.
 func (f *files) Sessions(ctx context.Context) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("queue: %w", err)
@@ -80,10 +80,7 @@ func (f *files) hasRecord(session string) (bool, error) {
 			return false, fmt.Errorf("read the queue of %s: %w", session, err)
 		}
 		l = l[:len(l)-1]
-		if first {
-			if _, _, ok := readHeader(l); !ok {
-				return false, nil
-			}
+		if _, _, ok := readHeader(l); first && ok {
 			continue
 		}
 		if _, ok := unline(l); ok {

@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -49,7 +50,7 @@ func (f *files) Append(ctx context.Context, session string, record []byte) error
 	}
 	defer unlock()
 	path := f.path(session)
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0) //nolint:gosec // a file of the folder, named after a checked id
+	file, err := os.OpenFile(path, os.O_RDWR|os.O_APPEND, 0) //nolint:gosec // a file of the folder, named after a checked id
 	if errors.Is(err, fs.ErrNotExist) {
 		return f.write(path, header(rand.Text(), 0), [][]byte{line(record)})
 	}
@@ -57,7 +58,29 @@ func (f *files) Append(ctx context.Context, session string, record []byte) error
 		return fmt.Errorf("open the queue of %s: %w", session, err)
 	}
 	defer func() { _ = file.Close() }()
-	_, err = file.Write(append(line(record), '\n'))
+	ok, err := headerReads(file)
+	if err != nil {
+		return fmt.Errorf("read the queue of %s: %w", session, err)
+	}
+	if !ok {
+		data, err := io.ReadAll(file)
+		if err != nil {
+			return fmt.Errorf("read the queue of %s: %w", session, err)
+		}
+		saved := salvaged(parse(data))
+		return f.write(path, header(saved.generation, 0), append(saved.lines, line(record)))
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return fmt.Errorf("read the queue of %s: %w", session, err)
+	}
+	end, err := completeEnd(file, info.Size())
+	if err == nil && end < info.Size() {
+		err = file.Truncate(end)
+	}
+	if err == nil {
+		_, err = file.Write(append(line(record), '\n'))
+	}
 	if err == nil {
 		err = file.Sync()
 	}
@@ -79,7 +102,7 @@ func (f *files) Pending(ctx context.Context, session string) (capture.Batch, err
 		return batch, err
 	}
 	defer unlock()
-	q, err := f.read(session)
+	q, err := f.load(session)
 	if err != nil {
 		return batch, err
 	}
@@ -96,6 +119,20 @@ func check(ctx context.Context, session string) error {
 		return fmt.Errorf("queue: %w", err)
 	}
 	return capture.CheckSession(session)
+}
+
+// load reads the queue of session like read, and makes again under a new generation a file whose
+// header does not read, with the records it holds, or removes it when it holds none.
+func (f *files) load(session string) (queue, error) {
+	q, err := f.read(session)
+	if err != nil || !q.damaged {
+		return q, err
+	}
+	q = salvaged(q)
+	if len(q.records) == 0 {
+		return q, f.remove(session)
+	}
+	return q, f.write(f.path(session), header(q.generation, 0), q.lines)
 }
 
 func (f *files) path(session string) string {
