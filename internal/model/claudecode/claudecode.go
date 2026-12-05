@@ -2,6 +2,23 @@
 // claude command of the server's account in print mode, under its login and its settings, the
 // prompt on its input and the answer read from its JSON result.
 //
+// A call loads nothing the account added to Claude Code, nor anything of a folder: the hooks of
+// Remember would record each call as a session of its own, without end, and an instruction file,
+// a plugin or an MCP server would change the answers. claude runs in an empty folder made for the
+// call and removed afterwards, with
+//
+//   - --safe-mode: no CLAUDE.md, memory, skills, plugins, hooks, MCP servers, agents or output
+//     styles, while the login, the settings and the choice of a model work as usual;
+//   - --setting-sources=user: the settings of the account, which may hold its base URL or the
+//     helper of its key, and none of a folder;
+//   - --settings={"disableAllHooks":true}: no hook, should safe mode let one through;
+//   - --strict-mcp-config, without a configuration: no MCP server;
+//   - --tools=: no tool, the model only answers;
+//   - --disable-slash-commands and --no-session-persistence: no command, no transcript kept.
+//
+// REMEMBER_INTERNAL=1 in its environment has the hooks of Remember exit at once, should one still
+// run, such as a hook a managed policy imposes.
+//
 // The process gets the environment of the server, plus ANTHROPIC_BASE_URL when the provider has a
 // base URL, ANTHROPIC_API_KEY when a key is set for it, and CLAUDE_CODE_MAX_OUTPUT_TOKENS for the
 // bound of the answer. The key reaches claude through its environment alone, never its

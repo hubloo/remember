@@ -14,6 +14,10 @@ import (
 	"github.com/hubloo/remember/internal/model"
 )
 
+// settings are the settings a call lays over those of the account: no hook runs, whichever the
+// account declared.
+const settings = `{"disableAllHooks":true}`
+
 // arguments are the arguments of claude for one call of the model named m, with the instructions
 // in the file at system and the schema of the answer, when there is one. Each flag and its value
 // are one argument, so that a value can never be read as a flag.
@@ -23,6 +27,12 @@ func arguments(m, system string, schema json.RawMessage) []string {
 		"--output-format=json",
 		"--model=" + m,
 		"--system-prompt-file=" + system,
+		"--safe-mode",
+		"--setting-sources=user",
+		"--settings=" + settings,
+		"--strict-mcp-config",
+		"--tools=",
+		"--disable-slash-commands",
 		"--no-session-persistence",
 	}
 	if schema != nil {
@@ -38,10 +48,14 @@ func arguments(m, system string, schema json.RawMessage) []string {
 // which a key set for the provider replaces.
 var credentials = []string{"ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"}
 
+// internal tells the hooks of Remember that the session is a call of the server, which they must
+// not record.
+const internal = "REMEMBER_INTERNAL"
+
 // environment is the environment of claude for req: the environment of the server, the base URL
-// and the key of the provider when it has them, and the bound of the answer.
+// and the key of the provider when it has them, the bound of the answer, and internal.
 func (c *claudeCode) environment(ctx context.Context, req model.Request) ([]string, error) {
-	set := map[string]string{}
+	set := map[string]string{internal: "1"}
 	var drop []string
 	if req.MaxOutputTokens > 0 {
 		set["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = strconv.Itoa(req.MaxOutputTokens)
