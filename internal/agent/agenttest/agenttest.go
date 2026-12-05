@@ -303,6 +303,7 @@ func Run(t *testing.T, newAgent agent.New, samples Samples) {
 		assert.NotEmpty(t, before.Missing)
 		assert.True(t, after.SetUp(), "%+v", after)
 		assert.Empty(t, after.Missing)
+		assert.False(t, after.Outdated)
 		assert.True(t, after.Server)
 		assert.True(t, after.MemoryOff)
 		assert.Equal(t, []string{prog}, after.Programs)
