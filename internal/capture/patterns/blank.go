@@ -91,16 +91,7 @@ func blankAssigned(text string, m []int, line *netrcReader) (start, end int, fam
 		ok = strong && holdsSecret(value, name) && anyValue(text, m[2*blankNameGroup], name, line)
 		return start, end, family, ok
 	}
-	// Prose ends a value with a stop, a comma or a colon, which say nothing of it: the value is read
-	// without them, and a secret takes the bangs and the dots that end it.
-	value := strings.TrimRight(text[start:end], ".,;:!?")
-	if strings.HasSuffix(value, ")") && !strings.Contains(value, "(") {
-		value = value[:len(value)-1]
-	}
-	stops := start + len(value)
-	for stops < end && strings.IndexByte(".!", text[stops]) >= 0 {
-		stops++
-	}
+	value, stops := proseValue(text, start, end)
 	if value == "" || !holdsSecret(value, name) || plainWords[strings.ToLower(value)] {
 		return 0, 0, "", false
 	}
@@ -110,12 +101,31 @@ func blankAssigned(text string, m []int, line *netrcReader) (start, end int, fam
 	if anyValue(text, m[2*blankNameGroup], name, line) {
 		return start, stops, family, true
 	}
-	digit := strings.ContainsAny(value, "0123456789")
-	if strings.IndexByte("([{<*&$%@#-", value[0]) >= 0 || call.MatchString(value) ||
-		!digit && (dottedPath.MatchString(value) || expression.MatchString(value)) {
-		return 0, 0, "", false
+	return start, stops, family, proseSecret(value) && !onlyLetters(value)
+}
+
+// proseValue returns the value prose gives in text[start:end], and where its secret would end.
+// Prose ends a value with a stop, a comma or a colon, which say nothing of it: the value is read
+// without them, and a secret takes the bangs and the dots that end it.
+func proseValue(text string, start, end int) (value string, stops int) {
+	value = strings.TrimRight(text[start:end], ".,;:!?")
+	if strings.HasSuffix(value, ")") && !strings.Contains(value, "(") {
+		value = value[:len(value)-1]
 	}
-	return start, stops, family, !onlyLetters(value)
+	stops = start + len(value)
+	for stops < end && strings.IndexByte(".!", text[stops]) >= 0 {
+		stops++
+	}
+	return value, stops
+}
+
+// proseSecret reports whether value, which prose or code gives a name that says a secret of its
+// own, may be one rather than code: what a reference, a pointer or a bracket starts, a call, a
+// path to a field without a digit are not.
+func proseSecret(value string) bool {
+	digit := strings.ContainsAny(value, "0123456789")
+	return strings.IndexByte("([{<*&$%@#-", value[0]) < 0 && !call.MatchString(value) &&
+		(digit || !dottedPath.MatchString(value) && !expression.MatchString(value))
 }
 
 // anyValue reports whether any value of the name at pos is a secret: where anyValueAfter says, or
