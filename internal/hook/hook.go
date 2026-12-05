@@ -46,6 +46,9 @@ type Parts struct {
 	UserHome string
 	// Budgets bound the time of each hook; a budget left zero takes its default.
 	Budgets Budgets
+	// Async says that the agent runs the hooks without waiting for them: those of the message and
+	// of the end of a session then take the budget Async.
+	Async bool
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
 	Log zerolog.Logger
@@ -64,6 +67,7 @@ type Hooks struct {
 	sessions string
 	userHome string
 	budgets  Budgets
+	async    bool
 	now      func() time.Time
 	log      zerolog.Logger
 }
@@ -87,6 +91,7 @@ func New(parts Parts) *Hooks {
 		sessions: filepath.Join(parts.Home.ClientDir(), sessionsFolder),
 		userHome: parts.UserHome,
 		budgets:  parts.Budgets.withDefaults(),
+		async:    parts.Async,
 		now:      now,
 		log:      parts.Log,
 	}
@@ -116,7 +121,7 @@ func (h *Hooks) Run(ctx context.Context, moment agent.Moment, in io.Reader, out 
 	start := time.Now()
 	log := h.log.With().Str("moment", string(moment)).Logger()
 	r := &run{start: start, log: &log}
-	ctx, cancel := context.WithTimeout(ctx, h.budgets.of(moment))
+	ctx, cancel := context.WithTimeout(ctx, h.budgets.of(moment, h.async))
 	defer cancel()
 	defer func() {
 		if recovered := recover(); recovered != nil {

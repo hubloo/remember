@@ -13,7 +13,7 @@ import (
 func PanicWiring(t testing.TB) {
 	t.Helper()
 	before := wireHooks
-	wireHooks = func(config.Client, string, zerolog.Logger) (*Hooks, error) { panic("a bug") }
+	wireHooks = func(config.Client, flags, zerolog.Logger) (*Hooks, error) { panic("a bug") }
 	t.Cleanup(func() { wireHooks = before })
 }
 

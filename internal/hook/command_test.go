@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -108,6 +110,8 @@ func TestTheCommandNeverFails(t *testing.T) {
 		"unknown moment": {"lunch"},
 		"unknown agent":  {"session-start", "--agent", "another"},
 		"unknown flag":   {"session-start", "--from-a-newer-remember"},
+		"wrong value":    {"session-start", "--async=maybe"},
+		"missing value":  {"session-start", "--agent"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			out, err := m.command(m.event("SessionStart", nil), args...)
@@ -211,4 +215,27 @@ func TestTheCommandGoesOnAtEveryMomentWithoutAClient(t *testing.T) {
 	assert.Equal(t, 1, m.pending(session), "the end waits in the queue")
 	assert.Len(t, m.server.started, 1)
 	assert.Empty(t, m.server.asked())
+}
+
+func TestTheCommandGivesAHookTheAgentDoesNotWaitForTheSecondsOfAFarServer(t *testing.T) {
+	m := newCommandMachine(t)
+	m.server.slow(400*time.Millisecond, 0)
+	message := m.event("UserPromptSubmit", map[string]any{"prompt": "Why does the planner skip the beds?"})
+
+	_, err := m.command(message, "user-message")
+	require.NoError(t, err)
+	_, err = m.command(message, "user-message", "--async")
+	require.NoError(t, err)
+
+	data, err := os.ReadFile(m.home.HooksLog())
+	require.NoError(t, err)
+	var started []bool
+	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
+		var fields map[string]any
+		require.NoError(t, json.Unmarshal([]byte(line), &fields))
+		if fields["message"] == "hook" {
+			started = append(started, fields["recall"] == true)
+		}
+	}
+	assert.Equal(t, []bool{false, true}, started, "the hook the agent waits for gives up within the budget of a recall")
 }

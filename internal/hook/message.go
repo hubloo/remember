@@ -87,7 +87,7 @@ func (h *Hooks) startRecall(ctx context.Context, r *run, turn agent.Turn, p proj
 		return false
 	}
 	req := h.recallRequest(r.event, turn, p)
-	call, cancel := context.WithTimeout(ctx, h.budgets.Recall)
+	call, cancel := context.WithTimeout(ctx, h.budgets.recallStart(h.async))
 	defer cancel()
 	_, err := h.server.StartRecall(call, req)
 	if err != nil {

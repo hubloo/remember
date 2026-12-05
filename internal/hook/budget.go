@@ -7,8 +7,8 @@ import (
 )
 
 // Budgets bound the time of the hooks, each well under the time the agent gives its hook, which
-// kills a hook that takes longer and would wait for it all that time: the agent never waits for
-// Remember longer than a budget.
+// kills a hook that takes longer: the agent never waits for Remember longer than a budget, and a
+// hook it does not wait for ends all the same.
 type Budgets struct {
 	// Hook bounds any hook, whatever it does.
 	Hook time.Duration
@@ -16,22 +16,28 @@ type Budgets struct {
 	// told and the server's answer. Past it, the hook prints the recap it keeps, and ends within
 	// startSlack; the queues it sends once it printed the server's take what the budget left.
 	Recap time.Duration
-	// Recall bounds each call of the recall: its start, and each question whether it is ready.
+	// Recall bounds each call of the recall by a hook the agent waits for: each question whether it
+	// is ready, and its start by a hook of a message an older setup installed.
 	Recall time.Duration
 	// Send bounds the sending of the queues at the end of a turn.
 	Send time.Duration
-	// End bounds the end of a session, which the agent gives a short time.
+	// End bounds the end of a session by a hook the agent waits for, which it gives a short time.
 	End time.Duration
+	// Async bounds, in place of Recall and End, the start of the recall of a message and the end of
+	// a session by the hooks the agent runs without waiting for them: a server far away takes
+	// seconds to answer over a new connection, which no hook the agent waits for can spend.
+	Async time.Duration
 }
 
 // The default budgets. The agent gives its hooks 10 seconds, 30 at the end of a turn, and 1.5 at
-// the end of a session.
+// the end of a session it waits for.
 const (
 	defaultHook   = 8 * time.Second
 	defaultRecap  = 1500 * time.Millisecond
 	defaultRecall = 300 * time.Millisecond
 	defaultSend   = 3 * time.Second
 	defaultEnd    = time.Second
+	defaultAsync  = 5 * time.Second
 )
 
 // startSlack is what the start of a session takes past the budget of the recap: reading the recap
@@ -53,6 +59,7 @@ func (b Budgets) withDefaults() Budgets {
 		{&b.Recall, defaultRecall},
 		{&b.Send, defaultSend},
 		{&b.End, defaultEnd},
+		{&b.Async, defaultAsync},
 	} {
 		if *d.budget <= 0 {
 			*d.budget = d.fallback
@@ -61,14 +68,26 @@ func (b Budgets) withDefaults() Budgets {
 	return b
 }
 
-// of returns the budget of the hook of a moment.
-func (b Budgets) of(moment agent.Moment) time.Duration {
+// of returns the budget of the hook of a moment, which the agent waits for unless async.
+func (b Budgets) of(moment agent.Moment, async bool) time.Duration {
 	switch moment {
 	case agent.MomentSessionStart:
 		return min(b.Recap+startSlack, b.Hook)
 	case agent.MomentSessionEnd:
+		if async {
+			return min(b.Async, b.Hook)
+		}
 		return min(b.End, b.Hook)
 	case agent.MomentUserMessage, agent.MomentAction, agent.MomentTurnEnd:
 	}
 	return b.Hook
+}
+
+// recallStart returns the budget of the start of a recall, by a hook the agent waits for unless
+// async.
+func (b Budgets) recallStart(async bool) time.Duration {
+	if async {
+		return b.Async
+	}
+	return b.Recall
 }
