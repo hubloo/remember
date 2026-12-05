@@ -105,6 +105,17 @@ it at its first turn, and keeps:
 An end with no entry to cover, every turn trivial, calls no model: it sets the turns ended alone.
 The summary and the threads left take the machine and the project of the session.
 
+- The model sees the open threads of the project, the most recent first, 50 at most. A thread it
+  closes keeps the session that closed it.
+- The end writes nothing when its session changed while the model answered: an end written, a
+  trace received of a turn it covers, a record it read forgotten or rewritten (an entry, the
+  earlier summary, an open thread it showed; a thread closed meanwhile is not rewritten). Still
+  due, the session is ended again from what it holds then. The turns a resumed session received
+  meanwhile, above those the end covers, wait for its next end.
+- _Builder's call_: the model has 5 minutes to answer; an end keeps 10 threads left and 20 facts
+  at most, and cuts a text past its length: 2,000 characters for the summary, 200 for a subject,
+  1,000 for the others.
+
 ## Knowledge
 
 ### Where a fact comes from
