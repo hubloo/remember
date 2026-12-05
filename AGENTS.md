@@ -28,6 +28,7 @@ change.
 | Generated code                                     | [docs/conventions/generated.md](docs/conventions/generated.md)         |
 | API: evolving proto/, versions                     | [docs/conventions/api-evolution.md](docs/conventions/api-evolution.md) |
 | API: the routes, their transports, pairing         | [docs/api.md](docs/api.md)                                             |
+| The memory: records, index, jobs, prompts          | [docs/memory.md](docs/memory.md)                                       |
 
 ## Layout
 
