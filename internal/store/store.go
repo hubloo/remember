@@ -30,7 +30,10 @@ type Store interface {
 }
 
 // Tx is a unit of work: the repositories bound to it read and write in its transaction.
-type Tx interface{}
+type Tx interface {
+	// IDs returns the sequence of identifiers, in the unit of work.
+	IDs() IDs
+}
 
 // Repository gives the repository R of a domain, the interface its domain declares, bound to a
 // unit of work: fn calls it with its tx. The engine package of the domain provides it to Fx, so
