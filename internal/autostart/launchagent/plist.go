@@ -32,8 +32,9 @@ const header = `<?xml version="1.0" encoding="UTF-8"?>
 // encode writes the property list of the job of server: `<Program> serve` with its environment,
 // run at load and again whenever it exits with an error, at most once every throttle seconds, its
 // stdout and its stderr appended to its log. A server that exits cleanly, asked to stop, stays
-// stopped.
-func encode(server autostart.Server) []byte {
+// stopped. A job of the background domain of the account is marked for the background session,
+// the one it is loaded in, where a LaunchAgent is for the graphical session otherwise.
+func encode(server autostart.Server, background bool) []byte {
 	var b bytes.Buffer
 	b.WriteString(header)
 	key(&b, 1, "Label")
@@ -68,6 +69,10 @@ func encode(server autostart.Server) []byte {
 	// gives an interactive job the resources of an app, where it holds back a background one.
 	key(&b, 1, "ProcessType")
 	str(&b, 1, "Interactive")
+	if background {
+		key(&b, 1, "LimitLoadToSessionType")
+		str(&b, 1, "Background")
+	}
 	b.WriteString("</dict>\n</plist>\n")
 	return b.Bytes()
 }

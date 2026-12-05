@@ -1,6 +1,7 @@
 // Package launchagent starts the server with the session of its account on macOS, through a
 // LaunchAgent: a property list in ~/Library/LaunchAgents, which launchd loads at each login, and
-// which Install loads into the graphical session at once.
+// which Install loads at once into the graphical session of the account, or into its background
+// domain when it has none, as a headless Mac reached over ssh.
 package launchagent
 
 import (
@@ -44,7 +45,11 @@ func (a *agent) Install(ctx context.Context, server autostart.Server) error {
 	if err := os.MkdirAll(filepath.Dir(server.Log()), 0o700); err != nil {
 		return fmt.Errorf("create the folder of the log of the server: %w", err)
 	}
-	if err := a.write(encode(server)); err != nil {
+	domain, err := a.launchd.Domain(ctx)
+	if err != nil {
+		return fmt.Errorf("find the session of the account: %w", err)
+	}
+	if err := a.write(encode(server, domain.Background)); err != nil {
 		return err
 	}
 	// bootstrap refuses a label the session holds: the server installed before stops, and the new
@@ -52,7 +57,7 @@ func (a *agent) Install(ctx context.Context, server autostart.Server) error {
 	if err := a.launchd.Unload(ctx, Label); err != nil {
 		return fmt.Errorf("stop the server installed before: %w", err)
 	}
-	if err := a.launchd.Load(ctx, Label, a.Where()); err != nil {
+	if err := a.launchd.Load(ctx, domain, Label, a.Where()); err != nil {
 		return fmt.Errorf("start the server: %w", err)
 	}
 	return nil
@@ -86,8 +91,8 @@ func (a *agent) write(data []byte) error {
 	return nil
 }
 
-// Uninstall unloads the job before it removes it, so that a failure leaves it installed rather
-// than running with nothing that says so.
+// Uninstall unloads the job from every domain of the account before it removes it, so that a
+// failure leaves it installed rather than running with nothing that says so.
 func (a *agent) Uninstall(ctx context.Context) error {
 	if err := a.launchd.Unload(ctx, Label); err != nil {
 		return fmt.Errorf("stop the server: %w", err)
@@ -103,7 +108,9 @@ func (a *agent) State(ctx context.Context) (autostart.State, error) {
 	if err != nil {
 		return autostart.State{}, fmt.Errorf("look for the server in the session: %w", err)
 	}
-	state := autostart.State{Loaded: job.Loaded, Running: job.Running, PID: job.PID}
+	state := autostart.State{
+		Loaded: job.Loaded, Session: job.Domain.Name, Background: job.Domain.Background, Running: job.Running, PID: job.PID,
+	}
 	data, err := os.ReadFile(a.Where())
 	switch {
 	case errors.Is(err, fs.ErrNotExist):

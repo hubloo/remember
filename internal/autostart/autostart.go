@@ -160,6 +160,14 @@ type State struct {
 	// and the session starts it again; or it exited cleanly, and it stays stopped until the next
 	// login or install.
 	Loaded bool
+	// Session names the session that holds the server, as the system does, such as gui/501 on
+	// macOS; empty while none holds it.
+	Session string
+	// Background tells whether that session is the background one of the account, which it gets
+	// without a graphical session, as on a headless Mac reached over ssh: the server runs, but
+	// after a restart it runs again only once the account logs in. Installed again from a login at
+	// the screen, it starts with the graphical session.
+	Background bool
 	// Running tells whether the server runs, and PID is its process then.
 	Running bool
 	PID     int
@@ -169,7 +177,8 @@ type State struct {
 type Autostart interface {
 	// Install makes the server start with the session now and at each login, and start again
 	// whenever it exits with an error. It replaces what an earlier Install set, stopping the
-	// server that one started, and creates the folder of the log of the server.
+	// server that one started, and creates the folder of the log of the server. An account without
+	// a graphical session gets the server in its background session (State.Background).
 	Install(ctx context.Context, server Server) error
 	// Uninstall stops the server Install started and undoes Install; nothing to undo is not an
 	// error.
