@@ -76,6 +76,7 @@ implementations behind it.
 | Key store        | the key of a machine                                  | `file` (`0600`)                       | the keychain              |
 | Provider keys    | the keys of the providers, sealed on the server       | `sealed` (AES-256-GCM, `server/key`)  | the keychain              |
 | Secret filter    | what never leaves a machine                           | `patterns`                            | —                         |
+| Queue            | the records of a session until the server has them    | `files` (a file per session)          | —                         |
 | Autostart        | start the server with the session of its account      | `launchagent`                         | `systemd`                 |
 | Downloads        | the model and the runtime the server fetches once     | `https` (pinned version and checksum) | —                         |
 
