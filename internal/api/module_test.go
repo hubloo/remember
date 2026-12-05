@@ -16,6 +16,7 @@ import (
 	"github.com/hubloo/remember/internal/transport"
 	"github.com/hubloo/remember/internal/transport/mocks"
 	rememberv1 "github.com/hubloo/remember/pkg/gen/remember/v1"
+	"github.com/hubloo/remember/pkg/version"
 )
 
 // listeners are the listeners the modules provide, as transport.Module receives them.
@@ -41,6 +42,24 @@ func app(t *testing.T, network transport.Network, options ...fx.Option) []transp
 	}
 	fxtest.New(t, append(provided, options...)...).RequireStart().RequireStop()
 	return got.All
+}
+
+func TestModuleServesTheVersionOfTheServerOnEveryListener(t *testing.T) {
+	got := app(t, mocks.NewNetwork(t))
+
+	require.Len(t, got, 2)
+	build := version.Current()
+	for _, l := range got {
+		rec := serve(l.Handler, local, request(http.MethodGet, "/v1/version", ""))
+
+		answer := &rememberv1.GetVersionResponse{}
+		read(t, rec, answer)
+		assert.Equal(t, build.Version, answer.GetVersion(), l.Name)
+		assert.Equal(t, build.Commit, answer.GetCommit(), l.Name)
+		assert.Equal(t, build.Go, answer.GetGo(), l.Name)
+		assert.Equal(t, []string{"v1"}, answer.GetApiVersions(), l.Name)
+		assert.Contains(t, rec.Body.String(), `"api_versions"`, "the names of the schema")
+	}
 }
 
 func TestModuleProvidesTheSocketAloneWhileTheNetworkIsOff(t *testing.T) {
