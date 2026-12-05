@@ -24,25 +24,40 @@ func (c *claudeCode) Status(context.Context) (agent.Status, error) {
 	}
 	status := agent.Status{Files: []string{f.settings.name, f.config.name}}
 	programs := map[string]bool{}
-	// present are the events that run a hook of Remember of their moment.
+	// present are the events that run a hook of Remember of their moment; matched, the hooks whose
+	// handler is there as Setup installs it.
 	present := map[string]bool{}
+	matched := make([]bool, len(hooks))
 	for i := range all {
 		event := all[i].key
 		// editGroups edits a copy, kept by no one: it walks the handlers alone here.
 		if _, _, err := editGroups(f.settings, event, all[i].value, func(handler json.RawMessage) bool {
 			program, moment, ok := rec.hookOf(commandOf(handler))
-			if ok && hooksAt(event) && moment == moments[event] {
+			if !ok {
+				return true
+			}
+			if hooksAt(event) && moment == moments[event] {
 				present[event] = true
 				programs[program] = true
+			}
+			if j, ok := matchHook(event, handler, program, matched); ok {
+				matched[j] = true
+			} else {
+				status.Outdated = true
 			}
 			return true
 		}); err != nil {
 			return agent.Status{}, err
 		}
 	}
-	for _, h := range hooks {
-		if !present[h.event] && !slices.Contains(status.Missing, h.event) {
-			status.Missing = append(status.Missing, h.event)
+	for i, h := range hooks {
+		switch {
+		case !present[h.event]:
+			if !slices.Contains(status.Missing, h.event) {
+				status.Missing = append(status.Missing, h.event)
+			}
+		case !matched[i]:
+			status.Outdated = true
 		}
 	}
 	if run := runOf(f.server); rec.isProgram(run) {

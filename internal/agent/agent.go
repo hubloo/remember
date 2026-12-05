@@ -108,6 +108,10 @@ type Status struct {
 	// Missing are the events of the agent, in its own names, at which Setup installs a hook of
 	// Remember that is not there: none once Setup ran.
 	Missing []string
+	// Outdated says whether a hook of Remember is there other than as Setup installs it: one an
+	// older Setup installed, which the agent may wait for longer, or one at an event Setup no longer
+	// uses. Setup run again brings them up to date.
+	Outdated bool
 	// Server says whether the MCP server of Remember is registered.
 	Server bool
 	// MemoryOff says whether the agent's own memory is off.
@@ -119,8 +123,8 @@ type Status struct {
 	Files []string
 }
 
-// SetUp says whether Remember is set up in full: every hook, the MCP server and the memory off,
-// all running one program.
+// SetUp says whether Remember is set up in full: every hook as Setup installs it, the MCP server
+// and the memory off, all running one program.
 func (s Status) SetUp() bool {
-	return len(s.Missing) == 0 && s.Server && s.MemoryOff && len(s.Programs) == 1
+	return len(s.Missing) == 0 && !s.Outdated && s.Server && s.MemoryOff && len(s.Programs) == 1
 }

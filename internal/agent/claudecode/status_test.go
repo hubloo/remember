@@ -3,6 +3,7 @@ package claudecode_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -35,6 +36,44 @@ func TestTheStatusAfterSetupIsComplete(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, agent.Status{Server: true, MemoryOff: true, Programs: []string{program}, Files: []string{h.settings, h.config}}, status)
 	assert.True(t, status.SetUp())
+}
+
+func TestTheStatusOfTheHooksOfAnOlderSetupIsOutdated(t *testing.T) {
+	h := newHome(t)
+	h.setup(t, program)
+	h.asAnOlderSetup(t)
+
+	status, err := h.agent.Status(t.Context())
+
+	require.NoError(t, err)
+	assert.Empty(t, status.Missing)
+	assert.True(t, status.Outdated)
+	assert.False(t, status.SetUp())
+}
+
+func TestTheStatusOfAMessageWithOneOfItsHooksIsOutdated(t *testing.T) {
+	h := newHome(t)
+	h.setup(t, program)
+	write(t, h.settings, strings.Replace(read(t, h.settings), "/opt/remember/bin/remember hook user-message --local", "say asked", 1))
+
+	status, err := h.agent.Status(t.Context())
+
+	require.NoError(t, err)
+	assert.Empty(t, status.Missing, "the message runs a hook of Remember")
+	assert.True(t, status.Outdated)
+}
+
+func TestTheStatusOfAHookSetupNoLongerInstallsIsOutdated(t *testing.T) {
+	h := newHome(t)
+	h.setup(t, program)
+	write(t, h.settings, strings.Replace(read(t, h.settings), `"hooks": {`,
+		`"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "/opt/remember/bin/remember hook action"}]}],`, 1))
+
+	status, err := h.agent.Status(t.Context())
+
+	require.NoError(t, err)
+	assert.Empty(t, status.Missing)
+	assert.True(t, status.Outdated)
 }
 
 func TestTheStatusNamesAHookTheUserTookAway(t *testing.T) {
