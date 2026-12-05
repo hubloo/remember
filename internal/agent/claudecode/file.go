@@ -26,8 +26,11 @@ type jsonFile struct {
 	indent     string
 	newline    bool
 	root       object
-	// dirty says whether Remember changed the object since it was read.
-	dirty bool
+	// exists says whether the file was there when it was read.
+	exists bool
+	// dirty says whether Remember changed the object since it was read, gone whether the file is to
+	// be removed rather than written.
+	dirty, gone bool
 }
 
 // readJSONFile reads the object of a file; an empty object when the file does not exist or holds
@@ -44,6 +47,7 @@ func readJSONFile(name string) (*jsonFile, error) {
 	case err != nil:
 		return nil, fmt.Errorf("read %s: %w", name, err)
 	}
+	f.exists = true
 	if info, err := os.Stat(f.path); err == nil {
 		f.mode = info.Mode().Perm()
 	}
@@ -90,8 +94,14 @@ func (f *jsonFile) encode() ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// write replaces the file at once with the object, where the file lives.
+// write replaces the file at once with the object, where the file lives, or removes it.
 func (f *jsonFile) write() error {
+	if f.gone {
+		if err := os.Remove(f.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("remove %s: %w", f.name, err)
+		}
+		return nil
+	}
 	data, err := f.encode()
 	if err != nil {
 		return err
@@ -125,4 +135,70 @@ func writeAtomically(path string, data []byte, mode fs.FileMode) error {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil
+}
+
+// lookup returns the value at a path of keys, false when a key is missing; a value on the way
+// that is not an object is ErrInvalidSettings.
+func (f *jsonFile) lookup(path []string) (json.RawMessage, bool, error) {
+	current := f.root
+	for i, key := range path {
+		value, ok := current.get(key)
+		if !ok {
+			return nil, false, nil
+		}
+		if i == len(path)-1 {
+			return value, true, nil
+		}
+		next, ok := asObject(value)
+		if !ok {
+			return nil, false, fmt.Errorf("%w: %s: %s is not an object", agent.ErrInvalidSettings, f.name, key)
+		}
+		current = next
+	}
+	return nil, false, nil
+}
+
+// store sets the value at a path of keys, making the objects on the way, or removes the key when
+// value is nil. It returns the path of the first object it made, nil when it made none.
+func (f *jsonFile) store(path []string, value json.RawMessage) ([]string, error) {
+	made, err := storeIn(&f.root, path, value, nil)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", agent.ErrInvalidSettings, f.name, err)
+	}
+	f.dirty = true
+	return made, nil
+}
+
+func storeIn(o *object, path []string, value json.RawMessage, above []string) ([]string, error) {
+	key := path[0]
+	if len(path) == 1 {
+		if value == nil {
+			o.remove(key)
+		} else {
+			o.set(key, value)
+		}
+		return nil, nil
+	}
+	raw, exists := o.get(key)
+	child := object{}
+	if exists {
+		var ok bool
+		if child, ok = asObject(raw); !ok {
+			return nil, fmt.Errorf("%s is not an object", key)
+		}
+	} else if value == nil {
+		return nil, nil
+	}
+	here := append(append([]string{}, above...), key)
+	made, err := storeIn(&child, path[1:], value, here)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		made = here
+	}
+	if err := o.setValue(key, child); err != nil {
+		return nil, err
+	}
+	return made, nil
 }

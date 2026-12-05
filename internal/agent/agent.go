@@ -42,18 +42,21 @@ type Agent interface {
 	// and the work of sub-agents. The answer the event carries wins over the transcript's, which
 	// the agent may not have written yet. A transcript without any turn is ErrNoTurn.
 	LastTurn(ctx context.Context, event Event) (Turn, error)
-	// Setup installs the hooks of Remember in the settings of the user, each as
-	// `<program> hook <moment>`. It keeps everything else in the file and its order; running it
-	// again changes nothing.
+	// Setup installs Remember in the settings of the user: each hook as `<program> hook <moment>`,
+	// the MCP server as `<program> mcp`, and the agent's own memory off. It keeps everything else in
+	// the files and their order; running it again changes nothing.
 	Setup(ctx context.Context, options SetupOptions) (Change, error)
-	// Remove removes the hooks of Remember, and only them; running it again changes nothing.
+	// Remove puts back what Setup changed, and only that; running it again changes nothing.
 	Remove(ctx context.Context) (Change, error)
 }
 
-// Folders are where an agent finds its settings.
+// Folders are where an agent finds its settings and keeps what Setup changed in them.
 type Folders struct {
 	// Home is the home folder of the user, where the agent keeps its settings.
 	Home string
+	// State is a folder of Remember, where an agent keeps what Setup changed for Remove to put it
+	// back.
+	State string
 }
 
 // New makes the Agent of one coding agent, its settings in folders.
@@ -61,7 +64,7 @@ type New func(folders Folders) Agent
 
 // SetupOptions are what Setup installs.
 type SetupOptions struct {
-	// Program is the absolute path of the remember program the hooks run.
+	// Program is the absolute path of the remember program the hooks and the MCP server run.
 	Program string
 }
 

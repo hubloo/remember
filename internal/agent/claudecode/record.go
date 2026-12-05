@@ -1,0 +1,211 @@
+package claudecode
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/hubloo/remember/internal/agent"
+)
+
+// programName is the name of the program of Remember, by which a hook or a server is known as its
+// own even when the record of Setup is lost.
+const programName = "remember"
+
+// errNoState is returned when Setup has no folder to keep its record in.
+var errNoState = errors.New("no folder to keep what setup changes in")
+
+// record is what Setup changed in the files of Claude Code, for Remove to put it back. It lives in
+// the state folder of Remember, never in the files of Claude Code, which a repository of dotfiles
+// may share between machines.
+type record struct {
+	// Program is the program Setup installed last.
+	Program string `json:"program"`
+	// Keys are the values Setup set, and what they were before.
+	Keys []saved `json:"keys,omitempty"`
+	// Created are the objects and lists Setup made to hold what it added, which Remove removes once
+	// they hold nothing more.
+	Created []place `json:"created,omitempty"`
+}
+
+// place is a key of one of the files, by its path from the top of the file; the file itself for
+// no path.
+type place struct {
+	File string   `json:"file"`
+	Path []string `json:"path"`
+}
+
+func (p place) is(other place) bool {
+	return p.File == other.File && slices.Equal(p.Path, other.Path)
+}
+
+// saved is a value Setup set and the value it replaced.
+type saved struct {
+	place
+	// Before is the value before Setup; none when the key was not there.
+	Before json.RawMessage `json:"before,omitempty"`
+	After  json.RawMessage `json:"after"`
+}
+
+func (c *claudeCode) recordPath() string {
+	if c.folders.State == "" {
+		return ""
+	}
+	return filepath.Join(c.folders.State, name+".json")
+}
+
+// readRecord reads the record of Setup; an empty one, not found, when there is none.
+func (c *claudeCode) readRecord() (*record, bool, error) {
+	rec := &record{}
+	path := c.recordPath()
+	if path == "" {
+		return rec, false, nil
+	}
+	data, err := os.ReadFile(filepath.Clean(path))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return rec, false, nil
+	case err != nil:
+		return nil, false, fmt.Errorf("read what setup changed: %w", err)
+	}
+	if err := json.Unmarshal(data, rec); err != nil {
+		return nil, false, fmt.Errorf("read what setup changed in %s: %w", path, err)
+	}
+	return rec, true, nil
+}
+
+func (c *claudeCode) writeRecord(data []byte) error {
+	path := c.recordPath()
+	if path == "" {
+		return errNoState
+	}
+	return writeAtomically(path, append(data, '\n'), 0o600)
+}
+
+func (c *claudeCode) deleteRecord() error {
+	path := c.recordPath()
+	if path == "" {
+		return nil
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("forget what setup changed: %w", err)
+	}
+	return nil
+}
+
+// isProgram says whether a path runs the program of Remember: the one Setup installed, or any
+// named remember.
+func (r *record) isProgram(path string) bool {
+	return path != "" && (path == r.Program || filepath.Base(path) == programName)
+}
+
+// ours says whether the command of a handler of a hook runs a hook of Remember.
+func (r *record) ours(command string) bool {
+	words, ok := splitWords(command)
+	if !ok || len(words) != 3 || words[1] != "hook" {
+		return false
+	}
+	if _, err := agent.ParseMoment(words[2]); err != nil {
+		return false
+	}
+	return r.isProgram(words[0])
+}
+
+// created adds a place Setup made, once.
+func (r *record) created(p place) {
+	if !slices.ContainsFunc(r.Created, p.is) {
+		r.Created = append(r.Created, p)
+	}
+}
+
+// set sets a key of a file to a value, keeping what it was the first time Setup changed it. A
+// value of the key that is already Remember's own counts as no value, so that a program that moved
+// is never put back.
+func (r *record) set(f *files, file string, path []string, value json.RawMessage, own func(json.RawMessage) bool) error {
+	target := f.of(file)
+	current, ok, err := target.lookup(path)
+	if err != nil {
+		return err
+	}
+	if ok && same(current, value) {
+		return nil
+	}
+	p := place{File: file, Path: path}
+	if i := slices.IndexFunc(r.Keys, func(s saved) bool { return s.is(p) }); i >= 0 {
+		r.Keys[i].After = value
+	} else {
+		s := saved{place: p, After: value}
+		if ok && (own == nil || !own(current)) {
+			s.Before = current
+		}
+		r.Keys = append(r.Keys, s)
+	}
+	made, err := target.store(path, value)
+	if err != nil {
+		return err
+	}
+	if made != nil {
+		r.created(place{File: file, Path: made})
+	}
+	return nil
+}
+
+// restore puts back the value a key had before Setup, unless the user changed it since: it is
+// theirs then.
+func (s saved) restore(target *jsonFile) error {
+	current, ok, err := target.lookup(s.Path)
+	if err != nil || !ok || !same(current, s.After) {
+		return err
+	}
+	if len(s.Before) == 0 {
+		_, err = target.store(s.Path, nil)
+	} else {
+		_, err = target.store(s.Path, s.Before)
+	}
+	return err
+}
+
+// prune removes the places Setup made that hold nothing more, the deepest first.
+func (r *record) prune(f *files) error {
+	places := slices.Clone(r.Created)
+	slices.SortStableFunc(places, func(a, b place) int { return len(b.Path) - len(a.Path) })
+	for _, p := range places {
+		target := f.of(p.File)
+		if len(p.Path) == 0 {
+			if target.exists && len(target.root) == 0 {
+				target.dirty, target.gone = true, true
+			}
+			continue
+		}
+		value, ok, err := target.lookup(p.Path)
+		if err != nil {
+			return err
+		}
+		if ok && empty(value) {
+			if _, err := target.store(p.Path, nil); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// empty says whether a JSON value is an empty object or list.
+func empty(raw json.RawMessage) bool {
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return false
+	}
+	switch v := v.(type) {
+	case map[string]any:
+		return len(v) == 0
+	case []any:
+		return len(v) == 0
+	default:
+		return false
+	}
+}
