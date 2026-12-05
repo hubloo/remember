@@ -554,3 +554,12 @@ func TestRedactTheTokensOfMoreProviders(t *testing.T) {
 		runLeaks(t, []leak{l})
 	}
 }
+
+func TestRedactPairingCodes(t *testing.T) {
+	code := "remember1:" + strings.Repeat("Fak3-c0de_", 8)
+	runRedacts(t, []redacts{
+		{"a code joined with", "remember join " + code, "remember join [redacted pairing code]"},
+		{"a code in a sentence", "the code is " + code + ", within 10 minutes", "the code is [redacted pairing code], within 10 minutes"},
+		{"the prefix alone", "a code starts with remember1: and its body", "a code starts with remember1: and its body"},
+	})
+}
