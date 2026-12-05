@@ -56,7 +56,7 @@ path: one that breaks either is refused (`INVALID_HOME`).
 | `client/recaps/`       | the last recap of each project                                                          |
 | `client/queue/`        | the queue of each session, until the server confirms it                                 |
 | `client/sessions/`     | the project, the turn and the recalls of each session, for its next hooks (`0600`)      |
-| `client/hooks.log`     | the log of the hooks and of the MCP server of each session                              |
+| `client/hooks.log`     | the log of the hooks and of the MCP server of each session; `hooks.log.1` past 8 MiB    |
 | `client/agents/`       | what `remember setup` changed in the settings of each agent, for `--remove` to put back |
 
 ## The variables of a model call
