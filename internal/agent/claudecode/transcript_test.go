@@ -297,6 +297,37 @@ func TestAWholeTranscriptWithoutATurnIsReadUntilTheContextEnds(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 }
 
+func TestAMessageTheTranscriptHoldsAlreadyStartsTheTurn(t *testing.T) {
+	path := transcript(t,
+		prompt("u1", "Plant beans."),
+		text("Planted."),
+		prompt("u2", "Water them."),
+		`{"type":"attachment","attachment":{"type":"hook_additional_context","content":["Beans need little water."]}}`,
+	)
+
+	turn, err := claudecode.New(agent.Folders{}).LastTurn(t.Context(), agent.Event{
+		Moment: agent.MomentUserMessage, Transcript: path, Message: "Water them.",
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, agent.Turn{
+		Index: 2, Message: "Water them.", Previous: "Plant beans.", PreviousAnswer: "Planted.", Earlier: []string{"Plant beans."},
+	}, turn)
+}
+
+func TestAMessageOfASessionWithoutATranscriptStartsItsFirstTurn(t *testing.T) {
+	turn, err := claudecode.New(agent.Folders{}).LastTurn(t.Context(), agent.Event{Moment: agent.MomentUserMessage, Message: "Plant beans."})
+
+	require.NoError(t, err)
+	assert.Equal(t, agent.Turn{Index: 1, Message: "Plant beans."}, turn)
+}
+
+func TestAMessageWithATranscriptThatCannotBeReadFails(t *testing.T) {
+	_, err := claudecode.New(agent.Folders{}).LastTurn(t.Context(), agent.Event{Moment: agent.MomentUserMessage, Transcript: t.TempDir()})
+
+	require.Error(t, err)
+}
+
 func TestATranscriptThatIsNotThereFails(t *testing.T) {
 	_, err := claudecode.New(agent.Folders{}).LastTurn(t.Context(), agent.Event{Transcript: filepath.Join(t.TempDir(), "gone.jsonl")})
 

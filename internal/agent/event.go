@@ -42,7 +42,8 @@ const (
 const MaxEarlier = 5
 
 // Turn is what happened between a message that started a turn and the end of the turn, as the
-// transcript of the session tells it.
+// transcript of the session tells it. The turn a message of the user starts holds only its place,
+// its message and what came before it.
 type Turn struct {
 	// ID identifies the message that started the turn: a turn the agent goes on with after its end
 	// keeps it, so that its trace replaces the earlier one.

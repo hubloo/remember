@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
 	"time"
@@ -161,6 +163,9 @@ func between(text, open, closing string) (string, bool) {
 }
 
 func (c *claudeCode) LastTurn(ctx context.Context, event agent.Event) (agent.Turn, error) {
+	if event.Moment == agent.MomentUserMessage {
+		return startedTurn(ctx, event)
+	}
 	read := reading{open: true}
 	if err := readBackward(ctx, event.Transcript, read.add); err != nil {
 		return agent.Turn{}, err
@@ -175,6 +180,19 @@ func (c *claudeCode) LastTurn(ctx context.Context, event agent.Event) (agent.Tur
 	if event.Answer != "" {
 		turn.Answer = event.Answer
 	}
+	return turn, nil
+}
+
+// startedTurn reads the turn a message of the user starts from the turns before it: the
+// transcript holds the message without an answer, or not yet, and a session has no transcript
+// before its first message.
+func startedTurn(ctx context.Context, event agent.Event) (agent.Turn, error) {
+	var b before
+	if err := readBackward(ctx, event.Transcript, b.add); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return agent.Turn{}, err
+	}
+	turn := agent.Turn{Message: event.Message}
+	b.fill(&turn)
 	return turn, nil
 }
 

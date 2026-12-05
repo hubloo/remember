@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,7 +26,7 @@ type Samples struct {
 	// given.
 	Input func(moment agent.Moment, transcript string) string
 	// Transcript is a transcript of several turns whose last turn, read at the end of a turn with
-	// the input of Input, is Turn.
+	// the input of Input, is Turn, its answer the transcript's.
 	Transcript string
 	Turn       agent.Turn
 	// Seed writes settings of the user's own in a home folder, which Setup keeps and Remove puts
@@ -143,6 +144,34 @@ func Run(t *testing.T, newAgent agent.New, samples Samples) {
 		assert.Equal(t, samples.Turn.Index, turn.Index)
 	})
 
+	t.Run("a message of the user starts the turn after the last one", func(t *testing.T) {
+		a, _ := setup(t)
+		event := parse(t, a, agent.MomentUserMessage, written(t, samples.Transcript))
+		last := samples.Turn
+		earlier := append(slices.Clone(last.Earlier), last.Message)
+
+		turn, err := a.LastTurn(t.Context(), event)
+
+		require.NoError(t, err)
+		assert.Equal(t, agent.Turn{
+			Index:          last.Index + 1,
+			Message:        event.Message,
+			Previous:       last.Message,
+			PreviousAnswer: last.Answer,
+			Earlier:        earlier[max(0, len(earlier)-agent.MaxEarlier):],
+		}, turn)
+	})
+
+	t.Run("the first message of a session starts its first turn", func(t *testing.T) {
+		a, _ := setup(t)
+		event := parse(t, a, agent.MomentUserMessage, filepath.Join(t.TempDir(), "session.jsonl"))
+
+		turn, err := a.LastTurn(t.Context(), event)
+
+		require.NoError(t, err)
+		assert.Equal(t, agent.Turn{Index: 1, Message: event.Message}, turn)
+	})
+
 	t.Run("a transcript without a turn has no last turn", func(t *testing.T) {
 		a, _ := setup(t)
 
@@ -151,7 +180,7 @@ func Run(t *testing.T, newAgent agent.New, samples Samples) {
 		require.ErrorIs(t, err, agent.ErrNoTurn)
 	})
 
-	t.Run("a transcript that is not there fails", func(t *testing.T) {
+	t.Run("a transcript that is not there fails at the end of a turn", func(t *testing.T) {
 		a, _ := setup(t)
 
 		_, err := a.LastTurn(t.Context(), parse(t, a, agent.MomentTurnEnd, filepath.Join(t.TempDir(), "gone.jsonl")))
