@@ -12,6 +12,7 @@ suites=(
   embedding/embeddingtest/embeddingtest.go
   jobs/jobstest/ledger.go
   jobs/jobstest/work.go
+  journal/journaltest/journaltest.go
   keystore/keystoretest/keystoretest.go
   mcp/mcptest/mcptest.go
   model/modeltest/modeltest.go
