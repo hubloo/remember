@@ -3,6 +3,7 @@ package recall_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -292,17 +293,28 @@ func TestTheAnswerOfARecallIsACopy(t *testing.T) {
 }
 
 func TestARecallStartedAgainOnceExpiredRunsAgain(t *testing.T) {
-	fast := answering(queries)
-	w := newWorld(t, fast, answering(picks), finding(t, hits...))
-	m := turn(3, "pourquoi le commit est refusé ?")
-	w.start(t, person, m)
-	recall.Settle(w.recalls)
+	for name, sweptBefore := range map[string]bool{"swept": false, "not swept yet": true} {
+		t.Run(name, func(t *testing.T) {
+			fast := answering(queries)
+			w := newWorld(t, fast, answering(picks), finding(t, hits...))
+			m := turn(3, "pourquoi le commit est refusé ?")
+			w.start(t, person, m)
+			recall.Settle(w.recalls)
+			if sweptBefore {
+				w.clock.Advance(recall.Keep - time.Second)
+				w.start(t, person, turn(4, "a sweep a second before the recall expires"))
+				recall.Settle(w.recalls)
+				w.clock.Advance(time.Second)
+			} else {
+				w.clock.Advance(recall.Keep)
+			}
 
-	w.clock.Advance(recall.Keep)
-	w.start(t, person, m)
+			w.start(t, person, m)
 
-	assert.Equal(t, recall.StateReady, w.settled(t, person, m.Key()).State)
-	assert.Len(t, fast.Requests(), 2)
+			assert.Equal(t, recall.StateReady, w.settled(t, person, m.Key()).State)
+			assert.Len(t, fast.Requests(), map[bool]int{false: 2, true: 3}[sweptBefore])
+		})
+	}
 }
 
 func TestARecallNeverStartedIsNotFound(t *testing.T) {
@@ -402,6 +414,60 @@ func TestARecordForgottenByAnotherPersonLeavesTheRecallAlone(t *testing.T) {
 	require.NoError(t, w.recalls.Drop(t.Context(), another, 1204))
 
 	assert.Equal(t, ready, w.get(t, person, m.Key()))
+}
+
+func TestAPersonKeepsAHundredRecallsTheOldestPushedOut(t *testing.T) {
+	g := newGate()
+	searcher := finding(t, hits...)
+	searcher.EXPECT().Search(mock.Anything, another, mock.Anything).Return(search.Results{}, nil).Once()
+	w := newWorld(t, answering(queries), g.model(picks), searcher)
+	w.start(t, another, turn(1, "someone else"))
+	for n := 1; n <= recall.PerPerson; n++ {
+		w.start(t, person, turn(n, fmt.Sprintf("message %d", n)))
+	}
+	for range recall.PerPerson {
+		g.waitEntered(t)
+	}
+
+	w.start(t, person, turn(recall.PerPerson+1, "one more"))
+
+	require.ErrorIs(t, g.waitEnded(t), context.Canceled, "the work of the oldest stops")
+	assert.Equal(t, recall.StateNotFound, w.get(t, person, turn(1, "").Key()).State)
+	assert.Equal(t, recall.StatePending, w.get(t, person, turn(2, "").Key()).State)
+	assert.Equal(t, recall.PerPerson+1, recall.Kept(w.recalls), "a hundred, and the one of the other person")
+	close(g.open)
+	assert.Equal(t, recall.StateReady, w.settled(t, person, turn(recall.PerPerson+1, "").Key()).State)
+	assert.Equal(t, recall.StateEmpty, w.get(t, another, turn(1, "").Key()).State, "untouched")
+}
+
+func TestTheRecallsAnHourOldAreSweptAwayAMinuteApart(t *testing.T) {
+	g := newGate()
+	searcher := finding(t, hits...)
+	searcher.EXPECT().Search(mock.Anything, another, mock.Anything).Return(search.Results{}, nil).Once()
+	w := newWorld(t, answering(queries), g.model(picks), searcher)
+	w.start(t, another, turn(1, "someone else"))
+	startAt := func(n int, after time.Duration) {
+		w.clock.Advance(after)
+		w.start(t, person, turn(n, fmt.Sprintf("message %d", n)))
+		g.waitEntered(t)
+	}
+	startAt(1, 0)
+	startAt(2, 30*time.Second)
+	require.Equal(t, 3, recall.Kept(w.recalls))
+
+	startAt(3, recall.Keep-30*time.Second)
+
+	require.ErrorIs(t, g.waitEnded(t), context.Canceled, "the work of a recall swept stops")
+	assert.Equal(t, 2, recall.Kept(w.recalls), "the recalls an hour old swept, whoever they are of")
+	startAt(4, 30*time.Second)
+	assert.Equal(t, 3, recall.Kept(w.recalls), "the second, an hour old, waits for the next sweep")
+	startAt(5, recall.SweepEvery-30*time.Second)
+	require.ErrorIs(t, g.waitEnded(t), context.Canceled)
+	assert.Equal(t, 3, recall.Kept(w.recalls))
+	close(g.open)
+	for n := 3; n <= 5; n++ {
+		assert.Equal(t, recall.StateReady, w.settled(t, person, turn(n, "").Key()).State, n)
+	}
 }
 
 func TestStoppingTheServerStopsTheRecallsAtWork(t *testing.T) {

@@ -21,6 +21,9 @@ const (
 // RewriterSchema and SelectorSchema are the schemas of the answers of the models.
 var RewriterSchema, SelectorSchema json.RawMessage = rewriterSchema, selectorSchema
 
+// SweepEvery is how often a start looks for the recalls Keep old.
+const SweepEvery = sweepEvery
+
 // NewWithClock returns the Recalls of NewRecalls, which read the time from now.
 func NewWithClock(lc fx.Lifecycle, models model.Registry, searcher search.Searcher, log zerolog.Logger,
 	now func() time.Time,
