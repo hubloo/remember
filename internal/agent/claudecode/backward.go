@@ -8,18 +8,22 @@ import (
 	"path/filepath"
 )
 
-// blockSize is what the backward reader reads at once, at least: a turn is at the end of a
-// transcript, which may hold the whole history of a long session.
-const blockSize = 64 << 10
+// blockSize is what the backward reader reads at once, at least.
+const blockSize = 256 << 10
 
-// backward reads the lines of a file from its end, the last first, so that the last turn of a long
-// transcript is read without reading the turns before it.
+// backward reads the lines of a file from its end, the last first, in a buffer it reuses: a line
+// it returns is valid until the next one. It finds the ends of the lines of a block from its
+// start, which is far faster than from its end, and gives them from the last.
 type backward struct {
 	file *os.File
-	// offset is where the part of the file not read yet ends, buf the bytes read after it that are
-	// not given yet: a part of a line at its start.
+	// offset is where the part of the file not read yet ends. buf holds the bytes read after it
+	// whose lines are not all given: those before end, a part of a line at its start, then lines
+	// that each end at one of ends. store is the buffer buf lies in.
 	offset int64
 	buf    []byte
+	end    int
+	ends   []int
+	store  []byte
 }
 
 func openBackward(path string) (*backward, error) {
@@ -46,28 +50,56 @@ func (b *backward) close() {
 // reached the start of the file. Empty lines are skipped.
 func (b *backward) next() ([]byte, bool, error) {
 	for {
-		if i := bytes.LastIndexByte(b.buf, '\n'); i >= 0 {
-			line := b.buf[i+1:]
-			b.buf = b.buf[:i]
+		if n := len(b.ends); n > 0 {
+			at := b.ends[n-1]
+			b.ends = b.ends[:n-1]
+			line := b.buf[at+1 : b.end]
+			b.end = at
 			if len(bytes.TrimSpace(line)) > 0 {
 				return line, true, nil
 			}
 			continue
 		}
 		if b.offset == 0 {
-			line := b.buf
-			b.buf = nil
+			line := b.buf[:b.end]
+			b.end = 0
 			return line, len(bytes.TrimSpace(line)) > 0, nil
 		}
-		// A line longer than a block is read in blocks as long as what is already read, so that
-		// reading it costs a few copies of it rather than one per block.
-		size := min(max(blockSize, int64(len(b.buf))), b.offset)
-		b.offset -= size
-		chunk := make([]byte, int(size)+len(b.buf))
-		if _, err := b.file.ReadAt(chunk[:size], b.offset); err != nil {
-			return nil, false, fmt.Errorf("read the transcript: %w", err)
+		if err := b.read(); err != nil {
+			return nil, false, err
 		}
-		copy(chunk[size:], b.buf)
-		b.buf = chunk
 	}
+}
+
+// read reads the block before what it read, in front of the part of a line left at its start. A
+// line longer than a block is read in blocks as long as what is already read, so that reading it
+// costs a few copies of it rather than one per block.
+func (b *backward) read() error {
+	left := b.end
+	size := int(min(max(blockSize, int64(left)), b.offset))
+	need := size + left
+	if cap(b.store) < need {
+		store := make([]byte, need)
+		copy(store[size:], b.buf[:left])
+		b.store = store
+	} else {
+		// buf lies at the start of store: the copy moves its part of a line after the block.
+		b.store = b.store[:need]
+		copy(b.store[size:], b.buf[:left])
+	}
+	b.offset -= int64(size)
+	if _, err := b.file.ReadAt(b.store[:size], b.offset); err != nil {
+		return fmt.Errorf("read the transcript: %w", err)
+	}
+	b.buf, b.end = b.store, need
+	b.ends = b.ends[:0]
+	for i := 0; i < size; {
+		k := bytes.IndexByte(b.buf[i:size], '\n')
+		if k < 0 {
+			break
+		}
+		b.ends = append(b.ends, i+k)
+		i += k + 1
+	}
+	return nil
 }

@@ -10,32 +10,71 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/hubloo/remember/internal/agent"
 )
 
-// line is the part of a line of a transcript the turn is read from. Every line is a JSON object
-// whose type names its kind; the conversation is in its user and assistant lines, the others are
-// the bookkeeping of Claude Code.
-type line struct {
-	Type      string `json:"type"`
-	UUID      string `json:"uuid"`
-	Timestamp string `json:"timestamp"`
-	// IsSidechain marks the work of a sub-agent, IsMeta the context Claude Code adds on its own,
-	// IsCompactSummary the summary that replaces the conversation after a compaction.
-	IsSidechain               bool    `json:"isSidechain"`
-	IsMeta                    bool    `json:"isMeta"`
-	IsCompactSummary          bool    `json:"isCompactSummary"`
-	IsVisibleInTranscriptOnly bool    `json:"isVisibleInTranscriptOnly"`
-	IsAPIErrorMessage         bool    `json:"isApiErrorMessage"`
-	Message                   message `json:"message"`
+const (
+	// maxText is the most of an input, an output, a message or an answer a turn keeps: well above
+	// the 1 MiB a whole turn may hold, which the trace trims it to.
+	maxText = 2 << 20
+	// maxKept is the most of the inputs and outputs of its actions a turn keeps in all: the earlier
+	// actions of a turn past it keep their tool alone.
+	maxKept = 32 << 20
+)
+
+// head is what a line of a transcript says of itself, read without decoding its message. Every
+// line is an object whose type names its kind: the conversation is in its user and assistant
+// lines, the others are the bookkeeping of Claude Code.
+type head struct {
+	Type, UUID, Timestamp string
+	// Sidechain marks the work of a sub-agent, Meta the context Claude Code adds on its own,
+	// CompactSummary the summary that replaces the conversation after a compaction, TranscriptOnly
+	// a line the model never reads, APIError the error of the API Claude Code writes as an answer.
+	Sidechain, Meta, CompactSummary, TranscriptOnly, APIError bool
+	// message is the message of the line, as written: a message of the Messages API, whose content
+	// is a string or a list of blocks.
+	message []byte
 }
 
-// message is a message of the Messages API: its content is a string or a list of blocks.
-type message struct {
-	ID      string          `json:"id"`
-	Model   string          `json:"model"`
-	Content json.RawMessage `json:"content"`
+func readHead(data []byte) (head, bool) {
+	var h head
+	ok := members(data, func(key, value []byte) {
+		switch string(key) {
+		case "type":
+			h.Type = stringOf(value)
+		case "uuid":
+			h.UUID = stringOf(value)
+		case "timestamp":
+			h.Timestamp = stringOf(value)
+		case "isSidechain":
+			h.Sidechain = string(value) == "true"
+		case "isMeta":
+			h.Meta = string(value) == "true"
+		case "isCompactSummary":
+			h.CompactSummary = string(value) == "true"
+		case "isVisibleInTranscriptOnly":
+			h.TranscriptOnly = string(value) == "true"
+		case "isApiErrorMessage":
+			h.APIError = string(value) == "true"
+		case "message":
+			h.message = value
+		}
+	})
+	if !ok || h.Type == "" || h.Sidechain {
+		return head{}, false
+	}
+	return h, true
+}
+
+func (h head) content() []byte {
+	return field(h.message, "content")
+}
+
+func (h head) time() (time.Time, bool) {
+	at, err := time.Parse(time.RFC3339Nano, h.Timestamp)
+	return at.UTC(), err == nil
 }
 
 // block is a block of the content of a message; what it holds depends on its type.
@@ -54,6 +93,14 @@ type block struct {
 	IsError   bool            `json:"is_error"`
 }
 
+func blocksOf(content []byte) []block {
+	var blocks []block
+	if json.Unmarshal(content, &blocks) != nil {
+		return nil
+	}
+	return blocks
+}
+
 // synthetic is the model of the messages Claude Code writes itself, such as an error of the API.
 const synthetic = "<synthetic>"
 
@@ -66,6 +113,26 @@ var notPrompts = []string{
 	"[Request interrupted by user",
 }
 
+// resultBlock is a block of the results of tools as Claude Code writes it, without spaces: the
+// quotes of a text are escaped, so a line holds it only as a block.
+var resultBlock = []byte(`"type":"tool_result"`)
+
+// roleKey opens the role of the message of a line, the first a line writes: the fields before
+// the message are its own, which hold no role.
+var roleKey = []byte(`"role":"`)
+
+// passed says, from its bytes alone, whether a line plays no part in the turns before the last
+// one: a line of the user that only carries the results of tools, most of a transcript. A
+// message of the user and a line of the agent are always read.
+func passed(data []byte) bool {
+	i := bytes.Index(data, roleKey)
+	if i < 0 {
+		return false
+	}
+	role := data[i+len(roleKey):]
+	return bytes.HasPrefix(role, []byte(`user"`)) && bytes.Contains(role, resultBlock)
+}
+
 // changing are the tools that change files, and the key of their input that names the file.
 var changing = map[string]string{
 	"Edit":         "file_path",
@@ -74,52 +141,70 @@ var changing = map[string]string{
 	"NotebookEdit": "notebook_path",
 }
 
-func parseLine(data []byte) (line, bool) {
-	var l line
-	if json.Unmarshal(data, &l) != nil || l.Type == "" || l.IsSidechain {
-		return line{}, false
-	}
-	return l, true
+// kind is what a line of a transcript is to its turns.
+type kind int
+
+const (
+	// other is a line of the bookkeeping of Claude Code, or a line of the user that starts no turn.
+	other kind = iota
+	// asked is a message that may start a turn: what the user wrote, a command they ran, or what
+	// Claude Code told the model when it started a turn on its own.
+	asked
+	// byAgent is a line of the agent.
+	byAgent
+	// results carries the results of tools.
+	results
+)
+
+// entry is a line of a transcript as its turns read it.
+type entry struct {
+	head
+	kind kind
+	// text is the message of a line that asks.
+	text string
 }
 
-func (l line) blocks() []block {
-	var blocks []block
-	if json.Unmarshal(l.Message.Content, &blocks) != nil {
-		return nil
+func readEntry(data []byte) (entry, bool) {
+	h, ok := readHead(data)
+	if !ok {
+		return entry{}, false
 	}
-	return blocks
+	e := entry{head: h}
+	switch h.Type {
+	case "assistant":
+		e.kind = byAgent
+	case "user":
+		e.kind, e.text = h.user()
+	}
+	return e, true
 }
 
-func (l line) time() (time.Time, bool) {
-	at, err := time.Parse(time.RFC3339Nano, l.Timestamp)
-	return at.UTC(), err == nil
-}
-
-// prompt returns the message of a line that starts a turn: what the user wrote, a command they
-// ran, or what Claude Code told the model when it started a turn on its own. A line that only
-// carries the results of tools, or the context Claude Code adds, starts none.
-func (l line) prompt() (string, bool) {
-	if l.Type != "user" || l.IsMeta || l.IsCompactSummary || l.IsVisibleInTranscriptOnly {
-		return "", false
+// user reads a line of the user: a message, the results of tools, or a line that starts no turn,
+// such as the context Claude Code adds.
+func (h head) user() (kind, string) {
+	if h.Meta || h.CompactSummary || h.TranscriptOnly {
+		return other, ""
 	}
+	content := h.content()
 	var text string
-	content := false
-	if raw := bytes.TrimSpace(l.Message.Content); len(raw) > 0 && raw[0] == '"' {
-		if json.Unmarshal(raw, &text) != nil {
-			return "", false
-		}
-		content = strings.TrimSpace(text) != ""
-	} else {
+	filled := false
+	switch {
+	case len(content) > 0 && content[0] == '"':
+		text = stringOf(content)
+		filled = strings.TrimSpace(text) != ""
+	case bytes.Contains(content, resultBlock):
+		return results, ""
+	default:
 		var parts []string
-		for _, b := range l.blocks() {
+		for _, b := range blocksOf(content) {
 			switch b.Type {
 			case "tool_result":
-				return "", false
+				return results, ""
 			case "text":
 				parts = append(parts, b.Text)
-				content = content || strings.TrimSpace(b.Text) != ""
+				filled = filled || strings.TrimSpace(b.Text) != ""
 			case "image", "document":
-				content = true
+				filled = true
 			}
 		}
 		text = strings.Join(parts, "\n")
@@ -127,13 +212,22 @@ func (l line) prompt() (string, bool) {
 	text = strings.TrimSpace(text)
 	for _, prefix := range notPrompts {
 		if strings.HasPrefix(text, prefix) {
-			return "", false
+			return other, ""
 		}
 	}
 	if command, ok := slashCommand(text); ok {
-		return command, true
+		return asked, command
 	}
-	return text, content
+	if !filled {
+		return other, ""
+	}
+	return asked, text
+}
+
+// reply says whether a line is the model's: a line of the agent Claude Code did not write for it,
+// such as an error of the API.
+func (e entry) reply() bool {
+	return e.kind == byAgent && e.Type == "assistant" && !e.APIError && stringOf(field(e.message, "model")) != synthetic
 }
 
 // slashCommand reads a command the user ran, which Claude Code writes in tags: /name and its
@@ -170,15 +264,13 @@ func (c *claudeCode) LastTurn(ctx context.Context, event agent.Event) (agent.Tur
 	if err := readBackward(ctx, event.Transcript, read.add); err != nil {
 		return agent.Turn{}, err
 	}
-	if read.start == nil {
+	if read.open {
 		return agent.Turn{}, fmt.Errorf("%w: %s", agent.ErrNoTurn, event.Transcript)
 	}
-	slices.Reverse(read.lines)
-	turn := build(*read.start, read.lines)
-	turn.Message = read.message
+	turn := read.building.turn(read.start)
 	read.before.fill(&turn)
 	if event.Answer != "" {
-		turn.Answer = event.Answer
+		turn.Answer = cut(event.Answer, maxText)
 	}
 	return turn, nil
 }
@@ -188,10 +280,11 @@ func (c *claudeCode) LastTurn(ctx context.Context, event agent.Event) (agent.Tur
 // before its first message.
 func startedTurn(ctx context.Context, event agent.Event) (agent.Turn, error) {
 	var b before
-	if err := readBackward(ctx, event.Transcript, b.add); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	err := readBackward(ctx, event.Transcript, b.read)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return agent.Turn{}, err
 	}
-	turn := agent.Turn{Message: event.Message}
+	turn := agent.Turn{Message: cut(event.Message, maxText)}
 	b.fill(&turn)
 	return turn, nil
 }
@@ -221,39 +314,112 @@ func readBackward(ctx context.Context, path string, add func(data []byte)) error
 	}
 }
 
-// results says, without reading it, whether a line carries the results of tools, which make most
-// of a transcript and start no turn: Claude Code writes its lines without spaces. A line of the
-// agent is read whatever its tools were given.
-func results(data []byte) bool {
-	return bytes.Contains(data, []byte(`"type":"tool_result"`)) && !bytes.Contains(data, []byte(`"role":"assistant"`))
-}
-
 // reading gathers the last turn of a transcript from its lines, read from the end: the lines after
 // the message that started it, then the turns before it.
 type reading struct {
 	// open says whether the message that started the turn is still to read.
-	open    bool
-	start   *line
-	message string
-	// lines are those after the message, the last first.
-	lines  []line
-	before before
+	open     bool
+	start    entry
+	building building
+	before   before
 }
 
 func (r *reading) add(data []byte) {
 	if !r.open {
-		r.before.add(data)
+		r.before.read(data)
 		return
 	}
-	l, ok := parseLine(data)
-	if !ok {
-		return
+	e, ok := readEntry(data)
+	switch {
+	case !ok:
+	case e.kind == asked:
+		r.start, r.open = e, false
+	default:
+		r.building.add(e)
 	}
-	if text, ok := l.prompt(); ok {
-		r.start, r.message, r.open = &l, text, false
-		return
+}
+
+// building gathers a turn from the lines after its message, read from the end. It keeps the text
+// of each and nothing more, so that a turn of a long session holds what maxText and maxKept
+// allow, however long its lines.
+type building struct {
+	end time.Time
+	// actions are the tool calls of the turn, the last first, and results the results of those
+	// not read yet, by the id of their call.
+	actions []agent.Action
+	results map[string]result
+	// answer is the final text of the agent, its last part first; answered says it is whole, since
+	// a tool call came before it.
+	answer   []string
+	answered bool
+	// kept is what the inputs and outputs of the actions hold.
+	kept int
+}
+
+// result is the result of a tool call.
+type result struct {
+	output string
+	failed bool
+}
+
+func (b *building) add(e entry) {
+	if at, ok := e.time(); ok && at.After(b.end) {
+		b.end = at
 	}
-	r.lines = append(r.lines, l)
+	switch {
+	case e.kind == results:
+		for _, r := range blocksOf(e.content()) {
+			if r.Type != "tool_result" {
+				continue
+			}
+			if b.results == nil {
+				b.results = map[string]result{}
+			}
+			b.results[r.ToolUseID] = result{output: b.keep(resultText(r.Content)), failed: r.IsError}
+		}
+	case e.reply():
+		blocks := blocksOf(e.content())
+		for i := len(blocks) - 1; i >= 0; i-- {
+			switch blocks[i].Type {
+			case "text":
+				// A text before a tool call says what the agent is about to do: the answer is what
+				// it writes after its last one.
+				if !b.answered {
+					b.answer = append(b.answer, blocks[i].Text)
+				}
+			case "tool_use":
+				b.answered = true
+				r := b.results[blocks[i].ID]
+				delete(b.results, blocks[i].ID)
+				b.actions = append(b.actions, agent.Action{
+					Tool: blocks[i].Name, Input: b.keep(compact(blocks[i].Input)), Output: r.output, Failed: r.failed,
+				})
+			}
+		}
+	}
+}
+
+// keep returns what a turn keeps of an input or an output.
+func (b *building) keep(text string) string {
+	text = cut(text, min(maxText, maxKept-b.kept))
+	b.kept += len(text)
+	return text
+}
+
+// turn returns the turn the message of start started.
+func (b *building) turn(start entry) agent.Turn {
+	turn := agent.Turn{ID: start.UUID, Message: cut(start.text, maxText)}
+	turn.Start, _ = start.time()
+	turn.End = turn.Start
+	if b.end.After(turn.End) {
+		turn.End = b.end
+	}
+	slices.Reverse(b.actions)
+	turn.Actions = b.actions
+	slices.Reverse(b.answer)
+	turn.Answer = cut(strings.TrimSpace(strings.Join(b.answer, "\n\n")), maxText)
+	turn.Files = changed(turn.Actions)
+	return turn
 }
 
 // before gathers the turns before a message from the lines before it, read from the end.
@@ -270,36 +436,38 @@ type before struct {
 	replied bool
 }
 
-func (b *before) add(data []byte) {
-	if results(data) {
+// read reads a line before the message.
+func (b *before) read(data []byte) {
+	if passed(data) {
 		return
 	}
-	l, ok := parseLine(data)
-	if !ok {
-		return
+	if e, ok := readEntry(data); ok {
+		b.add(e)
 	}
-	text, isPrompt := l.prompt()
+}
+
+func (b *before) add(e entry) {
 	switch {
-	case isPrompt && b.replied:
+	case e.kind == asked && b.replied:
 		b.turns++
 		if len(b.messages) < agent.MaxEarlier {
-			b.messages = append(b.messages, text)
+			b.messages = append(b.messages, cut(e.text, maxText))
 		}
 		b.replied, b.answered = false, true
-	case isPrompt:
+	case e.kind == asked:
 		// It started no turn: the message before may have.
-	case l.reply():
+	case e.reply():
 		b.replied = true
-		b.collect(l)
+		b.collect(e)
 	}
 }
 
 // collect adds the text of a reply of the agent to its last answer, back to its last tool call.
-func (b *before) collect(l line) {
+func (b *before) collect(e entry) {
 	if b.answered {
 		return
 	}
-	blocks := l.blocks()
+	blocks := blocksOf(e.content())
 	for i := len(blocks) - 1; i >= 0 && !b.answered; i-- {
 		switch blocks[i].Type {
 		case "text":
@@ -320,55 +488,18 @@ func (b *before) fill(turn *agent.Turn) {
 	}
 	answer := slices.Clone(b.answer)
 	slices.Reverse(answer)
-	turn.PreviousAnswer = strings.TrimSpace(strings.Join(answer, "\n\n"))
+	turn.PreviousAnswer = cut(strings.TrimSpace(strings.Join(answer, "\n\n")), maxText)
 }
 
-// reply says whether a line is the model's: not one Claude Code wrote for it, such as an error of
-// the API.
-func (l line) reply() bool {
-	return l.Type == "assistant" && !l.IsAPIErrorMessage && l.Message.Model != synthetic
-}
-
-// build reads the actions, the answer, the files and the times of a turn from its lines, in their
-// order.
-func build(start line, lines []line) agent.Turn {
-	turn := agent.Turn{ID: start.UUID}
-	turn.Start, _ = start.time()
-	turn.End = turn.Start
-	calls := map[string]int{}
-	var answer []string
-	for _, l := range lines {
-		if at, ok := l.time(); ok && at.After(turn.End) {
-			turn.End = at
-		}
-		switch {
-		case l.reply():
-			for _, b := range l.blocks() {
-				switch b.Type {
-				case "text":
-					answer = append(answer, b.Text)
-				case "tool_use":
-					// A text before a tool call says what the agent is about to do: the answer is
-					// what it writes after its last one.
-					answer = nil
-					calls[b.ID] = len(turn.Actions)
-					turn.Actions = append(turn.Actions, agent.Action{Tool: b.Name, Input: compact(b.Input)})
-				}
-			}
-		case l.Type == "user" && !l.IsMeta && !l.IsCompactSummary:
-			for _, b := range l.blocks() {
-				i, ok := calls[b.ToolUseID]
-				if b.Type != "tool_result" || !ok {
-					continue
-				}
-				turn.Actions[i].Output = resultText(b.Content)
-				turn.Actions[i].Failed = b.IsError
-			}
-		}
+// cut returns the first n bytes of a text at most, without splitting a character.
+func cut(text string, n int) string {
+	if len(text) <= n {
+		return text
 	}
-	turn.Answer = strings.TrimSpace(strings.Join(answer, "\n\n"))
-	turn.Files = changed(turn.Actions)
-	return turn
+	for n > 0 && !utf8.RuneStart(text[n]) {
+		n--
+	}
+	return text[:n]
 }
 
 // changed returns the files the actions that did not fail changed, in the order of their first
@@ -400,12 +531,8 @@ func resultText(raw json.RawMessage) string {
 	if json.Unmarshal(raw, &text) == nil {
 		return text
 	}
-	var blocks []block
-	if json.Unmarshal(raw, &blocks) != nil {
-		return ""
-	}
 	var parts []string
-	for _, b := range blocks {
+	for _, b := range blocksOf(raw) {
 		if b.Type == "text" {
 			parts = append(parts, b.Text)
 		}
