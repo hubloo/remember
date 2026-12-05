@@ -49,15 +49,16 @@ func TestCommandPrintsTheChecksOfTheMachine(t *testing.T) {
 
 	require.ErrorIs(t, err, doctor.ErrChecksFailed, "no server reached")
 	lines := strings.Split(out, "\n")
-	require.Len(t, lines, 10, out)
+	require.Len(t, lines, 11, out)
 	assert.Equal(t, []string{
 		"ok    home         " + home.Dir + ", for its owner alone",
 		"ok    claude-code  Claude Code 2.1.336 at /Users/you/.local/bin/claude",
+		"ok    setup        Claude Code runs the hooks and the MCP server of /bin/sh, its own memory off (/Users/you/.claude/settings.json)",
 		"ok    hooks-log    the hooks logged nothing yet",
 		"warn  pairing      this machine is paired with no server, and keeps no memory of its own: its agents remember nothing",
-	}, lines[:4])
-	assert.True(t, strings.HasPrefix(lines[5], "fail  server       the server of this machine cannot be reached: "), lines[5])
-	assert.Equal(t, "1 check fails, 1 warns, 3 are ok", lines[8])
+	}, lines[:5])
+	assert.True(t, strings.HasPrefix(lines[6], "fail  server       the server of this machine cannot be reached: "), lines[6])
+	assert.Equal(t, "1 check fails, 1 warns, 4 are ok", lines[9])
 }
 
 func TestCommandFailsWhenACheckFails(t *testing.T) {

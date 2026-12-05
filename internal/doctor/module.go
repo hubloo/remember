@@ -63,8 +63,8 @@ type Sources struct {
 	Now func() time.Time `optional:"true"`
 }
 
-// NewChecks returns the checks of the machine: its home folder, each agent, the log of the hooks,
-// its pairing and the server it reaches; then, when the database of the server is on this machine,
+// NewChecks returns the checks of the machine: its home folder, each agent and the setup of
+// Remember in it, the log of the hooks, its pairing and the server it reaches; then, when the database of the server is on this machine,
 // those of the server: that it runs, that it starts with the session, its configuration, the login
 // of each provider its models use, its embedding model, its database and the work it set aside.
 func NewChecks(s Sources) Checks {
@@ -76,7 +76,7 @@ func NewChecks(s Sources) Checks {
 	for _, agent := range slices.SortedFunc(slices.Values(s.Agents), func(a, b Agent) int {
 		return cmp.Compare(a.Name(), b.Name())
 	}) {
-		checks = append(checks, NewAgentCheck(agent))
+		checks = append(checks, NewAgentCheck(agent), NewSetupCheck(agent))
 	}
 	checks = append(checks,
 		NewHooksCheck(s.Home.HooksLog(), now),

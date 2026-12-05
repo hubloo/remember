@@ -17,10 +17,11 @@ func Command(modules ...fx.Option) *cobra.Command {
 	return &cobra.Command{
 		Use:   "doctor",
 		Short: "Say what is wrong with Remember on this machine, and how to fix it",
-		Long: "Check this machine: the home folder of Remember, the agents and the log of their hooks, its\n" +
-			"pairing and the server it reaches; and, when the server keeps its memory here, the server: that\n" +
-			"it runs, that it starts with your session, its configuration, the login of the program it runs\n" +
-			"its models with, its embedding model, its database and the work it set aside.\n" +
+		Long: "Check this machine: the home folder of Remember, the agents and the setup of Remember in each,\n" +
+			"the log of their hooks, its pairing and the server it reaches; and, when the server keeps its\n" +
+			"memory here, the server: that it runs, that it starts with your session, its configuration, the\n" +
+			"login of the program it runs its models with, its embedding model, its database and the work it\n" +
+			"set aside. It changes nothing.\n" +
 			"Each check says ok, warn or fail, what it found, and how to fix it.\n\n" +
 			"Exit codes: 0 when no check fails, a warning included; 1 when one fails.",
 		Args: cobra.NoArgs,
