@@ -221,8 +221,10 @@ for its provider (`MODEL_UNAVAILABLE`), since the key would travel in clear.
 
 - A pairing code is used once and expires; it is never logged nor kept in clear: the server keeps a
   hash of it, and returns it once, over the Unix socket, to the administration that made it.
-- The key of a machine (P-256) is made by `remember join`, in `client/` (`0600`), and never leaves
-  the machine; the server keeps its public half.
+- The key of a machine (P-256) is made by `remember join`, a new one at each join, and never
+  leaves the machine; the server keeps its public half. It is made in a folder of the join inside
+  `client/`, and put in place (`0600`) once the server accepted it, before the pairing: until then
+  the key and the pairing of the machine stay as they were.
 - In `mtls`, only the public key of a certificate counts, on both sides: no chain, date, name or
   self-signature is checked, while TLS checks that each side holds the private half of its key. A
   machine pins the SHA-256 of the key of the server, which its pairing code carries. The server lets
