@@ -93,4 +93,7 @@ var rules = []rule{
 	// AWS command line.
 	format("aws secret key", `(?i)(?:aws_?secret_?(?:access_?)?key|secret_?access_?key)["']?[ \t]*[:=][ \t]*["']?`+
 		`([A-Za-z0-9/+]{40})(?:[^A-Za-z0-9/+=]|$)`, 1, nil),
+	// The tokens of a person, of OAuth, of a user to server or server to server App, refresh
+	// tokens, and the fine-grained tokens of a person.
+	format("github token", `\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})\b`, 0, nil),
 }

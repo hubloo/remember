@@ -87,6 +87,23 @@ func TestRedactAWSKeys(t *testing.T) {
 	})
 }
 
+func TestRedactGitHubTokens(t *testing.T) {
+	classic := "ghp_" + strings.Repeat("a1B2", 9)
+	fineGrained := "github_pat_" + strings.Repeat("A", 22) + "_" + strings.Repeat("b", 59)
+	runRedacts(t, []redacts{
+		{"a token of a person", "GH_TOKEN=" + classic + " gh pr list", "GH_TOKEN=[redacted github token] gh pr list"},
+		{"an oauth token", "oauth_token: gho_" + strings.Repeat("x", 36), "oauth_token: [redacted github token]"},
+		{"a user to server token", "ghu_" + strings.Repeat("y", 36), "[redacted github token]"},
+		{
+			"a server to server token in a url", "https://x-access-token:ghs_" + strings.Repeat("z", 36) + "@github.com/cli/cli.git",
+			"https://x-access-token:[redacted github token]@github.com/cli/cli.git",
+		},
+		{"a refresh token", `{"refresh_token":"ghr_` + strings.Repeat("r", 76) + `"}`, `{"refresh_token":"[redacted github token]"}`},
+		{"a fine-grained token", "Authorization: token " + fineGrained, "Authorization: token [redacted github token]"},
+		{"a word that starts the same", "ghp_short and github_pat_", "ghp_short and github_pat_"},
+	})
+}
+
 func TestRedactKeepsTextWithoutSecrets(t *testing.T) {
 	runRedacts(t, []redacts{
 		{"empty", "", ""},
