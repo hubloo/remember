@@ -12,7 +12,10 @@ ls -A > "$dir/listing"
 for arg in "$@"; do
 	printf '%s\n' "$arg" >> "$dir/args"
 	case "$arg" in
-	--system-prompt-file=*) cp "${arg#--system-prompt-file=}" "$dir/system" ;;
+	--system-prompt-file=*)
+		cp "${arg#--system-prompt-file=}" "$dir/system"
+		ls -l "${arg#--system-prompt-file=}" | cut -c1-10 > "$dir/system-mode"
+		;;
 	esac
 done
 : > "$dir/ran"

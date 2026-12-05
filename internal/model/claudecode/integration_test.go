@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/internal/model"
 	"github.com/hubloo/remember/internal/model/claudecode"
 	"github.com/hubloo/remember/internal/secret/secrettest"
@@ -266,7 +267,8 @@ func versionParts(version string) ([]int, bool) {
 func installed(t testing.TB, api *messages, a account) model.Model {
 	t.Helper()
 	r := setUp(t, api, a)
-	factory := claudecode.NewFactoryWith(secrettest.NewFake(map[string]string{"claude": "sk-ant-test-key"}), zerolog.Nop(),
+	factory := claudecode.NewFactoryWith(config.Home{Dir: t.TempDir()},
+		secrettest.NewFake(map[string]string{"claude": "sk-ant-test-key"}), zerolog.Nop(),
 		func() (string, error) { return r.path, nil },
 		func() []string { return r.env })
 	m, err := factory.New(model.Spec{Provider: "claude", Model: "haiku", Settings: settingsOf(t, "base_url: "+r.api+"\n")})

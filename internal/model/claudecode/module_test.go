@@ -24,6 +24,7 @@ func TestModuleRunsTheRolesOfTheDefaultConfiguration(t *testing.T) {
 		fx.Supply(zerolog.Nop()),
 		fx.Provide(func() secret.Reader { return secrettest.NewFake(nil) }),
 		fx.Supply(
+			config.Home{Dir: t.TempDir()},
 			config.Providers{"claude": {Type: claudecode.Type}},
 			config.Models{
 				Fast:   config.Role{Provider: "claude", Model: "haiku"},

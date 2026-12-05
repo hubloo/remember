@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/internal/model"
 	"github.com/hubloo/remember/internal/model/claudecode"
 	"github.com/hubloo/remember/internal/secret/mocks"
@@ -26,7 +27,7 @@ import (
 )
 
 func TestFactoryRunsTheTypeClaudeCode(t *testing.T) {
-	assert.Equal(t, "claude-code", claudecode.NewFactory(secrettest.NewFake(nil), zerolog.Nop()).Type())
+	assert.Equal(t, "claude-code", claudecode.NewFactory(config.Home{Dir: t.TempDir()}, secrettest.NewFake(nil), zerolog.Nop()).Type())
 }
 
 func TestNewRefusesAModelItCannotRun(t *testing.T) {
@@ -46,7 +47,7 @@ func TestNewRefusesAModelItCannotRun(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			spec := model.Spec{Provider: "claude", Model: tt.model, Settings: settingsOf(t, tt.settings)}
 
-			_, err := claudecode.NewFactory(secrettest.NewFake(nil), zerolog.Nop()).New(spec)
+			_, err := claudecode.NewFactory(config.Home{Dir: t.TempDir()}, secrettest.NewFake(nil), zerolog.Nop()).New(spec)
 
 			require.ErrorIs(t, err, model.ErrInvalidConfig)
 			assert.Contains(t, err.Error(), tt.says)
@@ -212,16 +213,41 @@ func TestCompleteAsksForNoSchemaWithoutOne(t *testing.T) {
 	}
 }
 
-func TestCompleteRunsInAnEmptyFolderItRemovesAfterwards(t *testing.T) {
+func TestCompleteRunsEveryCallInTheEmptyFolderOfTheCalls(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+	home := config.Home{Dir: t.TempDir()}
+	m := newModelIn(t, home, f, haiku, secrettest.NewFake(nil), serverEnv(t))
+	work, err := filepath.EvalSymlinks(home.Dir)
+	require.NoError(t, err)
+	work = filepath.Join(work, "server", "model", "work")
+
+	for range 2 {
+		_, err := m.Complete(t.Context(), model.Request{Prompt: "ping"})
+
+		require.NoError(t, err)
+		assert.Equal(t, work, strings.TrimSpace(f.read("pwd")), "claude runs in the folder of the calls")
+		assert.Empty(t, f.read("listing"), "the folder is empty")
+	}
+	info, err := os.Stat(work)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o700), info.Mode().Perm(), "the owner of the server alone opens the folder")
+}
+
+func TestCompleteGivesTheInstructionsInAPrivateFileItRemovesAfterwards(t *testing.T) {
 	f := newFakeClaude(t)
 	f.succeed("pong", model.Usage{})
 
-	_, err := newModel(t, f, haiku, secrettest.NewFake(nil), serverEnv(t)).Complete(t.Context(), model.Request{Prompt: "ping"})
+	_, err := newModel(t, f, haiku, secrettest.NewFake(nil), serverEnv(t)).
+		Complete(t.Context(), model.Request{System: "Answer in one word.", Prompt: "ping"})
 
 	require.NoError(t, err)
-	assert.Empty(t, f.read("listing"), "claude runs in an empty folder")
-	work := strings.TrimSpace(f.read("pwd"))
-	assert.NoDirExists(t, filepath.Dir(work), "the folder of the call is removed")
+	assert.Equal(t, "-rw-------", strings.TrimSpace(f.read("system-mode")), "the owner of the server alone reads them")
+	for _, arg := range f.args() {
+		if system, ok := strings.CutPrefix(arg, "--system-prompt-file="); ok {
+			assert.NoFileExists(t, system, "the instructions are removed after the call")
+		}
+	}
 }
 
 func TestCompleteGivesClaudeTheEnvironmentOfTheServer(t *testing.T) {
@@ -398,7 +424,7 @@ func TestCompleteIsUnavailableWhenTheKeysFail(t *testing.T) {
 }
 
 func TestCompleteIsUnavailableWithoutClaude(t *testing.T) {
-	factory := claudecode.NewFactoryWith(secrettest.NewFake(nil), zerolog.Nop(),
+	factory := claudecode.NewFactoryWith(config.Home{Dir: t.TempDir()}, secrettest.NewFake(nil), zerolog.Nop(),
 		func() (string, error) { return "", errors.New("not found") },
 		func() []string { return serverEnv(t) })
 	m, err := factory.New(haiku)
