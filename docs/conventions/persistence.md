@@ -56,8 +56,8 @@
   the functions that ran it and nothing of what it wrote. The purge of the full-text index after a
   forget holds it as long as a rebuild of the index of every person takes, a second for twenty
   thousand documents, growing with the server: it runs in the background, and one that holds it,
-  or waits for it, over a second is logged as a warning by the name of its work
-  (`purge of the full-text index`).
+  or waits for it, over a second is logged as a warning (`purge of the full-text index`), with the
+  name of its work, `search.purge`.
 
 ## database/sql, not GORM
 
