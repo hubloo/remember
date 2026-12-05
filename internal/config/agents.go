@@ -21,6 +21,14 @@ type Agents struct {
 	ClaudeCode string
 }
 
+// Folder is the folder of the settings of the agent the command line knows by name
+// (`remember setup <name>`) when the user moved them; empty for their default, and for an agent
+// whose settings do not move.
+func (a Agents) Folder(name string) string {
+	folders := map[string]string{"claude-code": a.ClaudeCode}
+	return folders[name]
+}
+
 // agentsEnvironment is what the agents read from the environment. CLAUDE_CONFIG_DIR is the one
 // variable Remember reads that does not start with REMEMBER_: it is how the user tells Claude Code
 // where its settings are, which Remember changes for it.
