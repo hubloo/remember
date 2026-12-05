@@ -12,7 +12,8 @@
 //
 // Its work in the background, `search.embed`, is the embedder: the people with documents without a
 // vector of the current model (Vectors.Waiting), each keyed by the person alone, each run embedding
-// one batch of one person (Searcher.Embed), one batch at a time.
+// one batch of one person (Searcher.Embed), one batch at a time. Documents wakes it once a document
+// it writes is kept.
 package search
 
 import (
@@ -72,7 +73,8 @@ type Document struct {
 // their records. Every method is scoped to the person.
 type Documents interface {
 	// Put writes d as the document of the record d.ID, in place of the one it had: one whose text
-	// changes loses its vector, which the embedder makes again.
+	// changes loses its vector, which the embedder makes again. It wakes the embedder once the
+	// unit of work is kept.
 	Put(ctx context.Context, person int64, d Document) error
 	// SetLive sets whether the record id is live, and the state of a fact: a fact replaced,
 	// contested or active again, a thread closed. ErrDocumentNotFound for a record without a
