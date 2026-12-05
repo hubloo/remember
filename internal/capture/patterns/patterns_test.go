@@ -160,6 +160,16 @@ func TestRedactGoogleAPIKeys(t *testing.T) {
 	})
 }
 
+func TestRedactJSONWebTokens(t *testing.T) {
+	// {"alg":"HS256","typ":"JWT"} and {"sub":"fake","name":"Fake"}
+	jwt := "eyJ" + "hbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9" + ".eyJ" + "zdWIiOiJmYWtlIiwibmFtZSI6IkZha2UifQ" + "." + strings.Repeat("c2lnbmF0dXJl", 3)
+	runRedacts(t, []redacts{
+		{"a token in a cookie", "Set-Cookie: session=" + jwt + "; Path=/; HttpOnly", "Set-Cookie: session=[redacted jwt]; Path=/; HttpOnly"},
+		{"an unsigned token", "id_token: eyJ" + "hbGciOiJub25lIn0" + ".eyJ" + "zdWIiOiJmYWtlIn0" + ".", "id_token: [redacted jwt]"},
+		{"a base64 object alone", "eyJ" + "hbGciOiJub25lIn0", "eyJ" + "hbGciOiJub25lIn0"},
+	})
+}
+
 func TestRedactKeepsTextWithoutSecrets(t *testing.T) {
 	runRedacts(t, []redacts{
 		{"empty", "", ""},
