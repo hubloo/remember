@@ -153,7 +153,11 @@ func (h *Hooks) startRecall(ctx context.Context, r *run, turn agent.Turn, p proj
 	if strings.TrimSpace(turn.Message) == "" {
 		return false, 0
 	}
-	req := h.recallRequest(ctx, r.event, turn, p)
+	// The messages are cleaned within the budget of the start, not of the watch that follows it: a
+	// recall started late is of no use to the turn.
+	clean, cancelClean := context.WithTimeout(ctx, h.budgets.recallStart(h.async))
+	defer cancelClean()
+	req := h.recallRequest(clean, r.event, turn, p)
 	call, cancel := context.WithTimeout(ctx, h.budgets.recallStart(h.async))
 	defer cancel()
 	start := time.Now()
