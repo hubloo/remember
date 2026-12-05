@@ -3,6 +3,7 @@ package claudecode
 import (
 	"bytes"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -22,6 +23,9 @@ type backward struct {
 }
 
 func openBackward(path string) (*backward, error) {
+	if path == "" {
+		return nil, fmt.Errorf("open the transcript: %w", fs.ErrNotExist)
+	}
 	file, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return nil, fmt.Errorf("open the transcript: %w", err)
