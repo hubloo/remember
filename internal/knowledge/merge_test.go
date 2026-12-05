@@ -183,7 +183,7 @@ func TestAFactThatReplacesAnotherIsWrittenAndTheOtherReplaced(t *testing.T) {
 	assert.Equal(t, records.StateReplaced, doc.State)
 }
 
-func TestAFactSaidByTheUserIsReplacedOnlyByAnotherSaidByTheUser(t *testing.T) {
+func TestWhatTheUserSaidStandsAgainstWhatWasObservedOrInferred(t *testing.T) {
 	cases := []struct {
 		name      string
 		verdict   string
@@ -193,11 +193,12 @@ func TestAFactSaidByTheUserIsReplacedOnlyByAnotherSaidByTheUser(t *testing.T) {
 	}{
 		{"replaces an observed fact", "replaces", records.OriginObserved, records.OriginInferred, true, false},
 		{"replaces a fact said by the user, said by the user", "replaces", records.OriginSaidByUser, records.OriginSaidByUser, true, false},
-		{"replaces a fact said by the user, observed", "replaces", records.OriginSaidByUser, records.OriginObserved, false, true},
+		{"replaces a fact said by the user, observed", "replaces", records.OriginSaidByUser, records.OriginObserved, false, false},
 		{"contradicts, said by the user", "contradicts", records.OriginObserved, records.OriginSaidByUser, true, false},
 		{"contradicts a fact said by the user, said by the user", "contradicts", records.OriginSaidByUser, records.OriginSaidByUser, true, false},
 		{"contradicts, observed", "contradicts", records.OriginObserved, records.OriginObserved, false, true},
-		{"contradicts a fact said by the user, inferred", "contradicts", records.OriginSaidByUser, records.OriginInferred, false, true},
+		{"contradicts a fact said by the user, inferred", "contradicts", records.OriginSaidByUser, records.OriginInferred, false, false},
+		{"contradicts a fact said by the user, observed", "contradicts", records.OriginSaidByUser, records.OriginObserved, false, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -205,14 +206,23 @@ func TestAFactSaidByTheUserIsReplacedOnlyByAnotherSaidByTheUser(t *testing.T) {
 			f := projectFact("The tests run with make test.")
 			f.Origin = c.old
 			old := h.addFact(h.owner, f)
-			d := draftOf("The tests run with colony test.", c.new)
+			d := draftOf("The tests run with colony test.", c.new, 91002)
 			row := h.addDraft(h.owner, d)
 			h.model.answer(verdict(c.verdict, old))
 
 			require.NoError(t, h.mem.Merge(t.Context(), h.owner, row))
 
+			_, err := h.draft(h.owner, row)
+			require.ErrorIs(t, err, knowledge.ErrDraftNotFound)
 			got := h.mustFact(h.owner, old)
 			docs := h.documentsOf(h.owner)
+			if !c.replaced && !c.contested {
+				assert.Len(t, docs, 1, "the guess is dropped")
+				assert.Equal(t, records.StateActive, got.State)
+				assert.Empty(t, got.Sources, "as known, without its sources")
+				assert.Equal(t, 1, docs[old].Puts)
+				return
+			}
 			require.Len(t, docs, 2)
 			var written knowledge.Fact
 			for id := range docs {

@@ -125,10 +125,13 @@ const (
 	// VerdictKnown gives the known fact the sources of the new one, writes nothing, and makes a
 	// contested known fact active again.
 	VerdictKnown Verdict = "known"
-	// VerdictReplaces writes the fact, and makes the old one replaced by it.
+	// VerdictReplaces writes the fact, and makes the old one replaced by it. What the user said
+	// stands against what was observed or inferred: a fact observed or inferred that would replace
+	// one said by the user is dropped, as VerdictKnown without its sources.
 	VerdictReplaces Verdict = "replaces"
-	// VerdictContradicts writes the fact; for a fact said by the user, as VerdictReplaces,
-	// otherwise both become contested.
+	// VerdictContradicts writes the fact; for a fact said by the user, as VerdictReplaces. A fact
+	// observed or inferred that contradicts one said by the user is dropped, as VerdictKnown
+	// without its sources; one that contradicts another observed or inferred makes both contested.
 	VerdictContradicts Verdict = "contradicts"
 )
 
