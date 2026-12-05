@@ -7,9 +7,11 @@
   environment wins over the file.
 - Every variable Remember reads starts with `REMEMBER_`: its hooks run in the shells of agents and
   projects, whose own variables must never change how it behaves. `PATH` is the one variable not
-  starting with `REMEMBER_` that Remember writes: `remember install` copies the `PATH` of its shell
-  into the job of the server, since launchd starts a job with `/usr/bin:/bin:/usr/sbin:/sbin` alone
-  and the server runs `claude` for its models.
+  starting with `REMEMBER_` that Remember writes for itself: `remember install` copies the `PATH` of
+  its shell into the job of the server, since launchd starts a job with
+  `/usr/bin:/bin:/usr/sbin:/sbin` alone and the server runs `claude` for its models. The `claude` of
+  a model call is the other place: the server sets and removes the variables of Claude Code below
+  for it.
 
 | Variable              | Default                                                 |
 | --------------------- | ------------------------------------------------------- |
@@ -19,6 +21,7 @@
 | `REMEMBER_NETWORK`    | the `network.mode` of the file, `off` without one       |
 | `REMEMBER_ADDRESS`    | the `network.address` of the file, `:7444` without one  |
 | `REMEMBER_PUBLIC_URL` | the `network.public_url` of the file, empty without one |
+| `REMEMBER_INTERNAL`   | unset; `1` in the claude of a model, whose hooks exit   |
 
 ## The home folder
 
@@ -36,10 +39,41 @@ path: one that breaks either is refused (`INVALID_HOME`).
 | `server/tls/`          | the key of the server (`0600`) and its self-signed certificate, in `mtls`                |
 | `server/downloads/`    | the runtime and the models the server fetched, each checked against its pin              |
 | `server/remember.log`  | the log of the server                                                                    |
+| `server/model/`        | the empty folder `work/` of the model calls, and the instructions of each (`0600`)       |
 | `client/`              | the pairing of this machine: the server, its pinned key, the key of the machine (`0600`) |
 | `client/recaps/`       | the last recap of each project                                                           |
 | `client/queue/`        | the queue of each session, until the server confirms it                                  |
 | `client/hooks.log`     | the log of the hooks                                                                     |
+
+## The variables of a model call
+
+A provider of type `claude-code` runs `claude` with the environment of the server, and these
+variables of Claude Code set or removed:
+
+- `REMEMBER_INTERNAL=1`: the hooks of Remember exit at once, should one run despite the flags of
+  the call.
+- `ANTHROPIC_BASE_URL`: the `base_url` of the provider, when it has one.
+- `CLAUDE_CODE_MAX_OUTPUT_TOKENS`: the bound of the request, when it sets one.
+- `CLAUDE_CODE_MAX_RETRIES=2`: the ten retries of claude, over minutes, would turn a key refused
+  into a timeout.
+- `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `CLAUDE_CODE_ENABLE_TELEMETRY=0`: no update
+  check, metric, report of errors or telemetry, the request of the model alone.
+- `REMEMBER_MODEL_KEY`: the key of the provider, when it has one, which the `apiKeyHelper` of the
+  call prints to claude.
+- Removed, and emptied in `--settings`, when the provider has a key: `ANTHROPIC_API_KEY`,
+  `ANTHROPIC_AUTH_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN`, so that the key is the one credential;
+  `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX` and `CLAUDE_CODE_USE_FOUNDRY`, so that the
+  provider of the key is the one provider.
+- Removed: `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` and `CLAUDE_CODE_SSE_PORT`, through which a server
+  started from a Claude Code session would run each call as a part of it.
+
+Each variable set but the key, and each one emptied, is in the `env` of the `--settings` of the
+call too: Claude Code lays the `env` of the account's settings over its environment, and the `env`
+of `--settings` over the account's, so that the account cannot change what a call sets. The key is
+in `REMEMBER_MODEL_KEY` alone, never in an argument, which any account of the machine can read, nor
+in a file: the `apiKeyHelper` of `--settings` prints it from there, and claude sends it as
+`X-Api-Key` and as a bearer token. Without a key, claude runs under the login and the credentials
+of the account, its settings included.
 
 ## The file of the server
 
@@ -105,7 +139,9 @@ network:
 
 A provider of type `claude-code` without a key runs Claude Code under the login and the settings of
 the server's account; whether that is a subscription or a key of its own is the account's business.
-With a key, the server runs it with that key, and with `base_url` when the file gives one.
+With a key, the server runs it with that key alone, and with `base_url` when the file gives one: a
+`base_url` in plain `http` to another machine than the server's is refused while a key is sealed
+for its provider (`MODEL_UNAVAILABLE`), since the key would travel in clear.
 
 - `remember provider key <provider>` reads the key on its input, never as an argument, and seals it
   with the key of the server (AES-GCM) into `server/secrets/`; `--remove` forgets it.
