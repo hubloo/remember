@@ -11,8 +11,12 @@ import (
 
 // Module provides the listeners of the server to transport.Module: the socket, and the network
 // when the configuration turns it on. They serve the routes the modules of the services give with
-// Routes, and answer the errors of the sentinels the domains give with Errors.
-var Module = fx.Module("api", fx.Provide(NewListeners))
+// Routes, GET /v1/version among them, and answer the errors of the sentinels the domains give with
+// Errors.
+var Module = fx.Module("api",
+	fx.Provide(NewListeners),
+	Routes(versionRoutes),
+)
 
 // Routes gives the API the routes constructor returns, a []Route, for the module of a service to
 // provide; constructor takes what the routes need from Fx.
