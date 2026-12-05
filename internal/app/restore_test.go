@@ -6,88 +6,21 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/fx"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/hubloo/remember/internal/app"
 	"github.com/hubloo/remember/internal/client"
 	clientmocks "github.com/hubloo/remember/internal/client/mocks"
+	"github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/internal/records"
-	"github.com/hubloo/remember/internal/store"
 	rememberv1 "github.com/hubloo/remember/pkg/gen/remember/v1"
 	"github.com/hubloo/remember/pkg/kit/cli"
 )
-
-// facts keeps the facts a restore writes, in memory, as the keeper of the facts would: a fact of
-// the same text written again keeps its id.
-type facts struct {
-	mu      sync.Mutex
-	byText  map[string]int64
-	written []records.Restored
-	people  map[int64]bool
-}
-
-func newFacts() *facts {
-	return &facts{byText: map[string]int64{}, people: map[int64]bool{}}
-}
-
-// keeper is the KindKeeper of the facts, for the records of the server.
-func (f *facts) keeper() records.KindKeeper {
-	return records.KindKeeper{Kind: store.KindFact, Keeper: func(store.Tx) records.Keeper { return factKeeper{f} }}
-}
-
-// persons is how many people the facts were restored for.
-func (f *facts) persons() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.people)
-}
-
-func (f *facts) count() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.written)
-}
-
-type factKeeper struct{ *facts }
-
-func (k factKeeper) Restore(_ context.Context, person int64, r records.Restored) (int64, error) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	k.people[person] = true
-	if id, ok := k.byText[r.Text]; ok {
-		return id, nil
-	}
-	id := int64(len(k.byText) + 100)
-	k.byText[r.Text] = id
-	k.written = append(k.written, r)
-	return id, nil
-}
-
-func (factKeeper) Get(context.Context, int64, []int64) ([]records.Record, error) { return nil, nil }
-
-func (factKeeper) Delete(context.Context, int64, int64) (records.Text, error) {
-	return records.Text{}, records.ErrNotFound
-}
-
-func (factKeeper) Texts(context.Context, int64, []int64) ([]records.Text, error) { return nil, nil }
-
-func (factKeeper) Rewrite(context.Context, int64, records.Text) error { return records.ErrNotFound }
-
-func (factKeeper) OfSessions(context.Context, int64, []records.SessionKey) ([]int64, error) {
-	return nil, nil
-}
-
-// restoring starts a server on the home of the test whose facts f keeps.
-func restoring(t *testing.T, f *facts) {
-	t.Helper()
-	started(t, serverConfig(t), fx.Provide(records.AsKeeper(f.keeper)))
-}
 
 // fact is the line of a fact of a file of records.
 func fact(text string, extra ...string) string {
@@ -106,33 +39,43 @@ func file(t *testing.T, lines ...string) string {
 	return path
 }
 
+// restored is what the server answers for records, restored again: the ids of those it holds.
+func restored(t *testing.T, home config.Home, lines ...string) []uint64 {
+	t.Helper()
+	rs := make([]*rememberv1.RestoredRecord, len(lines))
+	for i, l := range lines {
+		rs[i] = &rememberv1.RestoredRecord{}
+		require.NoError(t, protojson.Unmarshal([]byte(l), rs[i]))
+	}
+	answer, err := client.NewAdmin(home).Restore(t.Context(), &rememberv1.RestoreRequest{Person: account(t), Records: rs})
+	require.NoError(t, err)
+	return answer.GetIds()
+}
+
 func TestRestoreWritesTheRecordsOfAFileIntoTheMemoryOfTheOwner(t *testing.T) {
-	home(t)
-	f := newFacts()
-	restoring(t, f)
-	path := file(t,
+	home := home(t)
+	started(t, serverConfig(t))
+	lines := []string{
 		fact("The server keeps one database.", `"ref":"new"`),
-		"",
 		fact("The server keeps two databases.", `"state":"FACT_STATE_REPLACED"`, `"replaced_by_ref":"new"`),
-	)
+	}
+	path := file(t, lines[0], "", lines[1])
 
 	code, stdout, stderr := run(t.Context(), administering(), nil, "restore", path)
 
 	require.Equal(t, 0, code, stderr)
 	assert.Equal(t, "Restored 2 of 2 records.\nThe memory of "+account(t)+" holds the 2 records of "+path+".\n", stdout)
-	require.Equal(t, 2, f.count())
-	assert.Equal(t, 1, f.persons())
-
+	ids := restored(t, home, lines...)
+	require.Len(t, ids, 2)
+	assert.NotEqual(t, ids[0], ids[1])
 	code, _, stderr = run(t.Context(), administering(), nil, "restore", path)
-
 	require.Equal(t, 0, code, stderr)
-	assert.Equal(t, 2, f.count(), "a restore run again writes nothing twice")
+	assert.Equal(t, ids, restored(t, home, lines...), "a restore run again writes nothing twice")
 }
 
 func TestRestoreRefusesAPersonTheServerDoesNotKnow(t *testing.T) {
 	home(t)
-	f := newFacts()
-	restoring(t, f)
+	started(t, serverConfig(t))
 	path := file(t, fact("Alice reviews in the morning."))
 
 	code, _, stderr := run(t.Context(), administering(), nil, "restore", path, "--person", "nobody")
@@ -140,17 +83,17 @@ func TestRestoreRefusesAPersonTheServerDoesNotKnow(t *testing.T) {
 	assert.Equal(t, cli.ExitRefused, code)
 	assert.Contains(t, stderr, "NOT_FOUND")
 	assert.Contains(t, stderr, "--from 1")
-	assert.Zero(t, f.count())
 }
 
-func TestRestoreRefusesAKindTheServerDoesNotKeep(t *testing.T) {
+func TestRestoreRefusesARecordTheServerRefuses(t *testing.T) {
 	home(t)
-	restoring(t, newFacts())
-	path := file(t, `{"kind":"KIND_THREAD","level":"LEVEL_PROJECT","created_at":"2026-01-02T03:04:05Z","text":"A thread."}`)
+	started(t, serverConfig(t))
+	path := file(t, fact("One."), `{"kind":"KIND_FACT","level":"LEVEL_USER","created_at":"2026-01-02T03:04:05Z","text":"No nature."}`)
 
 	code, _, stderr := run(t.Context(), administering(), nil, "restore", path)
 
-	assert.NotZero(t, code)
+	assert.Equal(t, cli.ExitRefused, code)
+	assert.Contains(t, stderr, "INVALID_ARGUMENT")
 	assert.Contains(t, stderr, "restore the records from line 1")
 }
 
@@ -326,4 +269,24 @@ func ownedBy(t *testing.T, name string) *clientmocks.Admin {
 		{Person: &rememberv1.Person{Id: 1, Name: name}, Machines: []*rememberv1.Machine{{Id: 1}}},
 	}}, nil)
 	return admin
+}
+
+func TestRestoreWritesTheJournalOfTheServer(t *testing.T) {
+	home := home(t)
+	started(t, serverConfig(t))
+	entry := `{"kind":"KIND_JOURNAL_ENTRY","level":"LEVEL_PROJECT","created_at":"2026-01-02T03:04:05Z",` +
+		`"text":"Moved the database of the server to one file.","genre":"JOURNAL_GENRE_CHANGE",` +
+		`"agent":"claude-code","session_id":"s1"}`
+	path := file(t, entry)
+
+	code, stdout, stderr := run(t.Context(), administering(), nil, "restore", path)
+
+	require.Equal(t, 0, code, stderr)
+	assert.Contains(t, stdout, "Restored 1 of 1 records.")
+	ids := restored(t, home, entry)
+	require.Len(t, ids, 1)
+	assert.NotZero(t, ids[0])
+	code, _, stderr = run(t.Context(), administering(), nil, "restore", path)
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, ids, restored(t, home, entry), "the journal holds the entry once, however often it is restored")
 }
