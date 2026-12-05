@@ -125,6 +125,17 @@ network:
   library that runs it. Changing the model makes every vector of the old one useless: each vector
   keeps the name of its model, the server makes them again in the background, and a search uses the
   words alone for what is not made yet.
+- **`onnx`** runs bge-m3 inside the server, in the ONNX export of its repository at full precision
+  (fp32): about 2.5 GB downloaded once, 2.3 GB kept in `server/downloads/`, and 1.6 GB of memory
+  once loaded, with ONNX Runtime 1.32.0 from its NuGet package. Its one setting, `threads`, is how
+  many threads embed a batch: half the cores, at most 4, without it. The server starts at once and
+  loads the model in the background; until it is loaded, a search uses the words alone, and a
+  download that fails is tried again a minute later, then twice as late each time, an hour at most;
+  six hours when the source gave another file than the pinned one. ONNX Runtime is pinned for macOS
+  on Apple silicon alone: elsewhere the server runs, says why its embedder never gets ready, and
+  searches with the words alone. Its int8 export moves the vectors too far from fp32, and CoreML
+  refuses the dynamic shapes of the model, so neither is used (the doc of `internal/embedding/onnx`
+  gives the numbers).
 - **The network**: `off` listens on the Unix socket alone, for the server's own account; `mtls`
   serves the machines over TLS 1.3, each presenting a self-signed certificate of its own key, the
   key it registered at pairing, and the server one of its key, which the machines pin at pairing;
