@@ -160,6 +160,9 @@ var redactors = []func(text string) string{
 	// A key in PEM encoded once more in base64, as the client-key-data of a kubeconfig: the
 	// base64 of its first line starts it.
 	ifAny([]string{"LS0tLS1CRUdJTi"}, format("private key", `LS0tLS1CRUdJTi[A-Za-z0-9+/=]{16,}`, 0, nil)),
+	// A secret key right after the id of its key, as the accessKeys.csv of the console writes it.
+	ifAny([]string{"AKIA", "ASIA"}, format("aws secret key",
+		`\b(?:AKIA|ASIA)[A-Z0-9]{16}[\s,;:|"']+([A-Za-z0-9/+]{40})(?:[^A-Za-z0-9/+=]|$)`, 1, nil)),
 	// The id of a long-term key (AKIA) or of temporary credentials (ASIA), and the like.
 	ifAny([]string{"AKIA", "ASIA", "ABIA", "ACCA"}, format("aws access key id", `\b(?:AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}\b`, 0, nil)),
 	// A secret key has no prefix of its own: 40 characters of base64 that only the name before
@@ -181,9 +184,10 @@ var redactors = []func(text string) string{
 	ifAny([]string{"sk-"}, format("openai key", `\bsk-(?:proj-|svcacct-|admin-)?([A-Za-z0-9_-]{20,})`, 0,
 		func(subs []string) bool { return random(subs[1]) })),
 	// The tokens of a bot, a user, an app, a workspace, a refresh (xoxe-, and xoxe. before the token
-	// it refreshes), and the tokens of an app.
+	// it refreshes), of the client and of the cookie of a browser (xoxc-, xoxd-, which may be
+	// percent-encoded), and the tokens of an app.
 	ifAny([]string{"xox", "xapp-"},
-		format("slack token", `\b(?:(?:xoxe\.)?xox[abeoprs]-[A-Za-z0-9-]{10,}|xapp-[0-9]-[A-Za-z0-9-]{10,})`, 0, nil)),
+		format("slack token", `\b(?:(?:xoxe\.)?xox[abcdeoprs]-[A-Za-z0-9%/+=-]{10,}|xapp-[0-9]-[A-Za-z0-9-]{10,})`, 0, nil)),
 	// The secret and restricted keys of live mode; those of test mode move no money and the
 	// publishable keys are public.
 	ifAny([]string{"k_live_"}, format("stripe key", `\b[rs]k_live_[A-Za-z0-9]{20,}`, 0, nil)),
@@ -191,8 +195,10 @@ var redactors = []func(text string) string{
 	// The access tokens of npm, granular or classic, which publish packages under the name of
 	// their owner.
 	ifAny([]string{"npm_"}, format("npm token", `\bnpm_[A-Za-z0-9]{36}\b`, 0, nil)),
-	// The tokens of a person, of a deployment and of a runner of GitLab.
-	ifAny([]string{"glpat-", "gldt-", "glrt-"}, format("gitlab token", `\bgl(?:pat|dt|rt)-[A-Za-z0-9_-]{20,}`, 0, nil)),
+	// The tokens of a person, of a deployment, of a runner, of a trigger, of a job, of a login by
+	// SSO, and the secrets of an OAuth application of GitLab.
+	ifAny([]string{"glpat-", "gldt-", "glrt-", "glptt-", "glcbt-", "glsoat-", "gloas-"},
+		format("gitlab token", `\bgl(?:pat|dt|rt|ptt|cbt|soat|oas)-[A-Za-z0-9_.-]{20,}`, 0, nil)),
 	// The access tokens of Hugging Face. Its prefix also starts names of code (hf_hub_download):
 	// only a long run of letters of both cases is a token.
 	ifAny([]string{"hf_"}, format("hugging face token", `\bhf_([A-Za-z0-9]{30,})`, 0,
@@ -202,6 +208,30 @@ var redactors = []func(text string) string{
 	ifAny([]string{"whsec_"}, format("webhook secret", `\bwhsec_[A-Za-z0-9+/=]{24,}`, 0, nil)),
 	// The secret of an OAuth client of Google, in the client_secret.json it downloads.
 	ifAny([]string{"GOCSPX-"}, format("google oauth secret", `\bGOCSPX-[A-Za-z0-9_-]{28}`, 0, nil)),
+	// The tokens and keys of more providers, each by its prefix: the access tokens of Google
+	// OAuth, the tokens of Vault (service, batch, recovery), SendGrid, PyPI, Docker Hub,
+	// DigitalOcean, Shopify, Linear, age, Postman, Atlassian, Bitbucket, Sentry, Grafana,
+	// Tailscale, Databricks.
+	ifAny([]string{"ya29."}, format("google oauth token", `\bya29\.[A-Za-z0-9_-]{20,}`, 0, nil)),
+	ifAny([]string{"hvs.", "hvb.", "hvr."}, format("vault token", `\bhv[sbr]\.[A-Za-z0-9_-]{20,}`, 0, nil)),
+	ifAny([]string{"SG."}, format("sendgrid key", `\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}`, 0, nil)),
+	ifAny([]string{"pypi-AgE"}, format("pypi token", `\bpypi-AgE[A-Za-z0-9_-]{20,}`, 0, nil)),
+	ifAny([]string{"dckr_pat_"}, format("docker token", `\bdckr_pat_[A-Za-z0-9_-]{20,}`, 0, nil)),
+	ifAny([]string{"_v1_"}, format("digitalocean token", `\bdo[opr]_v1_[A-Za-z0-9]{20,}`, 0, nil)),
+	ifAny([]string{"shpat_", "shpss_", "shpca_", "shppa_"}, format("shopify token", `\bshp(?:at|ss|ca|pa)_[A-Za-z0-9]{20,}`, 0, nil)),
+	ifAny([]string{"lin_api_"}, format("linear key", `\blin_api_[A-Za-z0-9]{20,}`, 0, nil)),
+	ifAny([]string{"AGE-SECRET-KEY-1"}, format("age key", `\bAGE-SECRET-KEY-1[A-Z0-9]{20,}`, 0, nil)),
+	ifAny([]string{"PMAK-"}, format("postman key", `\bPMAK-[A-Za-z0-9-]{20,}`, 0, nil)),
+	ifAny([]string{"ATATT3"}, format("atlassian token", `\bATATT3[A-Za-z0-9_=-]{20,}`, 0, nil)),
+	ifAny([]string{"ATBB"}, format("bitbucket token", `\bATBB[A-Za-z0-9]{20,}`, 0, nil)),
+	ifAny([]string{"sntrys_", "sntryu_"}, format("sentry token", `\bsntry[su]_[A-Za-z0-9+/=_.-]{20,}`, 0, nil)),
+	ifAny([]string{"glsa_", "glc_"}, format("grafana token", `\bgl(?:sa|c)_[A-Za-z0-9_+/=-]{20,}`, 0, nil)),
+	ifAny([]string{"tskey-"}, format("tailscale key", `\btskey-[A-Za-z0-9-]{20,}`, 0, nil)),
+	ifAny([]string{"dapi"}, format("databricks token", `\bdapi[a-f0-9]{32}(?:-[0-9]+)?\b`, 0, nil)),
+	// The signature of a signed URL of Azure, S3 or Cloud Storage, and the session token of S3:
+	// whoever has the URL reads or writes what it names until it expires.
+	ifAnyFold([]string{"sig=", "-signature=", "-security-token="}, format("url signature",
+		`(?i)[?&](?:sig|x-amz-signature|x-amz-security-token|x-goog-signature)=([^&\s"'#<>]+)`, 1, nil)),
 	// The URL of a webhook of Slack or of Discord is its own secret: whoever has it posts to the
 	// channel. The whole URL goes, its path holding the secret.
 	ifAny([]string{"hooks.slack.com/"},
