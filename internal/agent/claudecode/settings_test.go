@@ -218,7 +218,10 @@ func TestSettingUpInstallsTheHooksTheServerAndTurnsTheMemoryOff(t *testing.T) {
       }
     ]
   },
-  "autoMemoryEnabled": false
+  "autoMemoryEnabled": false,
+  "env": {
+    "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"
+  }
 }
 `, read(t, h.settings))
 	assert.Equal(t, map[string]any{"remember": rememberServer}, servers(t, h.config))
@@ -234,7 +237,7 @@ func TestSettingUpKeepsEverythingElse(t *testing.T) {
 	settings := read(t, h.settings)
 	assert.True(t, strings.HasPrefix(settings, "{\n  \"model\": \"opus\",\n  \"autoMemoryEnabled\": false,\n  \"permissions\": {"), settings)
 	assert.Contains(t, settings, `"command": "check-edit && echo <ok>"`)
-	assert.Contains(t, settings, `"LEVEL": 1.50`)
+	assert.Contains(t, settings, "\"env\": {\n    \"LEVEL\": 1.50,\n    \"CLAUDE_CODE_DISABLE_AUTO_MEMORY\": \"1\"\n  }")
 	assert.Less(t, strings.Index(settings, `"say done"`), strings.Index(settings, `hook turn-end`), "the hook of the user runs first")
 	assert.Less(t, strings.Index(settings, `"PreToolUse"`), strings.Index(settings, `"SessionStart"`))
 	assert.Equal(t, []string{"garden-docs", "remember"}, slices.Sorted(maps.Keys(servers(t, h.config))))
@@ -252,17 +255,117 @@ func TestTheMemoryAlreadyOffStaysOff(t *testing.T) {
 	assert.Equal(t, settings, read(t, h.settings)) //nolint:testifylint // the bytes: nothing else moved
 }
 
+// variables returns the env of the settings of Claude Code.
+func variables(t *testing.T, settings string) map[string]any {
+	t.Helper()
+	var content struct {
+		Env map[string]any `json:"env"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(read(t, settings)), &content))
+	return content.Env
+}
+
+func TestTheVariableOfTheMemoryTurnsItOffAndIsPutBack(t *testing.T) {
+	for _, c := range []struct {
+		settings string
+		env      map[string]any
+	}{
+		{
+			settings: "{\n  \"autoMemoryEnabled\": false\n}\n",
+			env:      map[string]any{"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},
+		},
+		{
+			settings: "{\n  \"env\": {}\n}\n",
+			env:      map[string]any{"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},
+		},
+		{
+			settings: "{\n  \"env\": {\n    \"LEVEL\": \"1\"\n  },\n  \"model\": \"opus\"\n}\n",
+			env:      map[string]any{"LEVEL": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},
+		},
+		{
+			settings: "{\n  \"env\": {\n    \"CLAUDE_CODE_DISABLE_AUTO_MEMORY\": \"0\",\n    \"LEVEL\": \"1\"\n  }\n}\n",
+			env:      map[string]any{"LEVEL": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},
+		},
+		{
+			settings: "{\n  \"env\": {\n    \"CLAUDE_CODE_DISABLE_AUTO_MEMORY\": \"1\"\n  }\n}\n",
+			env:      map[string]any{"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},
+		},
+	} {
+		h := newHome(t)
+		write(t, h.settings, c.settings)
+
+		h.setup(t, program)
+		assert.Equal(t, c.env, variables(t, h.settings), c.settings)
+		h.remove(t)
+
+		assert.Equal(t, c.settings, read(t, h.settings), "nothing else moved") //nolint:testifylint // the bytes
+	}
+}
+
+// asASetupWithoutTheVariable leaves the memory off as a setup that knew only autoMemoryEnabled
+// left it, in the settings and in the record.
+func (h home) asASetupWithoutTheVariable(t *testing.T) {
+	t.Helper()
+	const variable = ",\n    \"CLAUDE_CODE_DISABLE_AUTO_MEMORY\": \"1\""
+	settings := read(t, h.settings)
+	require.Equal(t, 1, strings.Count(settings, variable))
+	write(t, h.settings, strings.Replace(settings, variable, "", 1))
+	path := filepath.Join(h.folders.State, "claude-code.json")
+	var rec map[string]any
+	require.NoError(t, json.Unmarshal([]byte(read(t, path)), &rec))
+	keys := rec["keys"].([]any)
+	rec["keys"] = slices.DeleteFunc(keys, func(key any) bool {
+		return key.(map[string]any)["path"].([]any)[0] == "env"
+	})
+	require.Len(t, rec["keys"], len(keys)-1)
+	data, err := json.Marshal(rec)
+	require.NoError(t, err)
+	write(t, path, string(data))
+}
+
+func TestSettingUpAgainTurnsOffTheMemoryAnOlderSetupLeftToTheEnvironment(t *testing.T) {
+	h := newHome(t)
+	write(t, h.settings, userSettings)
+	h.setup(t, program)
+	fresh := read(t, h.settings)
+	h.asASetupWithoutTheVariable(t)
+
+	change := h.setup(t, program)
+	again := h.setup(t, program)
+
+	assert.Equal(t, agent.Change{Files: []string{h.settings}}, change)
+	assert.Equal(t, fresh, read(t, h.settings)) //nolint:testifylint // the bytes: nothing else moved
+	assert.False(t, again.Changed())
+	h.remove(t)
+	assert.Equal(t, userSettings, read(t, h.settings)) //nolint:testifylint // the bytes: nothing else moved
+}
+
+func TestSettingUpRefusesAnEnvThatIsNotAnObject(t *testing.T) {
+	h := newHome(t)
+	const settings = `{"env": ["CLAUDE_CODE_DISABLE_AUTO_MEMORY=1"]}`
+	write(t, h.settings, settings)
+
+	_, err := h.agent.Setup(t.Context(), agent.SetupOptions{Program: program})
+
+	require.ErrorIs(t, err, agent.ErrInvalidSettings)
+	assert.Equal(t, settings, read(t, h.settings)) //nolint:testifylint // the bytes: the file is left as it is
+	_, err = os.Stat(h.folders.State)
+	assert.ErrorIs(t, err, os.ErrNotExist, "nothing was recorded")
+}
+
 func TestWhatTheUserChangedSinceSetupIsTheirs(t *testing.T) {
 	h := newHome(t)
 	write(t, h.settings, userSettings)
 	write(t, h.config, userConfig)
 	h.setup(t, program)
-	write(t, h.settings, strings.Replace(read(t, h.settings), `"autoMemoryEnabled": false`, `"autoMemoryEnabled": "later"`, 1))
+	settings := strings.Replace(read(t, h.settings), `"autoMemoryEnabled": false`, `"autoMemoryEnabled": "later"`, 1)
+	write(t, h.settings, strings.Replace(settings, `"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"`, `"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "0"`, 1))
 	write(t, h.config, strings.Replace(read(t, h.config), program, "/opt/other/bin/server", 1))
 
 	h.remove(t)
 
 	assert.Contains(t, read(t, h.settings), `"autoMemoryEnabled": "later"`)
+	assert.Equal(t, map[string]any{"LEVEL": 1.5, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "0"}, variables(t, h.settings))
 	assert.Contains(t, read(t, h.config), `"/opt/other/bin/server"`)
 	assert.NotContains(t, read(t, h.settings), "hook session-start")
 }
@@ -406,7 +509,8 @@ func TestRemovingWithoutTheRecordRemovesWhatIsRemembers(t *testing.T) {
 	change := h.remove(t)
 
 	assert.Equal(t, agent.Change{Files: []string{h.settings, h.config}}, change)
-	assert.JSONEq(t, `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}, "autoMemoryEnabled": false}`, read(t, h.settings))
+	assert.JSONEq(t, `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}, "autoMemoryEnabled": false, `+
+		`"env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}}`, read(t, h.settings))
 	assert.Empty(t, servers(t, h.config))
 }
 
