@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -61,7 +62,7 @@ func openNotes(t *testing.T, schema string) (*sql.DB, store.Store, int64) {
 	db := sqlitetest.Open(t)
 	_, err := db.ExecContext(t.Context(), schema)
 	require.NoError(t, err)
-	return db, sqlite.New(db), sqlitetest.AddPerson(t, db, "owner")
+	return db, sqlite.New(db, zerolog.Nop()), sqlitetest.AddPerson(t, db, "owner")
 }
 
 // kindOf returns the kind of the record id names among those of personID in s.
