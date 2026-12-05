@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -52,18 +53,33 @@ func (c Cleaner) clean(text string, budget int) string {
 	return trim(c.filter.Redact(text), budget)
 }
 
-// redactJSON redacts text as JSON when it is a JSON object, array or string, and as a text
-// otherwise. Each string of the JSON is redacted on its own, decoded: a secret its escapes hide from
-// the filter, layer upon layer when a tool prints the JSON a command printed, is then plain. Its
-// strings are read together as well, in their order, for a secret they split (redactStrings). The
-// JSON encoded again is redacted whole, for the secrets only their names say ("password": "x").
+// redactJSON redacts text as JSON when it is a JSON object, array or string, and line by line
+// otherwise, each line that is a JSON object or an array as JSON (a log of JSON, the output of
+// jq -c), the others as a text. Each string of the JSON is redacted on its own, decoded: a
+// secret its escapes hide from the filter, layer upon layer when a tool prints the JSON a command
+// printed, is then plain. Its strings are read together as well, in their order, for a secret
+// they split (redactStrings). The JSON encoded again is redacted whole, for the secrets only their
+// names say ("password": "x").
 func (c Cleaner) redactJSON(text string) string {
-	if start := strings.TrimLeft(text, " \t\r\n"); start == "" || strings.IndexByte(`{["`, start[0]) < 0 {
-		return c.filter.Redact(text)
+	redacted, _ := c.redactAsJSON(text)
+	return redacted
+}
+
+// redactAsJSON redacts text as redactJSON does, and says whether it read some of it as JSON.
+func (c Cleaner) redactAsJSON(text string) (string, bool) {
+	if holdsJSON(text) {
+		if redacted, ok := c.redactJSONValue(text); ok {
+			return redacted, true
+		}
 	}
+	return c.redactJSONLines(text)
+}
+
+// redactJSONValue redacts text as JSON, or returns false when it is not one JSON value.
+func (c Cleaner) redactJSONValue(text string) (string, bool) {
 	pieces, ok := readJSON(text)
 	if !ok {
-		return c.filter.Redact(text)
+		return "", false
 	}
 	var values []string
 	for _, p := range pieces {
@@ -91,7 +107,53 @@ func (c Cleaner) redactJSON(text string) string {
 			out.WriteString("null")
 		}
 	}
-	return c.filter.Redact(out.String())
+	return c.filter.Redact(out.String()), true
+}
+
+// redactJSONLines redacts each line of text that is a JSON object or array as JSON, behind the
+// prefix a line may have, which stays as it is, then the whole text, those lines redacted, as a
+// text: a secret over several lines (a private key, a name on a line and its value on the next)
+// stays whole, whichever lines are JSON. It says whether a line was JSON.
+func (c Cleaner) redactJSONLines(text string) (string, bool) {
+	var b strings.Builder
+	last := 0
+	for start := 0; start < len(text); {
+		end := strings.IndexByte(text[start:], '\n') + 1
+		if end == 0 {
+			end = len(text)
+		} else {
+			end += start
+		}
+		line := strings.TrimRight(text[start:end], "\r\n")
+		if from := jsonStart(line); from >= 0 {
+			if redacted, ok := c.redactJSONValue(line[from:]); ok {
+				b.WriteString(text[last : start+from])
+				b.WriteString(redacted)
+				last = start + len(line)
+			}
+		}
+		start = end
+	}
+	if last == 0 {
+		return c.filter.Redact(text), false
+	}
+	b.WriteString(text[last:])
+	return c.filter.Redact(b.String()), true
+}
+
+// jsonLinePrefix is what may come before a line of JSON: blanks, the number of the line as cat -n,
+// a read or a search prints it (2\t, 2→, 2:, app.log:2:), or the name of the service of a log of
+// compose (web-1  | ).
+var jsonLinePrefix = regexp.MustCompile(`^[ \t]*(?:(?:[^\s:]+[:-])?[0-9]+[\t:→-]|[A-Za-z0-9_.-]+[ \t]*\|)?[ \t]*$`)
+
+// jsonStart returns where the JSON object or array a line may hold starts, at its first brace or
+// bracket behind its prefix, or -1 when it holds none there.
+func jsonStart(line string) int {
+	from := strings.IndexAny(line, "{[")
+	if from < 0 || from > 0 && !jsonLinePrefix.MatchString(line[:from]) {
+		return -1
+	}
+	return from
 }
 
 // piece is a token of a JSON as redactJSON reads it: what comes before it, a comma or a colon, and
@@ -153,16 +215,18 @@ func readJSON(text string) ([]piece, bool) {
 // it read otherwise takes what it read together, through the last, the strings between are left
 // empty, and the last keeps what follows.
 func (c Cleaner) redactStrings(texts []string) []string {
-	// The filter reads together each string as it is, but a string that holds JSON, which goes
-	// redacted as JSON already: the filter only takes more from what a string lost on its own.
+	// The filter reads together each string as it is, but a string read as JSON, whole or some of
+	// its lines, which goes redacted already: the filter only takes more from what a string lost on
+	// its own.
 	redacted := make([]string, len(texts))
 	together := make([]string, len(texts))
 	alone := make([]string, len(texts))
 	filled := 0
 	for i, text := range texts {
-		redacted[i] = c.redactString(text)
+		var asJSON bool
+		redacted[i], asJSON = c.redactAsJSON(text)
 		together[i], alone[i] = text, redacted[i]
-		if holdsJSON(text) {
+		if asJSON {
 			together[i], alone[i] = redacted[i], c.filter.Redact(redacted[i])
 		}
 		if text != "" {
@@ -227,17 +291,8 @@ func commonSuffix(a, b string) int {
 	return n
 }
 
-// redactString redacts a string of a JSON: as JSON when it holds an object, an array or a string
-// (what a command printed in JSON), as a text otherwise.
-func (c Cleaner) redactString(text string) string {
-	if holdsJSON(text) {
-		return c.redactJSON(text)
-	}
-	return c.filter.Redact(text)
-}
-
-// holdsJSON says whether a string of a JSON holds an object, an array or a string, which
-// redactString redacts as JSON.
+// holdsJSON says whether text starts an object, an array or a string, which redactAsJSON reads as
+// one JSON value first.
 func holdsJSON(text string) bool {
 	start := strings.TrimLeft(text, " \t\r\n")
 	return start != "" && strings.IndexByte(`{["`, start[0]) >= 0
