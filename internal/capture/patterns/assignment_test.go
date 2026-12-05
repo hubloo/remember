@@ -388,3 +388,17 @@ func TestRedactTheBlockScalarOfASecretName(t *testing.T) {
 		{"a description", "description: |\n  Rotate the password monthly.\n", "description: |\n  Rotate the password monthly.\n"},
 	})
 }
+
+func TestRedactKeepsTheVerdictsOfGoTest(t *testing.T) {
+	keeps := []string{
+		"--- PASS: TestRedactTheValueBesideASecretName/the_env_of_a_kubernetes_container (0.00s)",
+		"    --- PASS: TestQueue/appends_of_processes_keep_every_record (0.12s)",
+		"--- SKIP: TestRemote/needs_a_network (0.00s)",
+	}
+	cases := make([]redacts, len(keeps))
+	for i, text := range keeps {
+		cases[i] = redacts{name: text, text: text, want: text}
+	}
+	runRedacts(t, cases)
+	runLeaks(t, []leak{{"a pass of a configuration", "user: app\npass: hunter2/xyz\n", "hunter2/xyz"}})
+}
