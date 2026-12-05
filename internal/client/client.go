@@ -3,7 +3,7 @@
 // this machine is paired with over mutual TLS, as the pairing in the folder of the client says, or
 // the server of this very machine over its Unix socket when the machine is paired with none. It
 // speaks the API of docs/api.md, in JSON unless told to speak protobuf, and reads the version of
-// the server before its first call.
+// the server before its first call, unless told an earlier client did.
 package client
 
 import (
@@ -71,9 +71,10 @@ var (
 //
 // A call fails with ErrUnreachable only when nothing reached the server; with an *Error, which
 // wraps the sentinel of its code, when the server answered one; with ErrIncompatibleAPI when the
-// server does not serve APIVersion, which the first call of a Client reads. Any other failure, an
-// answer that never came among them, may have happened after the server did its work. An error
-// says what failed, never what was asked nor answered, and a Client logs nothing.
+// server does not serve APIVersion, which the first call of a Client reads unless WithVersionChecked
+// says an earlier one did. Any other failure, an answer that never came among them, may have
+// happened after the server did its work. An error says what failed, never what was asked nor
+// answered, and a Client logs nothing.
 //
 // A Client is safe for concurrent use.
 type Client interface {
