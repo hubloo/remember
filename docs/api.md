@@ -73,14 +73,14 @@ their comments are its documentation; how it changes without breaking an older p
 | `POST /v1/join`                             | `PairingService.Join`        | network         | pairs a machine with a pairing code                                                    |
 | `POST /v1/admin/pairings`                   | `AdminService.CreatePairing` | socket          | makes a pairing code for the owner or another person                                   |
 | `GET /v1/admin/people`                      | `AdminService.ListPeople`    | socket          | the people and their machines                                                          |
-| `DELETE /v1/admin/machines/{machine_id}`    | `AdminService.RemoveMachine` | socket          | forgets the key of a machine                                                           |
+| `DELETE /v1/admin/machines/{machine_id}`    | `AdminService.RemoveMachine` | socket          | removes a machine, whose key never pairs again                                         |
 | `POST /v1/admin/restore`                    | `AdminService.Restore`       | socket          | writes records into the memory of a person with their original dates                   |
 
 ## The limits
 
 | What                     | Limit                                                                   |
 | ------------------------ | ----------------------------------------------------------------------- |
-| A pairing code           | expires 10 minutes after it is made                                     |
+| A pairing code           | expires 10 minutes after it is made, burnt by its fifth wrong secret    |
 | `POST /v1/join`          | 64 KiB, and 10 a minute per client address (`RATE_LIMITED`)             |
 | `POST /v1/turns`         | 4 MiB and 100 turns per request, 1 MiB per turn                         |
 | `POST /v1/recalls`       | 256 KiB; `session_so_far` holds the last 5 messages of the user at most |
@@ -135,9 +135,9 @@ the first 100 of a request are in neither list, sent again with the next batch.
    time the server returns it.
 2. The code is `remember1:` followed by the base64url, without padding, of a `PairingCode`: the
    address of the server (its public URL), its network mode, in `mtls` the key id of the key of its
-   certificate, the identifier of the code and a secret of 32 random bytes. It serves once and
-   expires 10 minutes after it is made; the server keeps the SHA-256 of the secret alone, and never
-   logs the code.
+   certificate, the identifier of the code, 16 random bytes in base64url, and a secret of 32 random
+   bytes. It serves once, expires 10 minutes after it is made, and is burnt by its fifth wrong
+   secret; the server keeps the SHA-256 of the secret alone, and never logs the code.
 3. `remember join <code>` makes the key of the machine (P-256) and a self-signed certificate of it.
    In `mtls`, it presents that certificate and checks that the certificate of the server holds the
    key the code pins before it sends anything; in `cloudflare`, where Cloudflare presents its own
@@ -146,10 +146,16 @@ the first 100 of a request are in neither list, sent again with the next batch.
    public key.
 4. The server refuses a request that is not valid as it is (`INVALID_ARGUMENT`), such as one whose
    public key is not a P-256 one, before it looks at the code. It compares the SHA-256 of the
-   secret with the hash it keeps, in constant time, and in `mtls` the public key with the key of
-   the client certificate. A code unknown, used or expired, a wrong secret and a key that is not
-   the certificate's are refused alike (`PAIRING_REFUSED`); a join that succeeds consumes the code,
-   registers the key for the person, and answers the person and the machine.
+   secret with the hash it keeps, in constant time, and the public key with the key the transport
+   proved the machine holds, in `mtls` the key of the client certificate: a join whose transport
+   proved no key, whatever the mode, is refused. A code unknown, used, expired or burnt, a wrong
+   secret and a key the transport did not prove are refused alike (`PAIRING_REFUSED`), so that
+   nobody learns which. A key registered already, or removed, is refused too (`PAIRING_REFUSED`),
+   with a message that says so: only the holder of the right secret, whose transport proved the
+   key, learns it. A join that succeeds consumes the code, registers the key for the person, and
+   answers the person and the machine.
+5. A machine removed is refused at its next request, and its key never pairs again, since it may be
+   in the wrong hands: the machine joins again with a new key.
 
 A public key travels as the DER of its SubjectPublicKeyInfo. Its key id is the SHA-256 of that DER,
 in base64url without padding.
