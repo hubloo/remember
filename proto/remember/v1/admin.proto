@@ -35,6 +35,12 @@ service AdminService {
   rpc RemoveMachine(RemoveMachineRequest) returns (RemoveMachineResponse) {
     option (google.api.http) = {delete: "/v1/admin/machines/{machine_id}"};
   }
+  // GetStatus tells how the server stands: whether its embedder is ready, and how far the files it
+  // fetches once to run it stand while it fetches them. remember install shows it once the server
+  // starts, until the embedder is ready.
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse) {
+    option (google.api.http) = {get: "/v1/admin/status"};
+  }
   // Restore writes records into the memory of a person with their original dates: to bring a
   // memory from another tool or another server, in batches of 500 records and 8 MiB at most
   // (PAYLOAD_TOO_LARGE beyond). The records of a request land together, or none does. A record the
@@ -140,4 +146,39 @@ message RestoreResponse {
   // The id of each record, in the order of the request: a new one, or the one of the record the
   // memory held already.
   repeated uint64 ids = 1;
+}
+
+// GetStatusRequest asks how the server stands.
+message GetStatusRequest {}
+
+// GetStatusResponse is how the server stands.
+message GetStatusResponse {
+  // The embedder of the server.
+  EmbedderStatus embedder = 1;
+}
+
+// EmbedderStatus is where the embedder of the server stands. Until it is ready, the search of the
+// memory uses the words alone.
+message EmbedderStatus {
+  // The model it runs, such as bge-m3.
+  string model = 1;
+  // Whether it embeds now.
+  bool ready = 2;
+  // Why it is not ready: what failed last, or what keeps it from ever being ready; empty while it
+  // gets ready the first time, and once it is.
+  string error = 3;
+  // When it tries again after its error; unset when it does not.
+  google.protobuf.Timestamp retry_at = 4;
+  // The files it fetches now, once each: the model and the runtime that runs it.
+  repeated Download downloads = 5;
+}
+
+// Download is how far the fetch of a file stands.
+message Download {
+  // The file, by its path in the downloads folder of the server.
+  string path = 1;
+  // The bytes fetched so far.
+  int64 done_bytes = 2;
+  // The bytes of the whole file.
+  int64 total_bytes = 3;
 }
