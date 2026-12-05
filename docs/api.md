@@ -76,7 +76,6 @@ their comments are its documentation; how it changes without breaking an older p
 | `POST /v1/admin/pairings`                   | `AdminService.CreatePairing`  | socket          | makes a pairing code for the owner or another person                                   |
 | `GET /v1/admin/people`                      | `AdminService.ListPeople`     | socket          | the people and their machines                                                          |
 | `DELETE /v1/admin/machines/{machine_id}`    | `AdminService.RemoveMachine`  | socket          | removes a machine, whose key never pairs again                                         |
-| `GET /v1/admin/status`                      | `AdminService.GetStatus`      | socket          | how the server stands: whether its embedder is ready, the files it fetches             |
 | `POST /v1/admin/restore`                    | `AdminService.Restore`        | socket          | writes records into the memory of a person with their original dates                   |
 
 ## The limits
@@ -108,13 +107,10 @@ turns past the first 100 of a request are in neither list, sent again with the n
 - **The MCP server of a session** (`remember mcp`): its tools `search` and `get` call the routes
   of the same names; `remember` calls `POST /v1/remember`, or `POST /v1/forget` to forget. A
   search in a project the memory does not know lists the projects from `GET /v1/projects`.
-- **The commands**: `remember join` calls `POST /v1/join`; `remember pair`, `remember users` and
-  `remember restore` call the routes of the administration, on the server's machine;
-  `remember install` asks `GET /v1/admin/status` each second until the embedder is ready.
-- **`remember restore <file>`** reads a `RestoredRecord` in JSON on each line of the file and sends
-  them in batches within the limits of the route, the owner's memory unless `--person` names
-  another. The records a `replaced_by_ref` links go in the same batch. A failed batch says the line
-  to go on from (`--from`); a restore run again from the start writes nothing twice.
+- **The commands**: `remember join` calls `POST /v1/join`; `remember status` calls
+  `GET /v1/version`; `remember search`, `get`, `remember` and `forget` call the routes the tools of
+  the MCP server call, in the project of the working folder; `remember pair`, `remember users` and
+  the restore call the routes of the administration, on the server's machine.
 
 ## Turns and sessions
 
