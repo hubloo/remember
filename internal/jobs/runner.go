@@ -41,8 +41,13 @@ type clock interface {
 	After(d time.Duration) <-chan time.Time
 }
 
-// errPanicked is the failure of an item whose run panicked.
-var errPanicked = errors.New("JOB_PANICKED")
+var (
+	// errPanicked is the failure of an item whose run panicked.
+	errPanicked = errors.New("JOB_PANICKED")
+	// errUnfinished is the failure the runner counts as an item begins to run, and replaces with
+	// how the run ended: an item whose run never ended took the server down with it.
+	errUnfinished = errors.New("JOB_UNFINISHED")
+)
 
 // workName is the form of the name of a work: lowercase words joined by dots or hyphens.
 var workName = regexp.MustCompile(`^[a-z0-9]+([.-][a-z0-9]+)*$`)
@@ -69,7 +74,7 @@ type lane struct {
 	wake    <-chan struct{}
 	// ended receives the end of each item the lane runs, never more than it has workers.
 	ended   chan ended
-	running map[string]struct{}
+	running map[string]*inFlight
 	// attempts are those of the ledger, read when the lane begins; nil until then.
 	attempts map[string]Attempts
 	// heldUntil is when the outage that holds the lane may be over; outages counts the outages in
@@ -78,11 +83,19 @@ type lane struct {
 	outages   int
 }
 
-// waiting returns how many items of l wait for their next try.
+// inFlight is what a lane knows of an item that runs.
+type inFlight struct {
+	// before are the attempts of the item before its run, which an outage or the stop puts back;
+	// failed tells whether it had any.
+	before Attempts
+	failed bool
+}
+
+// waiting returns how many items of l wait for their next try, those that run aside.
 func (l *lane) waiting() int {
 	n := 0
-	for _, a := range l.attempts {
-		if !a.SetAside() {
+	for key, a := range l.attempts {
+		if _, running := l.running[key]; !running && !a.SetAside() {
 			n++
 		}
 	}
@@ -118,7 +131,7 @@ func newRunner(works []registration, w *waker, ledger Ledger, c clock, log zerol
 			workers: reg.workers,
 			wake:    w.signal(name),
 			ended:   make(chan ended, reg.workers),
-			running: make(map[string]struct{}, reg.workers),
+			running: make(map[string]*inFlight, reg.workers),
 		})
 	}
 	return r, nil
@@ -187,7 +200,7 @@ func (r *runner) step(ctx, runs context.Context, l *lane) time.Duration {
 		return l.heldUntil.Sub(now)
 	}
 	if l.attempts == nil {
-		if err := r.load(ctx, l); err != nil {
+		if err := r.load(ctx, l, now); err != nil {
 			if ctx.Err() == nil {
 				r.log.Error().Err(err).Str("work", l.name).Msg("read the attempts of a work")
 			}
@@ -217,7 +230,7 @@ func (r *runner) step(ctx, runs context.Context, l *lane) time.Duration {
 			return pollEvery
 		}
 		if r.ready(l, key, now) {
-			r.launch(runs, l, key)
+			r.launch(runs, l, key, now)
 			free--
 		}
 	}
@@ -228,14 +241,19 @@ func (r *runner) SetAside(ctx context.Context) ([]Attempts, error) {
 	return r.ledger.SetAside(ctx)
 }
 
-// load reads the attempts of the items of l, which a restart left.
-func (r *runner) load(ctx context.Context, l *lane) error {
+// load reads the attempts of the items of l, which a restart left. An item whose last run was its
+// last try and never ended is set aside: it took the server down with it.
+func (r *runner) load(ctx context.Context, l *lane, now time.Time) error {
 	listed, err := r.ledger.List(ctx, l.name)
 	if err != nil {
 		return err
 	}
 	l.attempts = make(map[string]Attempts, len(listed))
 	for _, a := range listed {
+		if !a.SetAside() && a.Count >= MaxAttempts {
+			a.SetAsideAt = now
+			r.keep(ctx, a)
+		}
 		l.attempts[a.Key] = a
 	}
 	return nil
@@ -254,9 +272,22 @@ func (r *runner) forgetGone(ctx context.Context, l *lane, keys []string) {
 			continue
 		}
 		delete(l.attempts, key)
-		if err := r.ledger.Clear(ctx, l.name, key); err != nil {
-			r.log.Error().Err(err).Str("work", l.name).Str("key", key).Msg("clear the attempts of an item")
-		}
+		r.clear(ctx, l, key)
+	}
+}
+
+// keep keeps a in the ledger. A ledger that fails is logged, and the runner goes on with what it
+// holds in memory, which a restart loses.
+func (r *runner) keep(ctx context.Context, a Attempts) {
+	if err := r.ledger.Put(ctx, a); err != nil {
+		r.log.Error().Err(err).Str("work", a.Work).Str("key", a.Key).Msg("keep the attempts of an item")
+	}
+}
+
+// clear forgets the attempts of the item key of l in the ledger, logging a ledger that fails.
+func (r *runner) clear(ctx context.Context, l *lane, key string) {
+	if err := r.ledger.Clear(ctx, l.name, key); err != nil {
+		r.log.Error().Err(err).Str("work", l.name).Str("key", key).Msg("clear the attempts of an item")
 	}
 }
 
@@ -273,17 +304,31 @@ func (r *runner) ready(l *lane, key string, now time.Time) bool {
 // nextTry returns how long until the next try of an item of l that failed, pollEvery at most.
 func (r *runner) nextTry(l *lane, now time.Time) time.Duration {
 	wait := pollEvery
-	for _, a := range l.attempts {
-		if until := a.NextAt.Sub(now); !a.SetAside() && until > 0 && until < wait {
+	for key, a := range l.attempts {
+		if _, running := l.running[key]; running || a.SetAside() {
+			continue
+		}
+		if until := a.NextAt.Sub(now); until > 0 && until < wait {
 			wait = until
 		}
 	}
 	return wait
 }
 
-// launch runs the item key of l with the context runs.
-func (r *runner) launch(runs context.Context, l *lane, key string) {
-	l.running[key] = struct{}{}
+// launch runs the item key of l with the context runs. It counts the run as a failure before it
+// begins, which its end replaces: an item that takes the server down with it, a native crash or
+// the memory of the machine run out, is counted all the same, and set aside after MaxAttempts
+// restarts rather than taking the server down for good.
+func (r *runner) launch(runs context.Context, l *lane, key string, now time.Time) {
+	before, failed := l.attempts[key]
+	a := before
+	a.Work, a.Key = l.name, key
+	a.Count++
+	a.Error = errUnfinished.Error()
+	a.NextAt = now.Add(backoff(a.Count))
+	l.attempts[key] = a
+	r.keep(context.WithoutCancel(runs), a)
+	l.running[key] = &inFlight{before: before, failed: failed}
 	go func() { l.ended <- ended{key: key, err: r.run(runs, l, key)} }()
 }
 
@@ -314,22 +359,36 @@ func (r *runner) run(ctx context.Context, l *lane, key string) (err error) {
 }
 
 // end records how the run of an item of l ended, runs being the context it ran with. An item that
-// failed once runs was cancelled met the stop, not a fault of its own, and is not counted. The
-// ledger records the end of the others even once runs is cancelled.
+// failed once runs was cancelled met the stop, not a fault of its own, and an outage is none
+// either: both get back the attempts they had before their run. The ledger records the end of an
+// item even once runs is cancelled.
 func (r *runner) end(runs context.Context, l *lane, e ended) {
+	run := l.running[e.key]
 	delete(l.running, e.key)
-	if e.err != nil && runs.Err() != nil {
-		return
-	}
 	ctx := context.WithoutCancel(runs)
 	switch {
 	case e.err == nil:
 		r.succeeded(ctx, l, e.key)
+	case runs.Err() != nil:
+		r.restore(ctx, l, e.key, run)
 	case errors.Is(e.err, ErrLater):
+		r.restore(ctx, l, e.key, run)
 		r.hold(l, e, r.clock.Now())
 	default:
 		r.failed(ctx, l, e, r.clock.Now())
 	}
+}
+
+// restore gives the item key of l back the attempts it had before its run, which counted for
+// nothing.
+func (r *runner) restore(ctx context.Context, l *lane, key string, run *inFlight) {
+	if run.failed {
+		l.attempts[key] = run.before
+		r.keep(ctx, run.before)
+		return
+	}
+	delete(l.attempts, key)
+	r.clear(ctx, l, key)
 }
 
 // hold stops l from starting items until the outage an item met may be over, without counting it
@@ -349,30 +408,21 @@ func (r *runner) hold(l *lane, e ended, now time.Time) {
 // any, is over.
 func (r *runner) succeeded(ctx context.Context, l *lane, key string) {
 	l.outages, l.heldUntil = 0, time.Time{}
-	if _, failed := l.attempts[key]; !failed {
-		return
-	}
 	delete(l.attempts, key)
-	if err := r.ledger.Clear(ctx, l.name, key); err != nil {
-		r.log.Error().Err(err).Str("work", l.name).Str("key", key).Msg("clear the attempts of an item")
-	}
+	r.clear(ctx, l, key)
 }
 
-// failed counts a failure of an item: it runs again once its backoff has passed, or never once it
-// failed MaxAttempts times.
+// failed records how the run of an item failed, counted as it began: the item runs again once
+// its backoff has passed, or never once it failed MaxAttempts times.
 func (r *runner) failed(ctx context.Context, l *lane, e ended, now time.Time) {
 	a := l.attempts[e.key]
-	a.Work, a.Key = l.name, e.key
-	a.Count++
 	a.Error = code(e.err)
 	a.NextAt = now.Add(backoff(a.Count))
 	if a.Count >= MaxAttempts {
 		a.SetAsideAt = now
 	}
 	l.attempts[e.key] = a
-	if err := r.ledger.Put(ctx, a); err != nil {
-		r.log.Error().Err(err).Str("work", l.name).Str("key", e.key).Msg("keep the attempts of an item")
-	}
+	r.keep(ctx, a)
 	// The code alone: the text of the error could hold what the item holds.
 	if a.SetAside() {
 		r.log.Error().Str("work", l.name).Str("key", e.key).Str("error", a.Error).Int("attempts", a.Count).
