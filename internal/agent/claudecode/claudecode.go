@@ -72,17 +72,22 @@ type hook struct {
 	// local says that the hook, told by localFlag, does the work of its moment on the machine
 	// alone, which the hook of the same event the agent does not wait for completes.
 	local bool
+	// watch says that the hook, told by watchFlag, watches the recall it starts until it is ready,
+	// within the timeout of its handler.
+	watch bool
 }
 
 // hooks are the hooks Setup installs, at the events of Claude Code. The agent waits for neither the
-// recall a message starts nor the end of a session: all they do is send to the server, which a
+// recall a message starts nor the end of a session: all they do is talk to the server, which a
 // server far away takes seconds to answer over a new connection, while the agent needs nothing
 // back. A message has two hooks: the one the agent waits for keeps its turn, before the end of the
-// turn can run; the one it does not wait for starts the recall.
+// turn can run; the one it does not wait for starts the recall, then watches it until it is ready,
+// for the actions to deliver it without a call of their own: 60 seconds, since nothing waits for
+// it.
 var hooks = []hook{
 	{event: "SessionStart", moment: agent.MomentSessionStart, timeout: 10},
 	{event: "UserPromptSubmit", moment: agent.MomentUserMessage, timeout: 10, local: true},
-	{event: "UserPromptSubmit", moment: agent.MomentUserMessage, timeout: 10, async: true},
+	{event: "UserPromptSubmit", moment: agent.MomentUserMessage, timeout: 60, async: true, watch: true},
 	{event: "PostToolBatch", moment: agent.MomentAction, timeout: 10},
 	{event: "Stop", moment: agent.MomentTurnEnd, timeout: 30},
 	{event: "StopFailure", moment: agent.MomentTurnEnd, timeout: 30},
@@ -96,6 +101,9 @@ const (
 	asyncFlag = "--async"
 	// localFlag tells a hook to do the work of its moment on the machine alone.
 	localFlag = "--local"
+	// watchFlag tells the hook of a message to watch its recall: its handler gives it the time,
+	// which the handler of an older setup does not.
+	watchFlag = "--watch"
 )
 
 // moments are the events of Claude Code Remember reads, and the moment of each. The tool events

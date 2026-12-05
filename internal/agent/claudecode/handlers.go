@@ -35,6 +35,9 @@ func hookCommand(program string, h hook) string {
 	if h.async {
 		command += " " + asyncFlag
 	}
+	if h.watch {
+		command += " " + watchFlag
+	}
 	return command
 }
 
@@ -46,7 +49,7 @@ func hookWords(words []string) (string, string, bool) {
 		return "", "", false
 	}
 	for _, flag := range words[3:] {
-		if flag != asyncFlag && flag != localFlag {
+		if flag != asyncFlag && flag != localFlag && flag != watchFlag {
 			return "", "", false
 		}
 	}
