@@ -96,6 +96,8 @@ func TestRedactTheSecretsFrenchProseGives(t *testing.T) {
 		{"a token of english and which in parentheses", "Token (prod) : " + password, "Token (prod) : [redacted token]"},
 		{"a secret of english and which before an equals sign", "Secret webhook = " + password, "Secret webhook = [redacted secret]"},
 		{"a secret of english and which without a link", "Secret JWT " + password, "Secret JWT [redacted secret]"},
+		{"a word of another script", "le mot de passe est Пароль", "le mot de passe est [redacted password]"},
+		{"a word in capitals with accents", "le mot de passe est Måneskjørt", "le mot de passe est [redacted password]"},
 	})
 }
 
