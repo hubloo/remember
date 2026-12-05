@@ -63,3 +63,29 @@ Everything in the repository is written in English: code, comments, docs, error 
 - Write a private name anywhere: code, docs, tests, examples, commits, pull requests. Nothing of a
   person, a company or a client. An example that needs a repository uses an existing public
   open-source repository; otherwise, a made-up name.
+
+## Colony
+
+This repository runs through Colony: each agent works in an environment of its own (a worktree of
+one clone every environment shares, its installs ready), and the installs, builds and tests of
+every agent go through one queue sized to this Mac. In an environment (`colony env show` says which
+one you are in):
+
+- Run the commands of colony.yaml through Colony: `colony test`, `colony lint`,
+  `colony typecheck`, `colony build`, `colony format`, `colony install`, and `colony check` before
+  you push; `colony run <name>` runs one declared under `extra:`. Arguments for the command go
+  after `--`.
+- A heavy command that colony.yaml does not declare yet goes under `extra:` in colony.yaml, then
+  `colony run <name>`.
+- Start the processes of colony.yaml, a dev server among them, with `colony start`; lease, open
+  and drive a simulator or an emulator with `colony device` (lease, open, ui, tap, shot).
+- Fetch with `colony sync`, then rebase onto the default branch of origin: the clone is shared.
+- Commit work in progress rather than stash it: the stash is shared too. Your environment is your
+  worktree: never `git worktree`.
+
+In an environment, the guard of Colony refuses `make`, `go build|test|run|generate|vet`,
+`golangci-lint`, `pnpm`, `npm`, `yarn`, `npx`, `bun`, `xcodebuild`, `swift build|test|run`, `cargo`,
+`gradle`, `./gradlew`, `docker` (but `ps`, `logs`, `inspect`, `images`), `simctl`, `adb`,
+`emulator`, `maestro`, the dev servers (`pnpm dev`, `npx vite`, `expo start`), `git fetch`, `git
+pull`, `git stash` and `git worktree`, and says what to run instead. Everything else runs as usual:
+`gh`, `git commit` and `git push`, scripts, reading and writing files.
