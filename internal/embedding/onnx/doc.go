@@ -2,7 +2,8 @@
 // nothing to install: the server fetches the model and the runtime once into its downloads folder,
 // each checked against its pin (internal/download), and loads them in the background from its
 // start. Until they are loaded the embedder is not ready, and the search uses the words alone;
-// once loaded, they stay loaded until the server stops.
+// once loaded, they stay loaded until the server stops. Verify tells the doctor whether they are in
+// place, reading alone: each file by its size, and by its checksum too when it is cheap to hash.
 //
 // # The model
 //
