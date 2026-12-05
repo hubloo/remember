@@ -26,6 +26,9 @@ commands:
     # Every test sets a home of its own: one that forgot would reach the memory of whoever runs it,
     # which a home that can never be made turns into a failure.
     env: &tests { REMEMBER_HOME: /dev/null/remember }
+    # The downloads folder the tests read the pinned runtime and tokenizer from, laid out as
+    # server/downloads/; they skip what it lacks (docs/conventions/testing.md).
+    pass: &downloads [REMEMBER_TEST_DOWNLOADS]
     inputs: &go
       - '**/*.go'
       - go.mod
@@ -98,6 +101,7 @@ extra:
     memory: 3g
     inputs: *go
     env: *tests
+    pass: *downloads
   # The package of a test file, then the flags of go test:
   # colony run test:file -- internal/recall/recall_test.go -run TestSelect
   test:file:
@@ -107,3 +111,4 @@ extra:
     memory: 3g
     inputs: *go
     env: *tests
+    pass: *downloads

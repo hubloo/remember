@@ -5,10 +5,11 @@
 - testify, the race detector, `t.Context()`, temporary directories (`t.TempDir()`, or
   `os.MkdirTemp("/tmp", …)` when a Unix socket needs a short path).
 - `go test ./...` passes on the machine of any contributor with nothing to set up. No test depends on a
-  variable of the environment a developer would set (a test sets its own, with `t.Setenv`), on the
-  network, or on the load of the machine: a test waits for a signal of the work it waits for, never
-  a sleep, under a bound a busy machine never reaches. Two tests never share a name outside their
-  temporary directory.
+  variable of the environment a developer would set (a test sets its own, with `t.Setenv`; the one
+  exception is the downloads folder below, without which its tests skip), on the network, or on
+  the load of the machine: a test waits for a signal of the work it waits for, never a sleep, under
+  a bound a busy machine never reaches. Two tests never share a name outside their temporary
+  directory.
 - The git of a test runs without the `GIT_*` variables of whoever runs the tests and without their
   configuration (`projecttest.Exec`, `projecttest.Environ`): `git rebase --exec` or a hook sets
   `GIT_DIR`, which would make it work on the repository of Remember itself, and the configuration
@@ -31,6 +32,9 @@
   interface. The embedder is tested against a fake; the binding of ONNX Runtime runs a tiny model kept
   in its testdata, on the runtime the cache of the downloads holds, and skips, saying so, when the
   cache has none: a test never downloads it.
+- The cache of the downloads is the folder `REMEMBER_TEST_DOWNLOADS` names, laid out as
+  `server/downloads/`; Colony passes the variable to the tests. Go does not see the variable in its
+  cache of results: after setting it, run the tests with `-count=1`.
 - A domain is tested against the mocks of its interfaces (`make generate`) or a fake of its own; an
   implementation is tested against the real thing it drives (git, SQLite) in a temporary directory.
 - CI runs the tests on macOS, each job within two minutes.
