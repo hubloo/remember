@@ -23,7 +23,8 @@ const (
 	// boundReach is how far a cut goes on to end at a line, or at a blank.
 	boundReach = 4 << 10
 	// secretReach is how far around a cut the filter looks for a secret the cut would split: the
-	// longest secret it recognizes, with what tells it.
+	// longest secret it recognizes, with what tells it, but for a private key, which may run far
+	// longer and which its first and last lines tell (clearHead, clearTail).
 	secretReach = 8 << 10
 	// keyReach is what bound keeps of each end of a name of a JSON object, a few words in any JSON
 	// a tool prints.
@@ -76,7 +77,8 @@ func cutValue(filter capture.SecretFilter, text string, head, tail int, opens st
 // keeps about head bytes of its start and tail of its end around a line that says how many bytes
 // it cut, none on a side of zero. A cut splits no word, nor any secret the filter recognizes: it
 // goes on to the end of a line within boundReach, else to a blank; in a longer run without a blank
-// it drops the run; and it leaves out a secret the filter sees across it whole.
+// it drops the run; and it leaves out a secret the filter sees across it whole, and a block of PEM
+// it would split.
 func cutText(filter capture.SecretFilter, text string, head, tail int) string {
 	if len(text) <= head+tail+2*boundReach {
 		return text
@@ -126,34 +128,33 @@ func tailStart(filter capture.SecretFilter, text string, n int) int {
 	return clearTail(filter, text, start)
 }
 
-// clearHead returns end, the end of a head of text, or, when the filter sees a secret across it,
-// where the first secret it sees around end starts, back to a blank.
+// clearHead returns end, the end of a head of text, or where the head ends instead so that no
+// secret crosses it: before the first secret the filter sees across end, back to a blank, and
+// before the first line of a block the head would leave open (capture.ClosedHead), however far
+// beyond what the filter sees around end the block goes.
 func clearHead(filter capture.SecretFilter, text string, end int) int {
 	from, to := max(end-secretReach, 0), min(end+secretReach, len(text))
-	if seesNoneAcross(filter, text, from, end, to) {
-		return end
+	if !seesNoneAcross(filter, text, from, end, to) {
+		whole := text[from:to]
+		if first := from + commonPrefix(whole, filter.Redact(whole)); first < end {
+			end = blankBefore(text, first)
+		}
 	}
-	whole := text[from:to]
-	first := from + commonPrefix(whole, filter.Redact(whole))
-	if first >= end {
-		return end
-	}
-	return blankBefore(text, first)
+	return capture.ClosedHead(text, end)
 }
 
-// clearTail returns start, the start of a tail of text, or, when the filter sees a secret across
-// it, where the last secret it sees around start ends, on to a blank.
+// clearTail returns start, the start of a tail of text, or where the tail starts instead so that
+// no secret crosses it: after the last secret the filter sees across start, on to a blank, and
+// after the last line of a block the tail would close without opening (capture.OpenedTail).
 func clearTail(filter capture.SecretFilter, text string, start int) int {
 	from, to := max(start-secretReach, 0), min(start+secretReach, len(text))
-	if seesNoneAcross(filter, text, from, start, to) {
-		return start
+	if !seesNoneAcross(filter, text, from, start, to) {
+		whole := text[from:to]
+		if last := to - commonSuffix(whole, filter.Redact(whole)); last > start {
+			start = blankAfter(text, last)
+		}
 	}
-	whole := text[from:to]
-	last := to - commonSuffix(whole, filter.Redact(whole))
-	if last <= start {
-		return start
-	}
-	return blankAfter(text, last)
+	return capture.OpenedTail(text, start)
 }
 
 // seesNoneAcross says whether the filter redacts text[from:to] as its two parts on each side of at:
