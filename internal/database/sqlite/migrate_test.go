@@ -2,13 +2,17 @@ package sqlite_test
 
 import (
 	"errors"
+	"io/fs"
+	"path"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/hubloo/remember/internal/database/migrations"
 	"github.com/hubloo/remember/internal/database/sqlite"
 )
 
@@ -132,3 +136,18 @@ func (unreadable) ReadFile(string) ([]byte, error) { return nil, errors.New("unr
 type unlistable struct{ fstest.MapFS }
 
 func (unlistable) Glob(string) ([]string, error) { return nil, errors.New("unlistable") }
+
+func TestTheMigrationsOfTheBuildApplyToANewDatabase(t *testing.T) {
+	db := open(t, filepath.Join(t.TempDir(), "remember.db"))
+	names, err := fs.Glob(migrations.SQLite, "sqlite/*.sql")
+	require.NoError(t, err)
+	require.NotEmpty(t, names)
+
+	applied, err := sqlite.Migrate(t.Context(), db, migrations.SQLite)
+
+	require.NoError(t, err)
+	require.Len(t, applied, len(names))
+	for i, name := range names {
+		assert.Equal(t, strings.TrimSuffix(path.Base(name), ".sql"), applied[i])
+	}
+}
