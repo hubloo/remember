@@ -45,9 +45,12 @@ func TestATurnGoesOnAcrossACompaction(t *testing.T) {
 	turn := turnOf(t, "compacted.jsonl")
 
 	assert.Equal(t, agent.Turn{
-		ID:       "00000000-0000-4000-8000-000000000035",
-		Message:  "Now do the same in the exporter.",
-		Previous: "Rename the Bed type to Plot across the planner.",
+		ID:             "00000000-0000-4000-8000-000000000035",
+		Index:          2,
+		Message:        "Now do the same in the exporter.",
+		Previous:       "Rename the Bed type to Plot across the planner.",
+		PreviousAnswer: "The planner now speaks of plots.",
+		Earlier:        []string{"Rename the Bed type to Plot across the planner."},
 		Actions: []agent.Action{
 			{
 				Tool:   "Edit",
@@ -70,8 +73,10 @@ func TestATurnGoesOnAcrossACompaction(t *testing.T) {
 func TestAResumedSessionGoesOnFromTheTurnBefore(t *testing.T) {
 	turn := turnOf(t, "resumed.jsonl")
 
+	assert.Equal(t, 2, turn.Index, "the command that changed the model started no turn")
 	assert.Equal(t, "Add beans to them.", turn.Message)
-	assert.Equal(t, "Which crops does the planner know?", turn.Previous, "the command that changed the model started no turn")
+	assert.Equal(t, "Which crops does the planner know?", turn.Previous)
+	assert.Equal(t, "It knows carrots, leeks and tomatoes, listed in crops.go.", turn.PreviousAnswer)
 	assert.Equal(t, "The planner knows beans now.", turn.Answer)
 	assert.Equal(t, []string{"/work/garden/crops.go"}, turn.Files)
 	assert.Equal(t, time.Date(2026, 11, 4, 18, 31, 0, 0, time.UTC), turn.Start)
@@ -81,21 +86,26 @@ func TestATurnClaudeCodeStartedItselfIsATurn(t *testing.T) {
 	turn := turnOf(t, "commands.jsonl")
 
 	assert.Equal(t, agent.Turn{
-		ID: "00000000-0000-4000-8000-000000000060",
+		ID:    "00000000-0000-4000-8000-000000000060",
+		Index: 2,
 		Message: "<task-notification>\n<task-id>bk1</task-id>\n<status>completed</status>\n" +
 			"<summary>Background command \"Run the benchmarks\" completed (exit code 0)</summary>\n</task-notification>",
-		Previous: "/review the exporter",
-		Answer:   "The benchmarks finished: exporting 1,000 plots takes 2 ms.",
-		Start:    time.Date(2026, 11, 5, 14, 2, 0, 0, time.UTC),
-		End:      time.Date(2026, 11, 5, 14, 2, 4, 0, time.UTC),
+		Previous:       "/review the exporter",
+		PreviousAnswer: "The exporter reads well; the benchmarks are running.",
+		Earlier:        []string{"/review the exporter"},
+		Answer:         "The benchmarks finished: exporting 1,000 plots takes 2 ms.",
+		Start:          time.Date(2026, 11, 5, 14, 2, 0, 0, time.UTC),
+		End:            time.Date(2026, 11, 5, 14, 2, 4, 0, time.UTC),
 	}, turn)
 }
 
 func TestAnInterruptionStartsNoTurn(t *testing.T) {
 	turn := turnOf(t, "interrupted.jsonl")
 
+	assert.Equal(t, 2, turn.Index)
 	assert.Equal(t, "Never mind, list the beds instead.", turn.Message)
 	assert.Equal(t, "Draw the plan as ASCII art.", turn.Previous)
+	assert.Empty(t, turn.PreviousAnswer, "the user stopped the turn before on a tool")
 	assert.Equal(t, []agent.Action{{
 		Tool: "Bash", Input: `{"command":"go run ./cmd/beds","description":"List the beds"}`, Output: "north\nsouth\ngreenhouse",
 	}}, turn.Actions)
@@ -105,11 +115,53 @@ func TestAnInterruptionStartsNoTurn(t *testing.T) {
 func TestATurnThatFailedKeepsItsActionsAndNoAnswer(t *testing.T) {
 	turn := turnOf(t, "failed.jsonl")
 
+	assert.Equal(t, 1, turn.Index)
 	assert.Equal(t, "Explain the exporter.", turn.Message)
 	assert.Empty(t, turn.Previous)
+	assert.Empty(t, turn.PreviousAnswer)
+	assert.Empty(t, turn.Earlier)
 	assert.Equal(t, []agent.Action{{Tool: "Read", Input: `{"file_path":"/work/garden/exporter.go"}`, Output: "1\tpackage garden\n"}}, turn.Actions)
 	assert.Empty(t, turn.Answer, "the error of the API and the text before the tool are no answer")
 	assert.Empty(t, turn.Files)
+}
+
+func TestTheAnswerBeforeIsWhatTheAgentWroteAfterItsLastTool(t *testing.T) {
+	path := transcript(t,
+		prompt("u1", "Where are the beds named?"),
+		text("Let me look."),
+		toolUse("Grep", "t1", `{"pattern":"Name"}`),
+		toolResult("t1", `"bed.go"`, false),
+		`{"type":"assistant","message":{"model":"claude-opus-5","content":[`+
+			`{"type":"tool_use","id":"t2","name":"Read","input":{}},{"type":"text","text":"In bed.go,"}]}}`,
+		text("next to their crops."),
+		`{"type":"assistant","isApiErrorMessage":true,"message":{"model":"<synthetic>","content":[{"type":"text","text":"API Error"}]}}`,
+		prompt("u2", "Rename them."),
+		text("Renamed."),
+	)
+
+	turn, err := claudecode.New(agent.Folders{}).LastTurn(t.Context(), agent.Event{Transcript: path})
+
+	require.NoError(t, err)
+	assert.Equal(t, "In bed.go,\n\nnext to their crops.", turn.PreviousAnswer)
+}
+
+func TestAMessageTheAgentNeverAnsweredGivesItsPlaceToTheNext(t *testing.T) {
+	path := transcript(t,
+		prompt("u1", "Plant beans."),
+		text("Planted."),
+		prompt("u2", "Water them."),
+		`{"type":"assistant","isApiErrorMessage":true,"message":{"model":"<synthetic>","content":[{"type":"text","text":"API Error"}]}}`,
+		prompt("u3", "Water them, please."),
+		text("Watered."),
+	)
+
+	turn, err := claudecode.New(agent.Folders{}).LastTurn(t.Context(), agent.Event{Transcript: path})
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, turn.Index)
+	assert.Equal(t, "Plant beans.", turn.Previous)
+	assert.Equal(t, "Planted.", turn.PreviousAnswer)
+	assert.Equal(t, []string{"Plant beans."}, turn.Earlier)
 }
 
 func TestAFailedChangeTouchesNoFile(t *testing.T) {
@@ -206,8 +258,11 @@ func TestALongTranscriptIsReadFromItsEnd(t *testing.T) {
 	turn, err := claudecode.New(agent.Folders{}).LastTurn(t.Context(), agent.Event{Transcript: path})
 
 	require.NoError(t, err)
+	assert.Equal(t, 300, turn.Index)
 	assert.Equal(t, "Plant row 299.", turn.Message)
 	assert.Equal(t, "Plant row 298.", turn.Previous)
+	assert.Equal(t, "Row 298 planted.", turn.PreviousAnswer)
+	assert.Equal(t, []string{"Plant row 294.", "Plant row 295.", "Plant row 296.", "Plant row 297.", "Plant row 298."}, turn.Earlier)
 	assert.Equal(t, "Row 299 planted.", turn.Answer)
 	require.Len(t, turn.Actions, 1)
 	assert.Len(t, turn.Actions[0].Output, 300_000)

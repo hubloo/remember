@@ -38,18 +38,30 @@ const (
 	EndCleared EndReason = "cleared"
 )
 
+// MaxEarlier is how many of the messages that started the turns before a turn the turn holds.
+const MaxEarlier = 5
+
 // Turn is what happened between a message that started a turn and the end of the turn, as the
 // transcript of the session tells it.
 type Turn struct {
 	// ID identifies the message that started the turn: a turn the agent goes on with after its end
 	// keeps it, so that its trace replaces the earlier one.
 	ID string
+	// Index is the place of the turn in its session, 1 for the first, counting every turn since
+	// the session began, across its resumes and compactions. A message the agent never answered
+	// started no turn: the next message takes its place.
+	Index int
 	// Message is the message that started the turn: what the user wrote, or what the agent was told
 	// when it started a turn on its own (a task of the background that ended).
 	Message string
-	// Previous is the message that started the turn before, which a short message often answers;
-	// empty for the first turn.
+	// Previous is the message that started the turn before; empty for the first turn.
 	Previous string
+	// PreviousAnswer is the last answer of the agent before the message, which a short message
+	// ("yes, do it") answers; empty for the first turn, or after a turn the agent ended on a tool.
+	PreviousAnswer string
+	// Earlier are the messages that started the turns before, oldest first: the last MaxEarlier at
+	// most, Previous last. They tell what the session is about.
+	Earlier []string
 	// Actions are the tool calls of the agent, in the order it made them.
 	Actions []Action
 	// Answer is the final text of the agent.

@@ -43,9 +43,12 @@ func TestItIsNamedClaudeCode(t *testing.T) {
 
 // lastTurn is the last turn of turns.jsonl.
 var lastTurn = agent.Turn{
-	ID:       "00000000-0000-4000-8000-000000000009",
-	Message:  "Here is the plan it printed; make it keep the empty beds, with a test.",
-	Previous: "Why does the planner skip the beds without a crop?",
+	ID:             "00000000-0000-4000-8000-000000000009",
+	Index:          2,
+	Message:        "Here is the plan it printed; make it keep the empty beds, with a test.",
+	Previous:       "Why does the planner skip the beds without a crop?",
+	PreviousAnswer: "The planner skips a bed whose crop is empty: `Plan` gives no row for it.",
+	Earlier:        []string{"Why does the planner skip the beds without a crop?"},
 	Actions: []agent.Action{
 		{
 			Tool:   "Bash",
