@@ -1146,16 +1146,16 @@ func (_c *Threads_Add_Call) RunAndReturn(run func(ctx context.Context, person in
 }
 
 // Close provides a mock function for the type Threads
-func (_mock *Threads) Close(ctx context.Context, person int64, ids []int64) error {
-	ret := _mock.Called(ctx, person, ids)
+func (_mock *Threads) Close(ctx context.Context, person int64, ids []int64, by records.SessionKey) error {
+	ret := _mock.Called(ctx, person, ids, by)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Close")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, []int64) error); ok {
-		r0 = returnFunc(ctx, person, ids)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, []int64, records.SessionKey) error); ok {
+		r0 = returnFunc(ctx, person, ids, by)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -1171,11 +1171,12 @@ type Threads_Close_Call struct {
 //   - ctx context.Context
 //   - person int64
 //   - ids []int64
-func (_e *Threads_Expecter) Close(ctx any, person any, ids any) *Threads_Close_Call {
-	return &Threads_Close_Call{Call: _e.mock.On("Close", ctx, person, ids)}
+//   - by records.SessionKey
+func (_e *Threads_Expecter) Close(ctx any, person any, ids any, by any) *Threads_Close_Call {
+	return &Threads_Close_Call{Call: _e.mock.On("Close", ctx, person, ids, by)}
 }
 
-func (_c *Threads_Close_Call) Run(run func(ctx context.Context, person int64, ids []int64)) *Threads_Close_Call {
+func (_c *Threads_Close_Call) Run(run func(ctx context.Context, person int64, ids []int64, by records.SessionKey)) *Threads_Close_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -1189,10 +1190,15 @@ func (_c *Threads_Close_Call) Run(run func(ctx context.Context, person int64, id
 		if args[2] != nil {
 			arg2 = args[2].([]int64)
 		}
+		var arg3 records.SessionKey
+		if args[3] != nil {
+			arg3 = args[3].(records.SessionKey)
+		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -1203,7 +1209,7 @@ func (_c *Threads_Close_Call) Return(err error) *Threads_Close_Call {
 	return _c
 }
 
-func (_c *Threads_Close_Call) RunAndReturn(run func(ctx context.Context, person int64, ids []int64) error) *Threads_Close_Call {
+func (_c *Threads_Close_Call) RunAndReturn(run func(ctx context.Context, person int64, ids []int64, by records.SessionKey) error) *Threads_Close_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1510,8 +1516,8 @@ func (_c *Threads_OfSessions_Call) RunAndReturn(run func(ctx context.Context, pe
 }
 
 // Open provides a mock function for the type Threads
-func (_mock *Threads) Open(ctx context.Context, person int64, projectKey string, since time.Time) ([]session.Thread, error) {
-	ret := _mock.Called(ctx, person, projectKey, since)
+func (_mock *Threads) Open(ctx context.Context, person int64, projectKey string, since time.Time, limit int) ([]session.Thread, error) {
+	ret := _mock.Called(ctx, person, projectKey, since, limit)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Open")
@@ -1519,18 +1525,18 @@ func (_mock *Threads) Open(ctx context.Context, person int64, projectKey string,
 
 	var r0 []session.Thread
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, string, time.Time) ([]session.Thread, error)); ok {
-		return returnFunc(ctx, person, projectKey, since)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, string, time.Time, int) ([]session.Thread, error)); ok {
+		return returnFunc(ctx, person, projectKey, since, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, string, time.Time) []session.Thread); ok {
-		r0 = returnFunc(ctx, person, projectKey, since)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, string, time.Time, int) []session.Thread); ok {
+		r0 = returnFunc(ctx, person, projectKey, since, limit)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]session.Thread)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, string, time.Time) error); ok {
-		r1 = returnFunc(ctx, person, projectKey, since)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, string, time.Time, int) error); ok {
+		r1 = returnFunc(ctx, person, projectKey, since, limit)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -1547,11 +1553,12 @@ type Threads_Open_Call struct {
 //   - person int64
 //   - projectKey string
 //   - since time.Time
-func (_e *Threads_Expecter) Open(ctx any, person any, projectKey any, since any) *Threads_Open_Call {
-	return &Threads_Open_Call{Call: _e.mock.On("Open", ctx, person, projectKey, since)}
+//   - limit int
+func (_e *Threads_Expecter) Open(ctx any, person any, projectKey any, since any, limit any) *Threads_Open_Call {
+	return &Threads_Open_Call{Call: _e.mock.On("Open", ctx, person, projectKey, since, limit)}
 }
 
-func (_c *Threads_Open_Call) Run(run func(ctx context.Context, person int64, projectKey string, since time.Time)) *Threads_Open_Call {
+func (_c *Threads_Open_Call) Run(run func(ctx context.Context, person int64, projectKey string, since time.Time, limit int)) *Threads_Open_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -1569,11 +1576,16 @@ func (_c *Threads_Open_Call) Run(run func(ctx context.Context, person int64, pro
 		if args[3] != nil {
 			arg3 = args[3].(time.Time)
 		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
+		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -1584,7 +1596,7 @@ func (_c *Threads_Open_Call) Return(threads []session.Thread, err error) *Thread
 	return _c
 }
 
-func (_c *Threads_Open_Call) RunAndReturn(run func(ctx context.Context, person int64, projectKey string, since time.Time) ([]session.Thread, error)) *Threads_Open_Call {
+func (_c *Threads_Open_Call) RunAndReturn(run func(ctx context.Context, person int64, projectKey string, since time.Time, limit int) ([]session.Thread, error)) *Threads_Open_Call {
 	_c.Call.Return(run)
 	return _c
 }
