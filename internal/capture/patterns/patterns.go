@@ -19,13 +19,26 @@ func New() capture.SecretFilter {
 
 // Redact applies the rules in order: the private keys first, whose blocks hold anything, then the
 // formats with a prefix of their own, then the credentials recognized by their context, so that a
-// secret is named after its most precise family and never redacted twice.
+// secret is named after its most precise family and never redacted twice. It first removes the
+// codes of a terminal (colours, links), which come between a name and its value in the output of a
+// search or a log, and say nothing a trace keeps.
 func (p patterns) Redact(text string) string {
+	if strings.Contains(text, "\x1b") {
+		text = terminalCodes.ReplaceAllString(text, "")
+	}
 	for _, redact := range redactors {
 		text = redact(text)
 	}
 	return text
 }
+
+// terminalCodes are the escapes of a terminal: a sequence of control (colours, styles, moves of the
+// cursor), an operating system command (a link, a title), the choice of a character set (tput sgr0
+// makes ESC ( B), the save and the restore of the cursor, the modes of the keypad, the reset, the
+// moves of a line (ESC M), and last an escape that starts none of them. Each goes without a trace,
+// as a highlight splits a word (DB_\x1b[31mPASS\x1b[mWORD) and an escape a value.
+var terminalCodes = regexp.MustCompile(`\x1b\[[0-9;:?<=>]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|` +
+	`\x1b[()*+][0-9A-Za-z]|\x1b[78=>cDEHM]|\x1b`)
 
 // NamesSecretFile finds, in the input of a tool, a file whose content is secret under any name (a
 // .env file, credentials, a private key, a state of Terraform), or a command that prints secrets

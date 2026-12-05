@@ -670,3 +670,22 @@ func TestRedactTheSecretsOfTheOutputsOfAWS(t *testing.T) {
 		{"an id of another case", "asia0123456789abcdef " + strings.Repeat("abcdefghij", 4), "asia0123456789abcdef " + strings.Repeat("abcdefghij", 4)},
 	})
 }
+
+func TestRedactReadsTheTextBehindColourCodes(t *testing.T) {
+	runLeaks(t, []leak{
+		{"a search of rg", "\x1b[35mconfig/app.yml\x1b[0m:\x1b[32m7\x1b[0m:    password: xK9&mP2q", "xK9&mP2q"},
+		{"a name in bold", "\x1b[1mDB_PASSWORD\x1b[0m=hunter2xyz", "hunter2xyz"},
+		{"a link of a terminal", "\x1b]8;;file:///app/.env\x1b\\DB_PASSWORD\x1b]8;;\x1b\\=hunter2xyz", "hunter2xyz"},
+		{"the reset of tput", "\x1b[1mDB_PASSWORD\x1b(B\x1b[m=hunter2xyz", "hunter2xyz"},
+		{"the highlight of grep inside a name", "DB_\x1b[01;31m\x1b[KPASS\x1b[m\x1b[KWORD=hunter2xyz", "hunter2xyz"},
+	})
+	runRedacts(t, []redacts{
+		{"a value in red", "\x1b[31mpassword: xK9&mP2q\x1b[0m", "password: [redacted password]"},
+		{"colours without a secret", "\x1b[32mok\x1b[0m  example.com/app", "ok  example.com/app"},
+		{"a lone escape before a blank", "password\x1b hunter2xyz", "password [redacted password]"},
+		{"the reset of tput inside a value", "DB_PASSWORD=Hunt\x1b(B3r!x", "DB_PASSWORD=[redacted password]"},
+		{"a move of a line inside a value", "DB_PASSWORD=Hunt\x1bM3r!x", "DB_PASSWORD=[redacted password]"},
+		{"a saved cursor inside a value", "DB_PASSWORD=Hunt\x1b73r!x", "DB_PASSWORD=[redacted password]"},
+		{"the letter after a lone escape", "\x1bQuiet mode", "Quiet mode"},
+	})
+}
