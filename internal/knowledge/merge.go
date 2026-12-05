@@ -161,13 +161,20 @@ func (m *memory) apply(ctx context.Context, tx store.Tx, person int64, d Draft, 
 	case VerdictKnown:
 		return m.know(ctx, tx, person, d, old)
 	case VerdictReplaces, VerdictContradicts:
-		// A fact said by the user is replaced only by another said by the user; otherwise the two
-		// stand contested, until a later fact settles which holds.
-		saidByUser := d.Origin == records.OriginSaidByUser
-		if saidByUser || (verdict == VerdictReplaces && old.Origin != records.OriginSaidByUser) {
+		// What the user said stands against what was observed or inferred: a fact said by the user
+		// replaces the old one, and a guess against one said by the user is dropped, as known
+		// without its sources, so that a rule of the user never leaves the recap for a guess.
+		// Between two guesses, a contradiction leaves both contested until a later fact settles it.
+		switch {
+		case d.Origin == records.OriginSaidByUser:
 			return m.replace(ctx, tx, person, d, old.ID)
+		case old.Origin == records.OriginSaidByUser:
+			return Remembered{Outcome: OutcomeKnown, ID: old.ID}, nil
+		case verdict == VerdictReplaces:
+			return m.replace(ctx, tx, person, d, old.ID)
+		default:
+			return m.contest(ctx, tx, person, d, old)
 		}
-		return m.contest(ctx, tx, person, d, old)
 	case VerdictNew:
 	}
 	id, err := m.add(ctx, tx, person, d, records.StateActive)
