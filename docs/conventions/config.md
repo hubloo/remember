@@ -99,7 +99,8 @@ With a key, the server runs it with that key, and with `base_url` when the file 
 - The key of the server is 256 bits, made once in `server/key` (`0600`, in a `0700` folder) as the
   server starts. A key file open to others than its owner, or of another size, stops the server
   with its reason (`SERVER_KEY_EXPOSED`, `INVALID_SERVER_KEY`): a new key would leave every key
-  sealed with the old one unable to open.
+  sealed with the old one unable to open. Back it up with the rest of the home folder: a server
+  that makes a new key while keys are sealed under a lost one warns in its log, with their count.
 - Each key is sealed with AES-256-GCM in a file of its own, `server/secrets/<provider>` (`0600`),
   bound to the name of its provider: a file copied under the name of another provider does not
   open, nor one sealed under another key of the server (`UNSEALABLE`), and its key is given again.

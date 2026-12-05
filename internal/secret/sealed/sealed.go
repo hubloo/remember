@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/rs/zerolog"
+
 	"github.com/hubloo/remember/internal/secret"
 )
 
@@ -142,37 +144,75 @@ func (s *sealed) read(provider string) ([]byte, error) {
 }
 
 // start sweeps what a making of the key of the server left, then reads or makes the key, so that
-// the server stops at its start on a key it cannot read.
-func (s *sealed) start() error {
+// the server stops at its start on a key it cannot read. A key made while keys of providers are
+// sealed means the one they were sealed under is gone: they no longer open, which log is told,
+// without a word of them but their count.
+func (s *sealed) start(log zerolog.Logger) error {
 	if err := sweepServerKey(s.paths.Key); err != nil {
 		return err
 	}
-	_, err := s.cipher()
-	return err
+	_, made, err := s.load()
+	if err != nil || !made {
+		return err
+	}
+	sealedKeys, err := s.countSealed()
+	if err != nil {
+		return err
+	}
+	if sealedKeys > 0 {
+		log.Warn().Str("key", s.paths.Key).Str("secrets", s.paths.Secrets).Int("sealed", sealedKeys).
+			Msg("made a new key of the server while keys of providers are sealed under another: they no longer open; restore the key of the server, or give them again")
+	}
+	return nil
+}
+
+// countSealed counts the sealed keys of the providers, leaving out what a key set left.
+func (s *sealed) countSealed() (int, error) {
+	entries, err := os.ReadDir(s.paths.Secrets)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("list the keys of the providers: %w", err)
+	}
+	count := 0
+	for _, entry := range entries {
+		if entry.Type().IsRegular() && secret.CheckProvider(entry.Name()) == nil {
+			count++
+		}
+	}
+	return count, nil
 }
 
 // cipher returns the AEAD of the key of the server, read or made once.
 func (s *sealed) cipher() (cipher.AEAD, error) {
+	aead, _, err := s.load()
+	return aead, err
+}
+
+// load returns the AEAD of the key of the server, read or made by the first call, and reports
+// whether that call made the key.
+func (s *sealed) load() (cipher.AEAD, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.aead != nil {
-		return s.aead, nil
+		return s.aead, false, nil
 	}
-	key, err := loadServerKey(s.paths.Key)
+	key, made, err := loadServerKey(s.paths.Key)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer clear(key)
 	block, err := aes.NewCipher(key)
 	if err != nil {
-		return nil, fmt.Errorf("take the key of the server: %w", err)
+		return nil, false, fmt.Errorf("take the key of the server: %w", err)
 	}
 	aead, err := cipher.NewGCMWithRandomNonce(block)
 	if err != nil {
-		return nil, fmt.Errorf("take the key of the server: %w", err)
+		return nil, false, fmt.Errorf("take the key of the server: %w", err)
 	}
 	s.aead = aead
-	return aead, nil
+	return aead, made, nil
 }
 
 // path returns the file of the sealed key of provider, a name CheckProvider took.
