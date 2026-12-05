@@ -63,7 +63,6 @@ path: one that breaks either is refused (`INVALID_HOME`).
 | `client/recaps/`       | the last recap of each project                                                          |
 | `client/queue/`        | the queue of each session, until the server confirms it                                 |
 | `client/sessions/`     | the state of each session for its next hooks (`0600`), forgotten 7 days untouched       |
-| `client/version.json`  | when the hooks last found the API of the server served; it stands for an hour           |
 | `client/hooks.log`     | the log of the hooks and of the MCP server of each session; `hooks.log.1` past 8 MiB    |
 | `client/agents/`       | what `remember setup` changed in the settings of each agent, for `--remove` to put back |
 
