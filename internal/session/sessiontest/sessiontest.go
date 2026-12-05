@@ -155,6 +155,19 @@ func runEnds(t *testing.T, open func(t *testing.T) Repositories) {
 		assert.Equal(t, 4, find(t, r, ada, first).EndAsked)
 	})
 
+	t.Run("never lowers the end asked of a session", func(t *testing.T) {
+		r := open(t)
+		ada := r.AddPerson(t, "ada")
+		receive(t, r, ada, turn(first, 2, 7, goProject, at))
+		askEnd(t, r, ada, first, 4)
+
+		assert.True(t, askEnd(t, r, ada, first, 3))
+		assert.Equal(t, 4, find(t, r, ada, first).EndAsked, "an end asked late for fewer turns keeps the later one")
+
+		askEnd(t, r, ada, first, 5)
+		assert.Equal(t, 5, find(t, r, ada, first).EndAsked)
+	})
+
 	t.Run("sets the turns ended, and clears the end asked they cover", func(t *testing.T) {
 		r := open(t)
 		ada, grace := r.AddPerson(t, "ada"), r.AddPerson(t, "grace")

@@ -145,8 +145,9 @@ type Sessions interface {
 	Get(ctx context.Context, person, id int64) (Session, error)
 	// Find returns the session key names; ErrSessionNotFound when the person has none.
 	Find(ctx context.Context, person int64, key records.SessionKey) (Session, error)
-	// AskEnd sets the end asked of the session key to turnCount; false, and nothing changed, for
-	// a session the server received no turn of.
+	// AskEnd raises the end asked of the session key to turnCount, and never lowers it: an end
+	// asked late for fewer turns keeps the later one. False, and nothing changed, for a session
+	// the server received no turn of.
 	AskEnd(ctx context.Context, person int64, key records.SessionKey, turnCount int) (bool, error)
 	// Ended sets the turns ended of the session id to turns, and clears its end asked when turns
 	// covers it.

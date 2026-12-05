@@ -57,14 +57,14 @@ machine: a thread restored takes the first sentence of its text as its subject.
 A session is named by its person, its agent and the identifier its agent gives it. The server makes
 it at its first turn, and keeps:
 
-| Field          | What it holds                                                       |
-| -------------- | ------------------------------------------------------------------- |
-| machine        | the machine that sent its first turn                                |
-| project        | the project of its first turn                                       |
-| first, last    | when the server received its first and its last turn                |
-| turns received | the highest turn index the server received                          |
-| turns ended    | the turns its last end covered; 0 before its first end              |
-| end asked      | the `turn_count` of the last `EndSession`, until its end is written |
+| Field          | What it holds                                                     |
+| -------------- | ----------------------------------------------------------------- |
+| machine        | the machine that sent its first turn                              |
+| project        | the project of its first turn                                     |
+| first, last    | when the server received its first and its last turn              |
+| turns received | the highest turn index the server received                        |
+| turns ended    | the turns its last end covered; 0 before its first end            |
+| end asked      | the largest `turn_count` its agent sent, until its end is written |
 
 - A session ends on the end hook of its agent, `EndSession` with its `turn_count` (the last turn
   index of the session), or after 2 hours in which the server received no turn of it, by the
