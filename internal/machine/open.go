@@ -8,6 +8,7 @@ import (
 
 	"github.com/hubloo/remember/internal/client"
 	"github.com/hubloo/remember/internal/config"
+	"github.com/hubloo/remember/internal/hook"
 	"github.com/hubloo/remember/internal/keystore/file"
 	"github.com/hubloo/remember/internal/mcp"
 	"github.com/hubloo/remember/internal/project"
@@ -42,7 +43,30 @@ func openMemory(home config.Home) (mcp.Memory, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	return client.NewMemory(c), server, nil
+	return forgetting{Memory: client.NewMemory(c), home: home}, server, nil
+}
+
+// forgetting is a memory whose forget also strikes the record out of the recalls the hooks of this
+// machine keep for their sessions, so that no action delivers it: a copy of a recall the server
+// sent before it forgot the record.
+type forgetting struct {
+	mcp.Memory
+	home config.Home
+}
+
+// Forget forgets the record id, and strikes it out of the recalls of this machine whatever the
+// server answered: one it failed to answer may have forgotten it. The error of the server comes
+// first.
+func (m forgetting) Forget(ctx context.Context, id mcp.ID) error {
+	err := m.Memory.Forget(ctx, id)
+	if id <= 0 {
+		return err
+	}
+	struck := hook.ForgetRecord(ctx, m.home, uint64(id))
+	if err != nil {
+		return err
+	}
+	return struck
 }
 
 // currentProject returns the project of the working folder.

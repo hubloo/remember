@@ -2,11 +2,14 @@ package machine_test
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/hubloo/remember/internal/config"
 	rememberv1 "github.com/hubloo/remember/pkg/gen/remember/v1"
 	"github.com/hubloo/remember/pkg/kit/cli"
 )
@@ -32,6 +35,38 @@ func TestForgetDeletesWhatTheMemoryHoldsUnderAnID(t *testing.T) {
 	require.Equal(t, 0, r.code, r.errOut)
 	assert.Equal(t, "forgotten #1204\n", r.out)
 	assert.Equal(t, uint64(1204), asked.GetId())
+}
+
+// keptRecall writes the state of a session of home whose recall the hooks kept, holding records
+// 1204 and 1205, and returns its file.
+func keptRecall(t *testing.T, home config.Home) string {
+	t.Helper()
+	sessions := filepath.Join(home.ClientDir(), "sessions")
+	require.NoError(t, os.MkdirAll(sessions, 0o700))
+	state := filepath.Join(sessions, "5f0c2a1e-7b3d-4c8e-9a61-2d4f6b8e0c13.json")
+	require.NoError(t, os.WriteFile(state, []byte(`{"turn":1,"recalls":[{"turn":1,"far":true,"answer":`+
+		`{"state":"RECALL_STATE_READY","items":[{"id":"1204","firstLine":"The beds have no crop."},{"id":"1205"}]}}]}`), 0o600))
+	return state
+}
+
+func TestForgetStrikesTheRecordOutOfTheRecallsTheHooksKeep(t *testing.T) {
+	for name, forget := range map[string]http.HandlerFunc{
+		"forgotten":                forgetting(&rememberv1.ForgetRequest{}),
+		"forgotten from elsewhere": failing(http.StatusNotFound, "NOT_FOUND"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := homes(t)
+			serveSocket(t, home, api{"POST /v1/forget": forget})
+			state := keptRecall(t, home)
+
+			run(t, []string{"forget", "#1204"})
+
+			data, err := os.ReadFile(state)
+			require.NoError(t, err)
+			assert.NotContains(t, string(data), "1204")
+			assert.Contains(t, string(data), "1205")
+		})
+	}
 }
 
 func TestForgetRefusesWhatTheMemoryDoesNotHold(t *testing.T) {
