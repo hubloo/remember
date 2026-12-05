@@ -53,6 +53,10 @@ import (
 // Type is the type of provider the package runs, as the configuration names it.
 const Type = "claude-code"
 
+// stderrSize bounds what is kept of the errors claude prints, which only tell an option it does
+// not know.
+const stderrSize = 4 << 10
+
 type factory struct {
 	keys    secret.Reader
 	log     zerolog.Logger
@@ -158,15 +162,17 @@ func (c *claudeCode) run(ctx context.Context, req model.Request) (model.Response
 	}
 
 	var stdout bytes.Buffer
+	stderr := &capped{size: stderrSize}
 	cmd := exec.CommandContext(ctx, path, arguments(c.spec.Model, system, req.Schema)...) //nolint:gosec // the claude the server found, with the arguments it builds
 	cmd.Dir = work
 	cmd.Env = env
 	cmd.Stdin = strings.NewReader(input(req.Prompt))
 	cmd.Stdout = &stdout
+	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {
 		if _, exited := errors.AsType[*exec.ExitError](err); !exited {
 			return model.Response{}, fmt.Errorf("%w: run claude: %w", model.ErrUnavailable, err)
 		}
 	}
-	return interpret(stdout.Bytes(), req.Schema != nil)
+	return interpret(stdout.Bytes(), stderr.bytes, req.Schema != nil)
 }
