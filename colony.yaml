@@ -115,6 +115,15 @@ extra:
     inputs: *go
     env: *tests
     pass: *downloads
+  # The packages and flags of the benchmarks, without the race detector, which would measure itself:
+  # colony run bench -- ./internal/search -bench Scan
+  bench:
+    run: go test -run '^$' -p 1
+    args: required
+    cpu: 8
+    memory: 3g
+    inputs: *go
+    env: *tests
   # The package of a test file, then the flags of go test:
   # colony run test:file -- internal/recall/recall_test.go -run TestSelect
   test:file:
