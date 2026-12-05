@@ -34,11 +34,15 @@ func calls(ctx context.Context, conn storesqlite.Conn, person int64) map[string]
 	errs["facts.Delete"] = f.Delete(ctx, person, 1)
 	_, errs["drafts.Add"] = d.Add(ctx, person, knowledge.Draft{Statement: "A draft."})
 	_, errs["drafts.Get"] = d.Get(ctx, person, 1)
+	_, errs["drafts.SourcedBy"] = d.SourcedBy(ctx, person, 2)
 	errs["drafts.DropSource"] = d.DropSource(ctx, person, 2)
+	errs["drafts.Update"] = d.Update(ctx, person, knowledge.Draft{ID: 1})
 	errs["drafts.Delete"] = d.Delete(ctx, person, 1)
 	_, errs["drafts.Due"] = d.Due(ctx, 1)
 	_, errs["rewrites.Add"] = w.Add(ctx, person, knowledge.Rewrite{})
 	_, errs["rewrites.Get"] = w.Get(ctx, person, 1)
+	_, errs["rewrites.Holds"] = w.Holds(ctx, person, 1)
+	_, errs["rewrites.Miss"] = w.Miss(ctx, person, 1)
 	errs["rewrites.Delete"] = w.Delete(ctx, person, 1)
 	_, errs["rewrites.Due"] = w.Due(ctx, 1)
 	return errs
@@ -81,8 +85,9 @@ func TestTheRepositoriesRefuseRowsTheyCannotRead(t *testing.T) {
 		project_name, nature, origin, why, sources, created_at)
 		VALUES (1, ?, '', 'user', '', '', '', '', 'rule', 'observed', '', '{}', 0)`, person)
 	exec(`INSERT INTO rewrites (id, person_id, forgotten_id, forgotten_kind, forgotten_agent, forgotten_session,
-		forgotten_fields, records) VALUES (1, ?, 9, 'fact', '', '', '[]', '[]'), (2, ?, 9, 'fact', '', '', '{}', '{}')`,
-		person, person)
+		forgotten_fields, records, drafts) VALUES (1, ?, 9, 'fact', '', '', '[]', '[]', '[]'),
+		(2, ?, 9, 'fact', '', '', '{}', '{}', '[]'), (3, ?, 9, 'fact', '', '', '{}', '[]', '{}')`,
+		person, person, person)
 	conn := storesqlite.NewConn(db)
 	ctx := t.Context()
 
@@ -93,8 +98,10 @@ func TestTheRepositoriesRefuseRowsTheyCannotRead(t *testing.T) {
 	require.Error(t, err)
 	_, err = newRewrites(conn).Get(ctx, person, 1)
 	require.ErrorContains(t, err, "the text it keeps")
-	_, err = newRewrites(conn).Get(ctx, person, 2)
-	require.ErrorContains(t, err, "a list of ids")
+	for _, id := range []int64{2, 3} {
+		_, err = newRewrites(conn).Get(ctx, person, id)
+		require.ErrorContains(t, err, "a list of ids", id)
+	}
 }
 
 func TestAFactOfANatureNotKnownComesLast(t *testing.T) {

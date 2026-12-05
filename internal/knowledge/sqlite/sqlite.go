@@ -66,11 +66,12 @@ func changeOne(ctx context.Context, conn storesqlite.Conn, what string, notFound
 
 // due returns the pieces of work waiting in table, each the person and the row of one, the oldest
 // first, limit at most: the one read across people, which reads nothing the rows hold. It leaves
-// out those the runner of work set aside (job_attempts), by the key records.Job gives each.
-func due(ctx context.Context, conn storesqlite.Conn, what, table, work string, limit int) ([]records.Job, error) {
+// out those the runner of work set aside (job_attempts), by the key records.Job gives each, and
+// those the conditions and, on the row w, leave out.
+func due(ctx context.Context, conn storesqlite.Conn, what, table, work string, limit int, and ...string) ([]records.Job, error) {
 	rows, err := conn.QueryContext(ctx, `SELECT w.person_id, w.id FROM `+table+` AS w WHERE NOT EXISTS (
 		SELECT 1 FROM job_attempts AS a WHERE a.work = ? AND a.item_key = w.person_id || '/' || w.id
-		AND a.set_aside_at IS NOT NULL) ORDER BY w.id LIMIT ?`, work, limit)
+		AND a.set_aside_at IS NOT NULL) `+strings.Join(and, " ")+` ORDER BY w.id LIMIT ?`, work, limit)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}

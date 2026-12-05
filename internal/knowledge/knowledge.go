@@ -58,6 +58,14 @@ const (
 	RewriteWorkName = "knowledge.rewrite"
 )
 
+// RewriteMisses is how many times the model may fail a rewrite before it forgets more: an answer
+// that does not follow its schema, or leaves out a record or a field of one, and a failure of the
+// model other than an outage. The rewrite then writes what the last answer rewrote whole, empties
+// the fields of text of the other records and deletes their documents, and deletes the other
+// drafts, so that the forgotten text never stays because the model misbehaves. Below
+// jobs.MaxAttempts, so that the runner never sets aside a rewrite the model alone fails.
+const RewriteMisses = 3
+
 // Fact is something worth knowing in later sessions.
 type Fact struct {
 	// ID is its id in the sequence of the records; 0 for a fact not written yet.
@@ -143,6 +151,11 @@ type Rewrite struct {
 	Forgotten records.Text
 	// Records are the ids of the records to rewrite without it.
 	Records []int64
+	// Drafts are the rows of the drafts to rewrite without it: those of a forgotten entry that have
+	// other sources. A draft a rewrite holds is not merged until the rewrite is done.
+	Drafts []int64
+	// Misses counts the runs of the rewrite the model failed, up to RewriteMisses.
+	Misses int
 }
 
 // Facts keeps the facts, in the unit of work it is bound to. Every method is scoped to the person;
@@ -186,12 +199,19 @@ type Drafts interface {
 	Add(ctx context.Context, person int64, d Draft) (int64, error)
 	// Get returns the draft id; ErrDraftNotFound when the person holds none.
 	Get(ctx context.Context, person, id int64) (Draft, error)
+	// SourcedBy returns the rows of the drafts entry is a source of.
+	SourcedBy(ctx context.Context, person, entry int64) ([]int64, error)
 	// DropSource takes entry, forgotten, out of the sources of every draft.
 	DropSource(ctx context.Context, person, entry int64) error
-	// Delete deletes the draft id, once merged.
+	// Update replaces the statement and the why of the draft d.ID by those of d: a rewrite.
+	// ErrDraftNotFound when the person holds none.
+	Update(ctx context.Context, person int64, d Draft) error
+	// Delete deletes the draft id: once merged, or once its only source is forgotten.
+	// ErrDraftNotFound when the person holds none.
 	Delete(ctx context.Context, person, id int64) error
 	// Due returns the drafts waiting of every person, the oldest first, limit at most, those set
-	// aside by the work in the background left out: their person and their row alone.
+	// aside by the work in the background and those a rewrite holds left out: their person and
+	// their row alone.
 	Due(ctx context.Context, limit int) ([]records.Job, error)
 }
 
@@ -202,6 +222,12 @@ type Rewrites interface {
 	Add(ctx context.Context, person int64, r Rewrite) (int64, error)
 	// Get returns the rewrite id; ErrRewriteNotFound when the person holds none.
 	Get(ctx context.Context, person, id int64) (Rewrite, error)
+	// Holds tells whether a rewrite of the person holds the draft row: one not done yet names it
+	// among its drafts.
+	Holds(ctx context.Context, person, draft int64) (bool, error)
+	// Miss counts a run of the rewrite id the model failed, and returns its misses.
+	// ErrRewriteNotFound when the person holds none.
+	Miss(ctx context.Context, person, id int64) (int, error)
 	// Delete deletes the rewrite id, and the text it kept, once its last record is rewritten.
 	Delete(ctx context.Context, person, id int64) error
 	// Due returns the rewrites waiting of every person, the oldest first, limit at most, those set
