@@ -1,5 +1,6 @@
 // Command remember is a shared memory for coding agents, on every machine: `remember version`
-// prints its version, its commit and the Go that built it.
+// prints its version, its commit and the Go that built it, and `remember doctor` says what is
+// wrong with it on this machine, and how to fix it.
 package main
 
 import (
@@ -8,6 +9,12 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/spf13/cobra"
+
+	"github.com/hubloo/remember/internal/autostart"
+	"github.com/hubloo/remember/internal/autostart/launchagent"
+	"github.com/hubloo/remember/internal/doctor"
+	doctorclaudecode "github.com/hubloo/remember/internal/doctor/claudecode"
 	"github.com/hubloo/remember/pkg/kit/cli"
 )
 
@@ -16,6 +23,9 @@ func main() {
 	program := cli.Program{
 		Name:  "remember",
 		Short: "A shared memory for your coding agents, on every machine",
+		Commands: []*cobra.Command{
+			doctor.Command(autostart.Module, launchagent.Module, doctorclaudecode.Module),
+		},
 	}
 	code := program.Execute(ctx, os.Args[1:], os.Stdout, os.Stderr)
 	stop()
