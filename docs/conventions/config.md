@@ -33,7 +33,7 @@ path: one that breaks either is refused (`INVALID_HOME`).
 | `server/remember.sock` | the socket of the administration and of the clients of the server's own account          |
 | `server/key`           | the key that seals the secrets of the server (`0600`)                                    |
 | `server/secrets/`      | the keys of the providers, sealed with it                                                |
-| `server/tls/`          | the certificate of the server, in `mtls`                                                 |
+| `server/tls/`          | the key of the server (`0600`) and its self-signed certificate, in `mtls`                |
 | `server/downloads/`    | the runtime and the models the server fetched, each checked against its pin              |
 | `server/remember.log`  | the log of the server                                                                    |
 | `client/`              | the pairing of this machine: the server, its pinned key, the key of the machine (`0600`) |
@@ -93,10 +93,11 @@ network:
   words alone for what is not made yet.
 - **The network**: `off` listens on the Unix socket alone, for the server's own account; `mtls`
   serves the machines over TLS 1.3, each presenting a self-signed certificate of its own key, the
-  key it registered at pairing; `cloudflare` serves plain HTTP on the loopback for `cloudflared`,
-  each request signed by the key of its machine: there, an address without a host means
-  `127.0.0.1`, and a host off the loopback is refused. `public_url` is the https address the
-  machines reach, which a pairing code carries: `mtls` and `cloudflare` refuse to start without it.
+  key it registered at pairing, and the server one of its key, which the machines pin at pairing;
+  `cloudflare` serves plain HTTP on the loopback for `cloudflared`, each request signed by the key
+  of its machine: there, an address without a host means `127.0.0.1`, and a host off the loopback is
+  refused. `public_url` is the https address the machines reach, which a pairing code carries:
+  `mtls` and `cloudflare` refuse to start without it.
 - The recall is measured with Haiku for `fast` and Sonnet for `strong`: another model works, its
   quality unmeasured.
 
@@ -129,3 +130,11 @@ With a key, the server runs it with that key, and with `base_url` when the file 
   hash of it, and returns it once, over the Unix socket, to the administration that made it.
 - The key of a machine (P-256) is made by `remember join`, in `client/` (`0600`), and never leaves
   the machine; the server keeps its public half.
+- In `mtls`, only the public key of a certificate counts, on both sides: no chain, date, name or
+  self-signature is checked, while TLS checks that each side holds the private half of its key. A
+  machine pins the SHA-256 of the key of the server, which its pairing code carries. The server lets
+  in a machine whose key it knows, checked again at every request, so that a machine removed is
+  refused at its next one; a key it does not know only while a pairing code is pending, to pair it
+  and nothing else. A refusal reveals its form alone: the alert of a handshake tells whether the
+  server takes a key, even before the client proves it holds it, and 401 or 503 whether a request
+  was refused or could not be identified then.
