@@ -9,6 +9,9 @@ import (
 	"github.com/hubloo/remember/internal/search"
 )
 
+// effort is the effort of both models of the recall, which someone waits for.
+const effort = model.EffortLow
+
 const (
 	// rewriteTimeout bounds the call of the fast model: a recall that comes after the first
 	// actions of its turn waits for the next one.
@@ -77,6 +80,7 @@ func (p pipeline) rewrite(ctx context.Context, s situation) ([]string, error) {
 		System:  rewriter,
 		Prompt:  prompt(s),
 		Schema:  rewriterSchema,
+		Effort:  effort,
 		Timeout: rewriteTimeout,
 	})
 	if err != nil {
@@ -95,6 +99,7 @@ func (p pipeline) choose(ctx context.Context, s situation, hits []search.Hit) ([
 		System:  selector,
 		Prompt:  prompt(selection{situation: s, Candidates: candidates}),
 		Schema:  selectorSchema,
+		Effort:  effort,
 		Timeout: selectTimeout,
 	})
 	if err != nil {
