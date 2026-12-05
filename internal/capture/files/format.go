@@ -2,10 +2,12 @@ package files
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"io"
 	"io/fs"
 	"os"
 	"strconv"
@@ -16,12 +18,14 @@ import (
 const magic = "remember-queue 1"
 
 // queue is the file of a queue as read: its generation, the count of the lines of its generation
-// dropped before its first, its complete lines, and the records among them.
+// dropped before its first, its complete lines, and the records among them. A file whose header
+// does not read is damaged: its lines are all its complete lines, the first one included.
 type queue struct {
 	generation string
 	dropped    int64
 	lines      [][]byte
 	records    []record
+	damaged    bool
 }
 
 // record is the data of a record and the index of its line.
@@ -42,15 +46,16 @@ func (f *files) read(session string) (queue, error) {
 	return parse(data), nil
 }
 
-// parse reads the header and the complete lines of data. A file whose header does not read holds
-// nothing that can be trusted, and reads as empty.
+// parse reads the header and the complete lines of data. What follows its last newline is the
+// part of a line a crash tore.
 func parse(data []byte) queue {
-	head, rest, found := bytes.Cut(data, []byte("\n"))
-	generation, dropped, ok := readHeader(head)
-	if !found || !ok {
-		return queue{}
+	q := queue{damaged: true}
+	rest := data
+	head, after, found := bytes.Cut(data, []byte("\n"))
+	if generation, dropped, ok := readHeader(head); found && ok {
+		q = queue{generation: generation, dropped: dropped}
+		rest = after
 	}
-	q := queue{generation: generation, dropped: dropped}
 	for len(rest) > 0 {
 		l, after, complete := bytes.Cut(rest, []byte("\n"))
 		if !complete {
@@ -63,6 +68,56 @@ func parse(data []byte) queue {
 		rest = after
 	}
 	return q
+}
+
+// salvaged returns what is worth keeping of q, whose header did not read: its records, under a
+// new generation that no batch read before holds, so that no confirmation counts its lines from a
+// start they lost.
+func salvaged(q queue) queue {
+	saved := queue{generation: rand.Text()}
+	for _, r := range q.records {
+		saved.records = append(saved.records, record{line: len(saved.lines), data: r.data})
+		saved.lines = append(saved.lines, q.lines[r.line])
+	}
+	return saved
+}
+
+// headLimit bounds the header of a file: the magic, a generation, a count and a newline.
+const headLimit = 128
+
+// headerReads reports whether the first line of file is a header, reading only its first bytes.
+func headerReads(file io.ReaderAt) (bool, error) {
+	buf := make([]byte, headLimit)
+	n, err := file.ReadAt(buf, 0)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false, fmt.Errorf("read the header: %w", err)
+	}
+	head, _, found := bytes.Cut(buf[:n], []byte("\n"))
+	_, _, ok := readHeader(head)
+	return found && ok, nil
+}
+
+// tailChunk is how much completeEnd reads at once, backwards from the end of a file.
+const tailChunk = 4 << 10
+
+// completeEnd returns the size of file, size bytes long, up to its last newline: what follows is
+// the part of a line a crash tore, which a line appended after it would be glued to, and lost
+// with. It reads the last byte of the file, and further back only when a line was torn.
+func completeEnd(file io.ReaderAt, size int64) (int64, error) {
+	end := size
+	buf := make([]byte, 1, tailChunk)
+	for end > 0 {
+		start := max(0, end-int64(len(buf)))
+		chunk := buf[:end-start]
+		if _, err := file.ReadAt(chunk, start); err != nil {
+			return 0, fmt.Errorf("read the end: %w", err)
+		}
+		if i := bytes.LastIndexByte(chunk, '\n'); i >= 0 {
+			return start + int64(i) + 1, nil
+		}
+		end, buf = start, buf[:tailChunk]
+	}
+	return 0, nil
 }
 
 func header(generation string, dropped int64) []byte {

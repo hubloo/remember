@@ -574,3 +574,125 @@ func TestSessionsStopsWithItsContext(t *testing.T) {
 
 	require.ErrorIs(t, err, context.Canceled)
 }
+
+// tear appends to the file of the queue of session in dir the part of a line a crash tore.
+func tear(t *testing.T, dir, part string) {
+	t.Helper()
+	file, err := os.OpenFile(filepath.Join(dir, session+".queue"), os.O_WRONLY|os.O_APPEND, 0)
+	require.NoError(t, err)
+	_, err = file.WriteString(part)
+	require.NoError(t, err)
+	require.NoError(t, file.Close())
+}
+
+// lineCount returns the count of the lines of the file of the queue of session in dir.
+func lineCount(t *testing.T, dir string) int {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, session+".queue"))
+	require.NoError(t, err)
+	require.True(t, strings.HasSuffix(string(data), "\n"))
+	return strings.Count(string(data), "\n")
+}
+
+func TestATornLastLineIsDroppedRatherThanGluedToTheNext(t *testing.T) {
+	for _, part := range []string{"0badc0de dG9ybg", "0badc0de " + strings.Repeat("a", 10<<10)} {
+		dir := queueDir(t)
+		q := files.New(dir)
+		appendAll(t, q, session, "first", "second")
+		tear(t, dir, part)
+
+		assert.Equal(t, []string{"first", "second"}, pending(t, q, session))
+		appendAll(t, q, session, "third")
+
+		assert.Equal(t, []string{"first", "second", "third"}, pending(t, q, session))
+		assert.Equal(t, 4, lineCount(t, dir))
+	}
+}
+
+func TestConfirmDropsATornLastLine(t *testing.T) {
+	dir := queueDir(t)
+	q := files.New(dir)
+	appendAll(t, q, session, "first", "second")
+	tear(t, dir, "0badc0de")
+
+	confirm(t, q, batch(t, q, session), 1)
+
+	assert.Equal(t, 2, lineCount(t, dir))
+	assert.Equal(t, []string{"second"}, pending(t, q, session))
+}
+
+// damageHeader replaces the header of the file of the queue of session in dir with head, the
+// header lost whole when head is empty.
+func damageHeader(t *testing.T, dir, head string) {
+	t.Helper()
+	path := filepath.Join(dir, session+".queue")
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	_, rest, _ := strings.Cut(string(data), "\n")
+	require.NoError(t, os.WriteFile(path, []byte(head+rest), 0o600))
+}
+
+func TestAppendKeepsTheRecordsOfAFileWhoseHeaderDoesNotRead(t *testing.T) {
+	for _, head := range []string{"garbage\n", "remember-queue 2 gen 0\n", ""} {
+		dir := queueDir(t)
+		q := files.New(dir)
+		appendAll(t, q, session, "first", "second")
+		damageHeader(t, dir, head)
+
+		appendAll(t, q, session, "third")
+
+		assert.Equal(t, []string{"first", "second", "third"}, pending(t, q, session), head)
+		assert.Equal(t, 4, lineCount(t, dir), head)
+	}
+}
+
+func TestAppendStartsAgainAFileWithoutHeaderNorRecord(t *testing.T) {
+	for _, content := range []string{"", "remember-que", strings.Repeat("x", 200), "garbage\n0badc0de dG9ybg==\n"} {
+		dir := queueDir(t)
+		require.NoError(t, os.MkdirAll(dir, 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, session+".queue"), []byte(content), 0o600))
+		q := files.New(dir)
+
+		appendAll(t, q, session, "record")
+
+		assert.Equal(t, []string{"record"}, pending(t, q, session), content)
+	}
+}
+
+func TestPendingKeepsTheRecordsOfAFileWhoseHeaderDoesNotRead(t *testing.T) {
+	dir := queueDir(t)
+	q := files.New(dir)
+	appendAll(t, q, session, "first", "second")
+	damageHeader(t, dir, "garbage\n")
+
+	assert.Equal(t, []string{session}, sessions(t, q))
+	confirm(t, q, batch(t, q, session), 1)
+
+	assert.Equal(t, []string{"second"}, pending(t, q, session))
+	assert.Equal(t, 2, lineCount(t, dir))
+}
+
+func TestPendingRemovesAFileWithoutHeaderNorRecord(t *testing.T) {
+	dir := queueDir(t)
+	q := files.New(dir)
+	appendAll(t, q, session, "first")
+	path := filepath.Join(dir, session+".queue")
+	require.NoError(t, os.WriteFile(path, []byte("garbage\nnot a record\n"), 0o600))
+
+	assert.Empty(t, pending(t, q, session))
+
+	_, err := os.Stat(path)
+	require.ErrorIs(t, err, fs.ErrNotExist)
+}
+
+func TestConfirmDropsNothingOfAFileWhoseHeaderNoLongerReads(t *testing.T) {
+	dir := queueDir(t)
+	q := files.New(dir)
+	appendAll(t, q, session, "first", "second")
+	b := batch(t, q, session)
+	damageHeader(t, dir, "garbage\n")
+
+	confirm(t, q, b, 1)
+
+	assert.Equal(t, []string{"first", "second"}, pending(t, q, session))
+}

@@ -29,7 +29,7 @@ func (f *files) Confirm(ctx context.Context, batch capture.Batch, n int) error {
 		return err
 	}
 	defer unlock()
-	q, err := f.read(batch.Session)
+	q, err := f.load(batch.Session)
 	if err != nil {
 		return err
 	}
