@@ -27,13 +27,20 @@
 //
 // The process gets the environment of the server, without the variables of a Claude Code session
 // the server may run in (CLAUDECODE, CLAUDE_CODE_ENTRYPOINT, CLAUDE_CODE_SSE_PORT), plus
-// ANTHROPIC_BASE_URL when the provider has a base URL, ANTHROPIC_API_KEY when a key is set for it,
-// CLAUDE_CODE_MAX_OUTPUT_TOKENS for the bound of the answer and CLAUDE_CODE_MAX_RETRIES for its
-// retries. Each of them but the key is in the env of --settings too: Claude Code lays the env of
-// the account's settings over its environment, and the env of --settings over the account's, so
-// that the account cannot change what a call sets. The key reaches claude through its environment
-// alone, never its arguments, which other accounts of the machine can read. The instructions reach
-// it through a file of the folder of the call, for the same reason.
+// ANTHROPIC_BASE_URL when the provider has a base URL, CLAUDE_CODE_MAX_OUTPUT_TOKENS for the bound
+// of the answer and CLAUDE_CODE_MAX_RETRIES for its retries. Each of them is in the env of
+// --settings too: Claude Code lays the env of the account's settings over its environment, and the
+// env of --settings over the account's, so that the account cannot change what a call sets.
+//
+// The key of the provider, when it has one, is in REMEMBER_MODEL_KEY alone, which the apiKeyHelper
+// of --settings prints: claude sends it as X-Api-Key and as a bearer token. The env of --settings
+// empties ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN and CLAUDE_CODE_OAUTH_TOKEN, and turns off
+// CLAUDE_CODE_USE_BEDROCK, CLAUDE_CODE_USE_VERTEX and CLAUDE_CODE_USE_FOUNDRY, which are removed
+// from the environment too: neither the server's environment nor the account's settings can put
+// another credential or another provider in its place. Without a key, claude runs under the login
+// and the credentials of the account. The key is never in the arguments of claude, which other
+// accounts of the machine can read, nor in a file; the instructions are in a file of the call, for
+// the same reason.
 //
 // CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 and CLAUDE_CODE_ENABLE_TELEMETRY=0 replace what the
 // server's environment says: without them, each call would also reach the services of Anthropic

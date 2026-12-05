@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -271,25 +272,49 @@ func TestCompleteKeepsClaudeToTheRequestsOfTheModel(t *testing.T) {
 	assert.Equal(t, "0", got["CLAUDE_CODE_ENABLE_TELEMETRY"])
 }
 
-func TestCompleteRunsWithTheKeyAndTheBaseURLOfTheProvider(t *testing.T) {
+func TestCompleteGivesClaudeTheKeyOfTheProviderAlone(t *testing.T) {
 	f := newFakeClaude(t)
 	f.succeed("pong", model.Usage{})
-	spec := model.Spec{Provider: "claude", Model: "haiku", Settings: settingsOf(t, "base_url: http://127.0.0.1:9\n")}
 	env := serverEnv(t, "ANTHROPIC_API_KEY=sk-of-the-server", "ANTHROPIC_AUTH_TOKEN=token-of-the-server",
-		"CLAUDE_CODE_OAUTH_TOKEN=oauth-of-the-server")
+		"CLAUDE_CODE_OAUTH_TOKEN=oauth-of-the-server", "CLAUDE_CODE_USE_BEDROCK=1", "CLAUDE_CODE_USE_VERTEX=1",
+		"CLAUDE_CODE_USE_FOUNDRY=1")
 
-	_, err := newModel(t, f, spec, secrettest.NewFake(map[string]string{"claude": "sk-of-the-provider"}), env).
+	_, err := newModel(t, f, haiku, secrettest.NewFake(map[string]string{"claude": "sk-of-the-provider"}), env).
 		Complete(t.Context(), model.Request{Prompt: "ping"})
 
 	require.NoError(t, err)
 	got := f.env()
-	assert.Equal(t, "sk-of-the-provider", got["ANTHROPIC_API_KEY"])
-	assert.Equal(t, "http://127.0.0.1:9", got["ANTHROPIC_BASE_URL"])
-	assert.NotContains(t, got, "ANTHROPIC_AUTH_TOKEN", "the key is the one credential")
-	assert.NotContains(t, got, "CLAUDE_CODE_OAUTH_TOKEN", "the key is the one credential")
+	settings := f.settings()
+	assert.Equal(t, "sk-of-the-provider", got["REMEMBER_MODEL_KEY"])
+	helper := exec.CommandContext(t.Context(), "/bin/sh", "-c", settings.APIKeyHelper)
+	helper.Env = []string{"REMEMBER_MODEL_KEY=" + got["REMEMBER_MODEL_KEY"]}
+	printed, err := helper.Output()
+	require.NoError(t, err)
+	assert.Equal(t, "sk-of-the-provider", string(printed), "the helper of the key prints it")
+	for _, name := range []string{
+		"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
+		"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+	} {
+		assert.NotContains(t, got, name, "the key is the one credential")
+		assert.Contains(t, settings.Env, name, "the settings of the account cannot set %s", name)
+		assert.Empty(t, settings.Env[name], "the settings of the account cannot set %s", name)
+	}
 	for _, arg := range f.args() {
 		assert.NotContains(t, arg, "sk-of-the-provider", "the key is in no argument")
 	}
+}
+
+func TestCompleteRunsWithTheBaseURLOfTheProvider(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+	spec := model.Spec{Provider: "claude", Model: "haiku", Settings: settingsOf(t, "base_url: http://127.0.0.1:9\n")}
+
+	_, err := newModel(t, f, spec, secrettest.NewFake(map[string]string{"claude": "sk-of-the-provider"}), serverEnv(t)).
+		Complete(t.Context(), model.Request{Prompt: "ping"})
+
+	require.NoError(t, err)
+	assert.Equal(t, "http://127.0.0.1:9", f.env()["ANTHROPIC_BASE_URL"])
+	assert.Equal(t, "http://127.0.0.1:9", f.settings().Env["ANTHROPIC_BASE_URL"])
 }
 
 func TestCompleteKeepsTheLoginOfTheAccountWithoutAKey(t *testing.T) {
@@ -304,6 +329,11 @@ func TestCompleteKeepsTheLoginOfTheAccountWithoutAKey(t *testing.T) {
 	got := f.env()
 	assert.Equal(t, "sk-of-the-server", got["ANTHROPIC_API_KEY"])
 	assert.Equal(t, "token-of-the-server", got["ANTHROPIC_AUTH_TOKEN"])
+	assert.NotContains(t, got, "REMEMBER_MODEL_KEY")
+	settings := f.settings()
+	assert.Empty(t, settings.APIKeyHelper)
+	assert.NotContains(t, settings.Env, "ANTHROPIC_API_KEY")
+	assert.NotContains(t, settings.Env, "ANTHROPIC_AUTH_TOKEN")
 }
 
 func TestCompleteAsksTheKeyOfItsProvider(t *testing.T) {
