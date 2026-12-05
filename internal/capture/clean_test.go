@@ -62,22 +62,25 @@ func (s spanning) Redact(text string) string {
 	return span.ReplaceAllString(s.fakeFilter.Redact(text), capture.Marker("span"))
 }
 
-func TestActionRedactsTheStringsOfAnArrayOfStringsAloneAsTheirWholeToo(t *testing.T) {
+func TestActionRedactsTheStringsOfAJSONAloneAndTogether(t *testing.T) {
 	cleaner := capture.NewCleaner(spanning{}, capture.Budgets{})
 	for _, c := range []struct{ name, text, want string }{
 		{
 			"a secret its lines split", `{"source":["a\n","<<b\n","c\n",">>d\n","e s3cret\n"],"n":1}`,
-			`{"source":["a\n","[redacted span]d\n","e [redacted fake]\n"],"n":1}`,
+			`{"source":["a\n","[redacted span]","","d\n","e [redacted fake]\n"],"n":1}`,
 		},
-		{"two secrets", `["<<a","b>>","c","<<d","e>>","f"]`, `["[redacted span]\nc\n[redacted span]","f"]`},
+		{"two secrets", `["<<a","b>>","c","<<d","e>>","f"]`, `["[redacted span]\nc\n[redacted span]","","","","","f"]`},
 		{"a secret within a line", `["a <<b>> c","d"]`, `["a [redacted span] c","d"]`},
 		{"no secret across its lines", `["a","b s3cret"]`, `["a","b [redacted fake]"]`},
 		{"a line of json", `["{\"token\":\"s\\u0033cret\"}","<<b"]`, `["{\"token\":\"[redacted fake]\"}","<<b"]`},
 		{
 			"a line of json amid secrets", `["<<a","b>>","{\"note\":\"s\\u0033cret\"}","<<c","d>>"]`,
-			`["[redacted span]\n{\"note\":\"[redacted fake]\"}\n[redacted span]"]`,
+			`["[redacted span]\n{\"note\":\"[redacted fake]\"}\n[redacted span]","","","",""]`,
 		},
-		{"strings and more", `["<<a",1,"b>>"]`, `["<<a",1,"b>>"]`},
+		{"strings and more", `["<<a",1,"b>>"]`, `["[redacted span]",1,""]`},
+		{"objects", `[{"line":"<<a","n":1},{"line":"b>>","n":2},{"line":"c","n":3}]`, `[{"line":"[redacted span]","n":1},{"line":"","n":2},{"line":"c","n":3}]`},
+		{"nested", `{"a":{"b":["x <<a"]},"c":"b>> y"}`, `{"a":{"b":["x [redacted span]"]},"c":" y"}`},
+		{"names", `{"<<a":"b","c>>":"d"}`, `{"<<a":"b","c>>":"d"}`},
 		{"one string", `["<<a"]`, `["<<a"]`},
 		{"none", `[]`, `[]`},
 	} {
