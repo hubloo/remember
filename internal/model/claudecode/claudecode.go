@@ -25,10 +25,10 @@
 // a command of claude rather than reach the model: it is sent after a line break.
 //
 // The process gets the environment of the server, plus ANTHROPIC_BASE_URL when the provider has a
-// base URL, ANTHROPIC_API_KEY when a key is set for it, and CLAUDE_CODE_MAX_OUTPUT_TOKENS for the
-// bound of the answer. The key reaches claude through its environment alone, never its
-// arguments, which other accounts of the machine can read. The instructions reach it through a
-// file of the folder of the call, for the same reason.
+// base URL, ANTHROPIC_API_KEY when a key is set for it, CLAUDE_CODE_MAX_OUTPUT_TOKENS for the bound
+// of the answer and CLAUDE_CODE_MAX_RETRIES for its retries. The key reaches claude through its
+// environment alone, never its arguments, which other accounts of the machine can read. The
+// instructions reach it through a file of the folder of the call, for the same reason.
 package claudecode
 
 import (

@@ -203,6 +203,17 @@ func TestCompleteBoundsTheAnswerThroughTheEnvironment(t *testing.T) {
 	assert.Equal(t, "300", f.env()["CLAUDE_CODE_MAX_OUTPUT_TOKENS"])
 }
 
+func TestCompleteBoundsTheRetriesOfClaude(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+	env := serverEnv(t, "CLAUDE_CODE_MAX_RETRIES=10")
+
+	_, err := newModel(t, f, haiku, secrettest.NewFake(nil), env).Complete(t.Context(), model.Request{Prompt: "ping"})
+
+	require.NoError(t, err)
+	assert.Equal(t, "2", f.env()["CLAUDE_CODE_MAX_RETRIES"])
+}
+
 func TestCompleteRunsWithTheKeyAndTheBaseURLOfTheProvider(t *testing.T) {
 	f := newFakeClaude(t)
 	f.succeed("pong", model.Usage{})
