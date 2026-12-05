@@ -59,18 +59,30 @@ func (r rule) apply(text string) string {
 	return b.String()
 }
 
-// format is a rule whose group of re is a secret of family whenever accept, when given, takes it.
-func format(family, re string, group int, accept func(secret string) bool) rule {
+// format is a rule whose group of re is a secret of family whenever accept, when given, takes the
+// submatches of the candidate.
+func format(family, re string, group int, accept func(submatches []string) bool) rule {
 	return rule{
 		re: regexp.MustCompile(re),
 		secret: func(text string, m []int) (int, int, string, bool) {
-			start, end := m[2*group], m[2*group+1]
-			if accept != nil && !accept(text[start:end]) {
+			if accept != nil && !accept(submatches(text, m)) {
 				return 0, 0, "", false
 			}
-			return start, end, family, true
+			return m[2*group], m[2*group+1], family, true
 		},
 	}
+}
+
+// submatches are the texts of the groups of the match m in text, empty for a group that matched
+// nothing.
+func submatches(text string, m []int) []string {
+	subs := make([]string, len(m)/2)
+	for i := range subs {
+		if m[2*i] >= 0 {
+			subs[i] = text[m[2*i]:m[2*i+1]]
+		}
+	}
+	return subs
 }
 
 // pemHeader is the first or last line of a private key in PEM: RSA, EC, DSA, OpenSSH, PKCS #8,
@@ -99,4 +111,26 @@ var rules = []rule{
 	// The keys of the API, of its administration, and the tokens of a login. Before the keys of
 	// OpenAI, which share their sk- prefix.
 	format("anthropic key", `\bsk-ant-[A-Za-z0-9_-]{20,}`, 0, nil),
+	// The keys of a project, of a service account, of the administration, and the older keys of a
+	// user. Their prefix is short enough to start a name in ordinary code (sk-loading-spinner):
+	// only a random body is a key.
+	format("openai key", `\bsk-(?:proj-|svcacct-|admin-)?([A-Za-z0-9_-]{20,})`, 0,
+		func(subs []string) bool { return random(subs[1]) }),
+}
+
+// random reports whether s mixes digits, upper and lower case letters, as a random string of some
+// length does and the words of a name do not.
+func random(s string) bool {
+	var digit, upper, lower bool
+	for _, c := range s {
+		switch {
+		case '0' <= c && c <= '9':
+			digit = true
+		case 'A' <= c && c <= 'Z':
+			upper = true
+		case 'a' <= c && c <= 'z':
+			lower = true
+		}
+	}
+	return digit && upper && lower
 }
