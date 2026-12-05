@@ -18,7 +18,7 @@ import (
 )
 
 // Subject is a repository under test: the store whose units of work it is bound to, the
-// repository, and two people the store knows.
+// repository, two people the store knows, and how to remove one.
 type Subject[R any] struct {
 	// Store runs the units of work the repository is bound to.
 	Store store.Store
@@ -29,6 +29,8 @@ type Subject[R any] struct {
 	// Ledger is the ledger of the runner of the work in the background over the database of the
 	// repository, where the contract of the traces sets traces aside.
 	Ledger jobs.Ledger
+	// RemovePerson removes person from the store, as removing a person does.
+	RemovePerson func(ctx context.Context, person int64) error
 }
 
 // write runs fn with the repository of s in a unit of work that writes, which fn must not fail.
@@ -308,6 +310,29 @@ func RunTraces(t *testing.T, open func(t *testing.T) Subject[journal.Traces]) {
 		})
 	})
 
+	t.Run("removes the traces of a person removed, and theirs alone", func(t *testing.T) {
+		s := open(t)
+		var mine, theirs int64
+		write(t, s, func(ctx context.Context, r journal.Traces) {
+			var err error
+			mine, err = r.Add(ctx, s.Owner, 7, trace(session, 1))
+			require.NoError(t, err)
+			theirs, err = r.Add(ctx, s.Other, 9, trace(session, 1))
+			require.NoError(t, err)
+		})
+
+		require.NoError(t, s.RemovePerson(t.Context(), s.Owner))
+
+		read(t, s, func(ctx context.Context, r journal.Traces) {
+			_, err := r.Get(ctx, s.Owner, mine)
+			require.ErrorIs(t, err, journal.ErrTraceNotFound)
+			assertPending(ctx, t, r, s.Owner, session, 0)
+			assertDue(ctx, t, r, 10, []records.Job{{Person: s.Other, ID: theirs}})
+			_, err = r.Get(ctx, s.Other, theirs)
+			require.NoError(t, err)
+		})
+	})
+
 	t.Run("gives nothing due without a pending trace", func(t *testing.T) {
 		s := open(t)
 
@@ -546,6 +571,26 @@ func RunEntries(t *testing.T, open func(t *testing.T) Subject[journal.Entries]) 
 			got, err := r.Get(ctx, s.Owner, []int64{e.ID})
 			require.NoError(t, err)
 			assert.Equal(t, []journal.Entry{e}, got)
+		})
+	})
+
+	t.Run("removes the entries of a person removed, and theirs alone", func(t *testing.T) {
+		s := open(t)
+		mine := add(t, s, s.Owner, entry(session, 1))
+		theirs := add(t, s, s.Other, entry(session, 1))
+
+		require.NoError(t, s.RemovePerson(t.Context(), s.Owner))
+
+		read(t, s, func(ctx context.Context, r journal.Entries) {
+			got, err := r.Get(ctx, s.Owner, []int64{mine.ID})
+			require.NoError(t, err)
+			assert.Empty(t, got)
+			ids, err := r.OfSessions(ctx, s.Owner, []records.SessionKey{session})
+			require.NoError(t, err)
+			assert.Empty(t, ids)
+			got, err = r.Get(ctx, s.Other, []int64{theirs.ID})
+			require.NoError(t, err)
+			assert.Equal(t, []journal.Entry{theirs}, got)
 		})
 	})
 
