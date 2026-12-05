@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -315,6 +316,43 @@ func TestCompleteRunsWithTheBaseURLOfTheProvider(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "http://127.0.0.1:9", f.env()["ANTHROPIC_BASE_URL"])
 	assert.Equal(t, "http://127.0.0.1:9", f.settings().Env["ANTHROPIC_BASE_URL"])
+}
+
+func TestCompleteSendsAKeyInClearOnlyToThisMachine(t *testing.T) {
+	tests := []struct {
+		baseURL string
+		key     bool
+		refused bool
+	}{
+		{"http://192.168.1.10:8080", true, true},
+		{"http://gateway.example.com", true, true},
+		{"http://127.0.0.1:9", true, false},
+		{"http://localhost:9", true, false},
+		{"http://[::1]:9", true, false},
+		{"https://gateway.example.com", true, false},
+		{"http://gateway.example.com", false, false},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("%s, key %t", tt.baseURL, tt.key), func(t *testing.T) {
+			f := newFakeClaude(t)
+			f.succeed("pong", model.Usage{})
+			spec := model.Spec{Provider: "claude", Model: "haiku", Settings: settingsOf(t, "base_url: "+tt.baseURL+"\n")}
+			keys := map[string]string{}
+			if tt.key {
+				keys["claude"] = "sk-of-the-provider"
+			}
+
+			_, err := newModel(t, f, spec, secrettest.NewFake(keys), serverEnv(t)).Complete(t.Context(), model.Request{Prompt: "ping"})
+
+			if !tt.refused {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, model.ErrUnavailable)
+			assert.Contains(t, err.Error(), "give it an https base URL")
+			assert.False(t, f.ran(), "claude did not run")
+		})
+	}
 }
 
 func TestCompleteKeepsTheLoginOfTheAccountWithoutAKey(t *testing.T) {

@@ -40,7 +40,8 @@
 // another credential or another provider in its place. Without a key, claude runs under the login
 // and the credentials of the account. The key is never in the arguments of claude, which other
 // accounts of the machine can read, nor in a file; the instructions are in a file of the call, for
-// the same reason.
+// the same reason. A call with a key and a base URL in plain http to another machine than this one
+// is refused, MODEL_UNAVAILABLE: the key would travel in clear.
 //
 // CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 and CLAUDE_CODE_ENABLE_TELEMETRY=0 replace what the
 // server's environment says: without them, each call would also reach the services of Anthropic
@@ -65,6 +66,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -131,6 +133,7 @@ func (f *factory) New(spec model.Spec) (model.Model, error) {
 	return &claudeCode{
 		spec:    spec,
 		baseURL: settings.BaseURL,
+		inClear: inClear(settings.BaseURL),
 		keys:    f.keys,
 		log:     f.log.With().Str("provider", spec.Provider).Str("model", spec.Model).Logger(),
 		locate:  f.locate,
@@ -141,10 +144,27 @@ func (f *factory) New(spec model.Spec) (model.Model, error) {
 type claudeCode struct {
 	spec    model.Spec
 	baseURL string
+	// inClear tells that baseURL is plain http to another machine, where a key must never go.
+	inClear bool
 	keys    secret.Reader
 	log     zerolog.Logger
 	locate  func() (string, error)
 	environ func() []string
+}
+
+// inClear tells whether baseURL is plain http to a host off the loopback, which would read a key
+// sent to it in clear, as would any machine on the way.
+func inClear(baseURL string) bool {
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Scheme != "http" {
+		return false
+	}
+	host := u.Hostname()
+	if host == "localhost" {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip == nil || !ip.IsLoopback()
 }
 
 func (c *claudeCode) Complete(ctx context.Context, req model.Request) (model.Response, error) {
