@@ -24,6 +24,7 @@ var (
 	getRoute           = route{http.MethodPost, "/v1/get"}
 	rememberRoute      = route{http.MethodPost, "/v1/remember"}
 	forgetRoute        = route{http.MethodPost, "/v1/forget"}
+	joinRoute          = route{http.MethodPost, "/v1/join"}
 	pairingsRoute      = route{http.MethodPost, "/v1/admin/pairings"}
 	peopleRoute        = route{http.MethodGet, "/v1/admin/people"}
 	removeMachineRoute = route{http.MethodDelete, "/v1/admin/machines/{machine_id}"}
