@@ -46,25 +46,25 @@ Everything Remember keeps lives under its home folder, readable by its owner alo
 path is absolute and short enough for the socket of the server to fit the 103 bytes of a Unix socket
 path: one that breaks either is refused (`INVALID_HOME`).
 
-| Path                   | What it holds                                                                           |
-| ---------------------- | --------------------------------------------------------------------------------------- |
-| `config.yaml`          | the configuration of the server, optional (below)                                       |
-| `server/remember.db`   | the memory of every person of the server (persistence.md)                               |
-| `server/remember.sock` | the socket of the administration and of the clients of the server's own account         |
-| `server/key`           | the key that seals the secrets of the server (`0600`)                                   |
-| `server/secrets/`      | the keys of the providers, sealed with it                                               |
-| `server/tls/`          | the key of the server (`0600`) and its self-signed certificate, in `mtls`               |
-| `server/downloads/`    | the runtime and the models the server fetched, each checked against its pin             |
-| `server/remember.log`  | the log of the server                                                                   |
-| `server/model/`        | the empty folder `work/` of the model calls, and the instructions of each (`0600`)      |
-| `server/remember.lock` | held by the running server, so that two servers never share the home folder             |
-| `client/`              | the key of the machine and its certificate (`0600`)                                     |
-| `client/pairing.json`  | the server this machine is paired with, its pinned key, the machine (`0600`)            |
-| `client/recaps/`       | the last recap of each project                                                          |
-| `client/queue/`        | the queue of each session, until the server confirms it                                 |
-| `client/sessions/`     | the state of each session, its recall included (`0600`), forgotten 7 days untouched     |
-| `client/hooks.log`     | the log of the hooks and of the MCP server of each session; `hooks.log.1` past 8 MiB    |
-| `client/agents/`       | what `remember setup` changed in the settings of each agent, for `--remove` to put back |
+| Path                   | What it holds                                                                          |
+| ---------------------- | -------------------------------------------------------------------------------------- |
+| `config.yaml`          | the configuration of the server, optional (below)                                      |
+| `server/remember.db`   | the memory of every person of the server (persistence.md)                              |
+| `server/remember.sock` | the socket of the administration and of the clients of the server's own account        |
+| `server/key`           | the key that seals the secrets of the server (`0600`)                                  |
+| `server/secrets/`      | the keys of the providers, sealed with it                                              |
+| `server/tls/`          | the key of the server (`0600`) and its self-signed certificate, in `mtls`              |
+| `server/downloads/`    | the runtime and the models the server fetched, each checked against its pin            |
+| `server/remember.log`  | the log of the server                                                                  |
+| `server/model/`        | the empty folder `work/` of the model calls, and the instructions of each (`0600`)     |
+| `server/remember.lock` | held by the running server, so that two servers never share the home folder            |
+| `client/`              | the key of the machine and its certificate (`0600`)                                    |
+| `client/pairing.json`  | the server this machine is paired with, its pinned key, the machine (`0600`)           |
+| `client/recaps/`       | the last recap of each project                                                         |
+| `client/queue/`        | the queue of each session, until the server confirms it                                |
+| `client/sessions/`     | the state of each session, its recall included (`0600`), forgotten 7 days untouched    |
+| `client/hooks.log`     | the log of the hooks and of the MCP server of each session; `hooks.log.1` past 8 MiB   |
+| `client/agents/`       | what `remember setup` changed in the settings of agents, for `--remove` and the doctor |
 
 ## The variables of a model call
 

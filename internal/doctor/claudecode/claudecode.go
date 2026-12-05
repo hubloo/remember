@@ -61,11 +61,14 @@ var (
 type claudeCode struct {
 	// installed finds claude where its installers put it, under the home folder it is given first.
 	installed func(home string) (string, error)
+	// state is the folder where `remember setup` keeps what it changed in the settings of the
+	// agents (config.Home.Agents).
+	state string
 }
 
-// NewAgent returns Claude Code as an agent of the machine.
-func NewAgent() doctor.Agent {
-	return claudeCode{installed: modelclaude.Installed}
+// NewAgent returns Claude Code as an agent of the machine, whose setup Remember keeps under home.
+func NewAgent(home rememberconfig.Home) doctor.Agent {
+	return claudeCode{installed: modelclaude.Installed, state: home.Agents()}
 }
 
 // NewProvider returns Claude Code as the type of provider claude-code.
@@ -110,8 +113,9 @@ func (c claudeCode) FindInstalled(ctx context.Context) (doctor.Program, error) {
 
 // Status reads how Remember stands in the settings of Claude Code the user runs: those of
 // CLAUDE_CONFIG_DIR when it is set, else ~/.claude, as `remember setup` changes them. It reads them
-// alone, without the record of setup, which knows the programs of Remember by their name then.
-func (claudeCode) Status(ctx context.Context) (agent.Status, error) {
+// with the record of setup, which names the program setup installed whatever its name; without a
+// record, the programs of Remember are known by their name.
+func (c claudeCode) Status(ctx context.Context) (agent.Status, error) {
 	agents, err := rememberconfig.LoadAgents()
 	if err != nil {
 		return agent.Status{}, err //nolint:wrapcheck // the error names the variable
@@ -120,7 +124,8 @@ func (claudeCode) Status(ctx context.Context) (agent.Status, error) {
 	if err != nil {
 		return agent.Status{}, fmt.Errorf("find the home folder: %w", err)
 	}
-	return agentclaudecode.New(agent.Folders{Home: home, Config: agents.ClaudeCode}).Status(ctx) //nolint:wrapcheck // the status names its files
+	folders := agent.Folders{Home: home, Config: agents.ClaudeCode, State: c.state}
+	return agentclaudecode.New(folders).Status(ctx) //nolint:wrapcheck // the status names its files
 }
 
 // readVersion returns program with the version `claude --version` prints.
