@@ -332,18 +332,28 @@ func TestInstalledClaudeAnswersWithNothingOfTheAccountButItsSettings(t *testing.
 
 func TestInstalledClaudeKeepsTheVariablesOfTheCallOverTheSettingsOfTheAccount(t *testing.T) {
 	api := &messages{}
-	m := installed(t, api, newAccountWith(t, map[string]string{
+	a := newAccountWith(t, map[string]string{
 		"ANTHROPIC_BASE_URL":                       "http://127.0.0.1:9",
+		"ANTHROPIC_API_KEY":                        "sk-ant-of-the-account",
+		"ANTHROPIC_AUTH_TOKEN":                     "token-of-the-account",
+		"CLAUDE_CODE_USE_BEDROCK":                  "1",
 		"CLAUDE_CODE_MAX_OUTPUT_TOKENS":            "32000",
 		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "0",
-	}))
+	})
+	m := installed(t, api, a)
 
 	_, err := m.Complete(t.Context(), model.Request{Prompt: "ping", MaxOutputTokens: 300})
 
 	require.NoError(t, err)
 	requests := api.received()
 	require.NotEmpty(t, requests, "claude called the API of the provider, not the account's")
-	assert.Equal(t, 300, requests[0].Body.MaxTokens, "the bound of the call wins")
+	got := requests[0]
+	assert.Equal(t, "sk-ant-test-key", got.Header.Get("X-Api-Key"), "the key of the provider wins")
+	// claude sends the key of a helper as a bearer token too.
+	assert.Contains(t, []string{"", "Bearer sk-ant-test-key"}, got.Header.Get("Authorization"),
+		"no credential of the account reaches the provider")
+	assert.Equal(t, 300, got.Body.MaxTokens, "the bound of the call wins")
+	assert.Empty(t, filesHolding(t, a.home, "sk-ant-test-key"), "the key is in no file")
 }
 
 func TestInstalledClaudeAnswersTheValueThatFollowsTheSchema(t *testing.T) {
@@ -373,6 +383,27 @@ func TestInstalledClaudeIsUnavailableWhenTheAPIRefusesTheKey(t *testing.T) {
 	_, err := m.Complete(t.Context(), model.Request{Prompt: "ping"})
 
 	require.ErrorIs(t, err, model.ErrUnavailable)
+}
+
+// filesHolding are the files under root that hold text.
+func filesHolding(t *testing.T, root, text string) []string {
+	t.Helper()
+	var found []string
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || !entry.Type().IsRegular() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(data), text) {
+			found = append(found, path)
+		}
+		return nil
+	})
+	require.NoError(t, err)
+	return found
 }
 
 // transcripts are the transcripts claude kept under home.

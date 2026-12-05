@@ -22,10 +22,12 @@ import (
 // Claude Code reads the file a prompt names after an @, or lists its folder, into the request even
 // without a tool: denying Read stops it, and a deny wins over whatever the account allows. Env
 // holds the variables the call sets, which the env of the account's settings would otherwise
-// replace: Claude Code lays the env of its settings over its environment.
+// replace: Claude Code lays the env of its settings over its environment. APIKeyHelper gives
+// claude the key of the provider, when it has one.
 type callSettings struct {
 	DisableAllHooks bool              `json:"disableAllHooks"`
 	Permissions     callPermissions   `json:"permissions"`
+	APIKeyHelper    string            `json:"apiKeyHelper,omitempty"`
 	Env             map[string]string `json:"env"`
 }
 
@@ -70,9 +72,22 @@ func arguments(m, system, settings string, schema json.RawMessage) []string {
 	return args
 }
 
-// credentials are the variables through which claude finds credentials other than an API key,
-// which a key set for the provider replaces.
-var credentials = []string{"ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"}
+// keyVariable holds the key of the provider in the environment of claude, for keyHelper alone.
+const keyVariable = "REMEMBER_MODEL_KEY"
+
+// keyHelper is the apiKeyHelper of a call with a key: it prints the key from the environment of
+// claude, so that the key is in no argument and in no file, and the account's settings cannot
+// replace it, as they could ANTHROPIC_API_KEY.
+const keyHelper = `printf %s "$` + keyVariable + `"`
+
+// credentials are the variables through which claude finds a credential other than the key of the
+// provider, or runs another provider, which a key set for the provider replaces: they are removed
+// from the environment of claude, and emptied in the env of the call's settings, since the env of
+// the account's settings would set them otherwise.
+var credentials = []string{
+	"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
+	"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+}
 
 // session are the variables through which a Claude Code session tells the processes it starts
 // that they run inside it: a server started from a session, as in development, would otherwise
@@ -98,7 +113,8 @@ const retries = "2"
 // environment is the environment of claude for req, and the settings it lays over the account's:
 // the environment of the server without session, plus the base URL and the key of the provider
 // when it has them, the bound of the answer and of the retries, internal and quiet. Each variable
-// but the key is in the env of the settings too.
+// but the key is in the env of the settings too; the key reaches claude through keyHelper, in
+// place of credentials.
 func (c *claudeCode) environment(ctx context.Context, req model.Request) ([]string, string, error) {
 	set := map[string]string{internal: "1", "CLAUDE_CODE_MAX_RETRIES": retries}
 	maps.Copy(set, quiet)
@@ -115,7 +131,11 @@ func (c *claudeCode) environment(ctx context.Context, req model.Request) ([]stri
 		return nil, "", fmt.Errorf("%w: read the key of the provider %q: %w", model.ErrUnavailable, c.spec.Provider, err)
 	}
 	if ok && key != "" {
-		set["ANTHROPIC_API_KEY"] = key
+		set[keyVariable] = key
+		settings.APIKeyHelper = keyHelper
+		for _, name := range credentials {
+			settings.Env[name] = ""
+		}
 		drop = append(slices.Clone(session), credentials...)
 	}
 	return withVariables(c.environ(), set, drop), settings.encode(), nil
