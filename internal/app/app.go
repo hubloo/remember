@@ -1,6 +1,6 @@
 // Package app assembles the modules of the server from its configuration and serves it
 // (remember serve), and holds the commands of the server: its install with the session of its
-// account, and the keys of its providers.
+// account, the keys of its providers, and its administration over its socket.
 package app
 
 import (

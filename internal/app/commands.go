@@ -17,7 +17,8 @@ import (
 	"github.com/hubloo/remember/pkg/kit/cli"
 )
 
-// Commands are the commands of the server: serve, install, uninstall and provider.
+// Commands are the commands of the server: serve, install, uninstall, provider, and those of its
+// administration, over its socket: pair and users.
 func Commands() []*cobra.Command {
 	return commands(system{
 		autostart:    openAutostart,
@@ -38,6 +39,8 @@ func commands(sys system) []*cobra.Command {
 		installCommand(sys),
 		uninstallCommand(sys),
 		providerCommand(sys),
+		pairCommand(sys),
+		usersCommand(sys),
 	}
 }
 
