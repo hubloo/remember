@@ -309,3 +309,169 @@ func TestAppendTakesTheLockOnceItsHolderReleasesIt(t *testing.T) {
 	require.NoError(t, <-done)
 	assert.Equal(t, []string{"record"}, pending(t, files.New(dir), session))
 }
+
+// batch returns the records of the queue of session not confirmed yet, for confirm.
+func batch(t *testing.T, q capture.Queue, session string) capture.Batch {
+	t.Helper()
+	b, err := q.Pending(t.Context(), session)
+	require.NoError(t, err)
+	return b
+}
+
+// confirm confirms the first n records of b.
+func confirm(t *testing.T, q capture.Queue, b capture.Batch, n int) {
+	t.Helper()
+	require.NoError(t, q.Confirm(t.Context(), b, n))
+}
+
+func TestConfirmDropsTheFirstRecords(t *testing.T) {
+	q := files.New(queueDir(t))
+	appendAll(t, q, session, "first", "second", "third")
+
+	confirm(t, q, batch(t, q, session), 2)
+
+	assert.Equal(t, []string{"third"}, pending(t, q, session))
+}
+
+func TestConfirmRemovesAQueueConfirmedWhole(t *testing.T) {
+	dir := queueDir(t)
+	q := files.New(dir)
+	appendAll(t, q, session, "first", "second")
+
+	confirm(t, q, batch(t, q, session), 2)
+
+	_, err := os.Stat(filepath.Join(dir, session+".queue"))
+	require.ErrorIs(t, err, fs.ErrNotExist)
+	assert.Empty(t, pending(t, q, session))
+}
+
+func TestConfirmKeepsTheRecordsAppendedSinceTheBatch(t *testing.T) {
+	q := files.New(queueDir(t))
+	appendAll(t, q, session, "first", "second")
+	b := batch(t, q, session)
+	appendAll(t, q, session, "third")
+
+	confirm(t, q, b, 2)
+
+	assert.Equal(t, []string{"third"}, pending(t, q, session))
+}
+
+func TestConfirmingTwiceDropsOnce(t *testing.T) {
+	q := files.New(queueDir(t))
+	appendAll(t, q, session, "first", "second", "third")
+	b := batch(t, q, session)
+
+	confirm(t, q, b, 1)
+	confirm(t, q, b, 1)
+
+	assert.Equal(t, []string{"second", "third"}, pending(t, q, session))
+}
+
+func TestConfirmDropsNothingAnotherProcessConfirmedFirst(t *testing.T) {
+	dir := queueDir(t)
+	first, second := files.New(dir), files.New(dir)
+	appendAll(t, first, session, "a", "b", "c")
+	ofFirst, ofSecond := batch(t, first, session), batch(t, second, session)
+
+	confirm(t, second, ofSecond, 2)
+	appendAll(t, second, session, "d")
+	confirm(t, first, ofFirst, 2)
+
+	assert.Equal(t, []string{"c", "d"}, pending(t, first, session))
+}
+
+func TestConfirmDropsNothingOfAQueueMadeAgain(t *testing.T) {
+	dir := queueDir(t)
+	first, second := files.New(dir), files.New(dir)
+	appendAll(t, first, session, "a", "b")
+	ofFirst, ofSecond := batch(t, first, session), batch(t, second, session)
+	confirm(t, second, ofSecond, 2)
+	appendAll(t, second, session, "c", "d")
+
+	confirm(t, first, ofFirst, 2)
+
+	assert.Equal(t, []string{"c", "d"}, pending(t, first, session))
+}
+
+func TestConfirmTakesABatchAnotherQueueRead(t *testing.T) {
+	dir := queueDir(t)
+	appendAll(t, files.New(dir), session, "first", "second")
+
+	confirm(t, files.New(dir), batch(t, files.New(dir), session), 1)
+
+	assert.Equal(t, []string{"second"}, pending(t, files.New(dir), session))
+}
+
+func TestConfirmRefusesMoreThanTheBatchHolds(t *testing.T) {
+	q := files.New(queueDir(t))
+	appendAll(t, q, session, "first", "second")
+	b := batch(t, q, session)
+
+	require.ErrorIs(t, q.Confirm(t.Context(), b, 3), capture.ErrNotPending)
+	require.ErrorIs(t, q.Confirm(t.Context(), b, -1), capture.ErrNotPending)
+	require.ErrorIs(t, q.Confirm(t.Context(), capture.Batch{Session: session}, 1), capture.ErrNotPending)
+	require.ErrorIs(t, q.Confirm(t.Context(), capture.Batch{Session: session, Records: b.Records}, 1), capture.ErrNotPending)
+	confirm(t, q, b, 0)
+
+	assert.Equal(t, []string{"first", "second"}, pending(t, q, session))
+}
+
+func TestConfirmRefusesAnInvalidSessionAndStopsWithItsContext(t *testing.T) {
+	q := files.New(queueDir(t))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	require.ErrorIs(t, q.Confirm(t.Context(), capture.Batch{Session: "a/b"}, 0), capture.ErrInvalidSession)
+	require.ErrorIs(t, q.Confirm(ctx, capture.Batch{Session: session}, 0), context.Canceled)
+}
+
+func TestConfirmDropsNothingOfAFolderRemoved(t *testing.T) {
+	dir := queueDir(t)
+	q := files.New(dir)
+	appendAll(t, q, session, "first")
+	b := batch(t, q, session)
+	require.NoError(t, os.RemoveAll(dir))
+
+	confirm(t, q, b, 1)
+
+	_, err := os.Stat(dir)
+	require.ErrorIs(t, err, fs.ErrNotExist)
+}
+
+func TestConfirmFailsWhenTheFolderIsReadOnly(t *testing.T) {
+	dir := queueDir(t)
+	q := files.New(dir)
+	appendAll(t, q, session, "first", "second")
+	b := batch(t, q, session)
+	require.NoError(t, os.Chmod(dir, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+	require.ErrorContains(t, q.Confirm(t.Context(), b, 1), "write a queue")
+	require.ErrorContains(t, q.Confirm(t.Context(), b, 2), "remove the queue")
+	require.NoError(t, os.Chmod(dir, 0o700))
+	assert.Equal(t, []string{"first", "second"}, pending(t, q, session))
+}
+
+func TestConfirmFailsWhenTheQueueIsNoFile(t *testing.T) {
+	dir := queueDir(t)
+	q := files.New(dir)
+	appendAll(t, q, session, "first")
+	b := batch(t, q, session)
+	path := filepath.Join(dir, session+".queue")
+	require.NoError(t, os.Remove(path))
+	require.NoError(t, os.Mkdir(path, 0o700))
+
+	require.ErrorContains(t, q.Confirm(t.Context(), b, 1), "read the queue")
+}
+
+func TestConfirmWaitsForTheLockAsLongAsItsContextLets(t *testing.T) {
+	dir := queueDir(t)
+	q := files.New(dir)
+	appendAll(t, q, session, "record")
+	b := batch(t, q, session)
+	holdLock(t, dir)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+
+	require.ErrorIs(t, q.Confirm(ctx, b, 1), context.DeadlineExceeded)
+}
