@@ -44,8 +44,12 @@ path: one that breaks either is refused (`INVALID_HOME`).
 ## The file of the server
 
 `config.yaml` sits in the home folder. Absent or empty, the server runs with the values below,
-which are its defaults: writing nothing is the same as writing them. A key the server does not know
-is refused at start, with its line. The file never holds a secret: a key of a provider is given to
+which are its defaults: writing nothing is the same as writing them. A value the file leaves out,
+or leaves empty, keeps its default; a provider it writes replaces the default of its name, its type
+and its settings together, and the other defaults stay. A provider written in the file therefore
+restates its `type`: `claude: { base_url: … }` alone names no type, and is refused. The file is one
+YAML document, without tags or aliases; a key the server does not know is refused at start, with
+its line. The file never holds a secret: a key of a provider is given to
 `remember provider key <provider>`, which reads it on its input and keeps it sealed (below).
 
 ```yaml
@@ -85,8 +89,8 @@ network:
 - **The network**: `off` listens on the Unix socket alone, for the server's own account; `mtls`
   serves the machines over TLS 1.3, each presenting a self-signed certificate of its own key, the
   key it registered at pairing; `cloudflare` serves plain HTTP on the loopback for `cloudflared`,
-  each request signed by the key of its machine. `public_url` is the address the machines reach,
-  which a pairing code carries.
+  each request signed by the key of its machine. `public_url` is the https address the machines
+  reach, which a pairing code carries: `mtls` and `cloudflare` refuse to start without it.
 - The recall is measured with Haiku for `fast` and Sonnet for `strong`: another model works, its
   quality unmeasured.
 
