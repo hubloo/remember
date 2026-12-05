@@ -288,6 +288,7 @@ var redactors = []func(text string) string{
 	ifAny([]string{"curl"}, redactCurlUser),
 	ifAny(passwordCommandNames, redactShortPasswords),
 	ifAny([]string{"htpasswd"}, redactHtpasswd),
+	redactArgArrays,
 	ifAny([]string{"sudo", "stdin", "chpasswd"}, redactStdinPasswords),
 	// Last, what only a name says is a secret, wherever no rule above recognized it: as the next
 	// argument of a call, after a separator or after blanks, and what the data of a Secret of
