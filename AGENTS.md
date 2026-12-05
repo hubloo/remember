@@ -58,8 +58,9 @@ Everything in the repository is written in English: code, comments, docs, error 
 - Commit anything under `docs/superpowers/` or `.superpowers/`.
 - Read the environment outside `pkg/kit/config`.
 - Log, or return to anyone but its owner, what a session holds: a message, a response, an action of
-  the agent, a journal entry, a fact. Never log, store in clear or return a key, a token or a pairing
-  code (docs/conventions/config.md).
+  the agent, a journal entry, a fact. Never log, store in clear or return a key, a token or a
+  pairing code, but for a pairing code returned once, over the Unix socket, to the administration
+  that made it (docs/conventions/config.md).
 - Edit generated code by hand.
 - Write a private name anywhere: code, docs, tests, examples, commits, pull requests. Nothing of a
   person, a company or a client. An example that needs a repository uses an existing public
