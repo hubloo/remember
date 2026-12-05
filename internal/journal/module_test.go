@@ -2,12 +2,15 @@ package journal_test
 
 import (
 	"testing"
+	"time"
 
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 
+	"github.com/hubloo/remember/internal/jobs"
 	"github.com/hubloo/remember/internal/journal"
 	"github.com/hubloo/remember/internal/model"
 	"github.com/hubloo/remember/internal/records"
@@ -38,6 +41,33 @@ func TestModuleProvidesTheJournalTheWriterAndTheKeeperOfTheEntries(t *testing.T)
 	assert.Empty(t, h.due(t))
 	require.Len(t, keepers, 1)
 	assert.Equal(t, store.KindJournalEntry, keepers[0].Kind)
+}
+
+func TestModuleRunsTheWriterInTheBackground(t *testing.T) {
+	h := newHarness(t)
+	h.model.answer = change
+	asked := make(chan struct{}, 1)
+	h.model.during = func() { asked <- struct{}{} }
+	id := h.add(t, h.owner, 7, turnTrace(session, 1))
+	app := fxtest.New(t,
+		h.supply(registry{strong: h.model}),
+		fx.Supply(zerolog.Nop(), fx.Annotate(h.ledger, fx.As(new(jobs.Ledger)))),
+		jobs.Module,
+		journal.Module,
+	)
+	app.RequireStart()
+
+	select {
+	case <-asked:
+	case <-time.After(30 * time.Second):
+		require.FailNow(t, "the runner never asked the model for the entry of the trace")
+	}
+	// The stop lets the run end.
+	app.RequireStop()
+
+	_, pending := h.pending(t, h.owner, id)
+	assert.False(t, pending)
+	assert.Len(t, h.written(t, h.owner, session), 1)
 }
 
 func TestModuleRefusesToStartWithoutTheStrongModel(t *testing.T) {

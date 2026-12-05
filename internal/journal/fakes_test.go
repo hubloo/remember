@@ -12,6 +12,8 @@ import (
 	"go.uber.org/fx"
 
 	"github.com/hubloo/remember/internal/database/sqlite/sqlitetest"
+	"github.com/hubloo/remember/internal/jobs"
+	jobsqlite "github.com/hubloo/remember/internal/jobs/sqlite"
 	"github.com/hubloo/remember/internal/journal"
 	journalsqlite "github.com/hubloo/remember/internal/journal/sqlite"
 	"github.com/hubloo/remember/internal/model"
@@ -28,7 +30,8 @@ var errFailure = errors.New("failure")
 var golang = project.Project{Key: "github.com/golang/go", Organization: "github.com/golang", Name: "go"}
 
 // harness is the journal on a database of its own, with two people, the repositories of
-// journal/sqlite, and fakes of the sessions, the documents and the strong model.
+// journal/sqlite, the ledger of the work in the background, and fakes of the sessions, the
+// documents and the strong model.
 type harness struct {
 	store        store.Store
 	traces       store.Repository[journal.Traces]
@@ -36,6 +39,7 @@ type harness struct {
 	sessions     *fakeSessions
 	documents    *fakeDocuments
 	model        *fakeModel
+	ledger       jobs.Ledger
 	owner, other int64
 }
 
@@ -47,6 +51,7 @@ func newHarness(t *testing.T) *harness {
 		sessions:  &fakeSessions{received: map[sessionOf]int{}},
 		documents: &fakeDocuments{docs: map[int64]document{}},
 		model:     &fakeModel{},
+		ledger:    jobsqlite.NewLedger(db),
 		owner:     sqlitetest.AddPerson(t, db, "owner"),
 		other:     sqlitetest.AddPerson(t, db, "other"),
 	}
