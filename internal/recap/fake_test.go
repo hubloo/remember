@@ -32,10 +32,11 @@ type memory struct {
 	failRead, failThreads, failNames error
 	failFacts                        map[records.Place]error
 
-	reads  int
-	places []records.Place
-	since  []time.Time
-	named  int
+	reads   int
+	reading bool
+	places  []records.Place
+	since   []time.Time
+	named   int
 }
 
 func newMemory(t testing.TB) *memory {
@@ -71,6 +72,8 @@ func (m *memory) Read(ctx context.Context, fn func(ctx context.Context, tx store
 		return m.failRead
 	}
 	m.reads++
+	m.reading = true
+	defer func() { m.reading = false }()
 	return fn(store.ContextInTx(ctx), unit{})
 }
 
@@ -80,9 +83,11 @@ func (m *memory) WithTx(context.Context, func(ctx context.Context, tx store.Tx) 
 	return errWrite
 }
 
-// Names returns the names of the machines of the person, as internal/person does: outside the
-// units of work.
+// Names returns the names of the machines of the person. internal/person runs a unit of work of
+// its own for them, which fails with store.ErrNested inside another: the recap reads them before
+// or after its own, never while it is open, whatever ctx it passes.
 func (m *memory) Names(ctx context.Context, person int64) (map[int64]string, error) {
+	require.False(m.t, m.reading, "the names are read while the unit of work of the recap is open")
 	require.NoError(m.t, store.Outside(ctx), "the names are read outside the unit of work")
 	m.named++
 	if m.failNames != nil {
