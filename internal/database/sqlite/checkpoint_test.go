@@ -193,6 +193,27 @@ func TestACheckpointAReaderHoldsBackIsTriedAgainAtTheNextTick(t *testing.T) {
 	assert.False(t, holds(t, path+"-wal"), "the WAL")
 }
 
+func TestACheckpointGivesItsConnectionBackWithTheWaitOfTheWrites(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "remember.db")
+	clock := newFakeClock()
+	var logs bytes.Buffer
+	db := startDatabase(t, path, clock, time.Millisecond, &logs)
+	// One connection: the one each checkpoint takes is the one the writes take after it.
+	db.SetMaxOpenConns(1)
+	write(t, db)
+	release := readSnapshot(t, path)
+	forget(t, db)
+
+	clock.tick(t)
+	require.Contains(t, logs.String(), notEmptied, "a checkpoint held back")
+	release()
+	clock.tick(t)
+	require.False(t, holds(t, path+"-wal"), "a checkpoint that emptied the WAL")
+
+	assert.Equal(t, "60000", pragma(t, db, "busy_timeout"))
+}
+
 func TestTheCheckpointsWarnOnceOfAWALAReaderKeepsWritten(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "remember.db")
