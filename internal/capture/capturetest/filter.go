@@ -35,6 +35,7 @@ func secrets() []secret {
 	urlPassword := "Fake-pass-1"
 	rawURLPassword := "Fake@pass2"
 	password := "hunter-fake"
+	npm := "npm_" + strings.Repeat("Fak3", 9)
 	symbols := "xK9&mP2q"
 	parentheses := "Tr0ub4dor(3)x"
 	return []secret{
@@ -55,6 +56,7 @@ func secrets() []secret {
 		{"password", password, "database:\n  user: app\n  password: " + password + "\n"},
 		{"password", symbols, "DB_PASSWORD=" + symbols + " ./migrate"},
 		{"password", parentheses, "export PASSWORD=" + parentheses},
+		{"npm token", npm, "//registry.npmjs.org/:_authToken=" + npm},
 	}
 }
 
