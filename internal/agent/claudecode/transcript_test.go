@@ -1,0 +1,279 @@
+package claudecode_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/hubloo/remember/internal/agent"
+	"github.com/hubloo/remember/internal/agent/claudecode"
+)
+
+// turnOf reads the last turn of a transcript of testdata, at the end of a turn that gives no
+// answer of its own.
+func turnOf(t *testing.T, name string) agent.Turn {
+	t.Helper()
+	turn, err := claudecode.New(agent.Folders{}).LastTurn(t.Context(), agent.Event{
+		Moment: agent.MomentTurnEnd, Transcript: filepath.Join("testdata", name),
+	})
+	require.NoError(t, err)
+	return turn
+}
+
+func TestTheLastTurnIsReadFromTheTranscript(t *testing.T) {
+	assert.Equal(t, lastTurn, turnOf(t, "turns.jsonl"))
+}
+
+func TestTheAnswerOfTheEventWinsOverTheTranscript(t *testing.T) {
+	turn, err := claudecode.New(agent.Folders{}).LastTurn(t.Context(), agent.Event{
+		Moment: agent.MomentTurnEnd, Transcript: filepath.Join("testdata", "turns.jsonl"), Answer: "The beds stay.",
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, "The beds stay.", turn.Answer)
+}
+
+func TestATurnGoesOnAcrossACompaction(t *testing.T) {
+	turn := turnOf(t, "compacted.jsonl")
+
+	assert.Equal(t, agent.Turn{
+		ID:       "00000000-0000-4000-8000-000000000035",
+		Message:  "Now do the same in the exporter.",
+		Previous: "Rename the Bed type to Plot across the planner.",
+		Actions: []agent.Action{
+			{
+				Tool:   "Edit",
+				Input:  `{"file_path":"/work/garden/exporter.go","old_string":"func Export(beds []Bed)","new_string":"func Export(plots []Plot)"}`,
+				Output: "The file /work/garden/exporter.go has been updated successfully.",
+			},
+			{
+				Tool:   "Edit",
+				Input:  `{"file_path":"/work/garden/exporter_test.go","old_string":"[]Bed{","new_string":"[]Plot{"}`,
+				Output: "The file /work/garden/exporter_test.go has been updated successfully.",
+			},
+		},
+		Answer: "The exporter and its tests now speak of plots too.",
+		Files:  []string{"/work/garden/exporter.go", "/work/garden/exporter_test.go"},
+		Start:  time.Date(2026, 11, 3, 10, 10, 0, 0, time.UTC),
+		End:    time.Date(2026, 11, 3, 10, 12, 9, 0, time.UTC),
+	}, turn)
+}
+
+func TestAResumedSessionGoesOnFromTheTurnBefore(t *testing.T) {
+	turn := turnOf(t, "resumed.jsonl")
+
+	assert.Equal(t, "Add beans to them.", turn.Message)
+	assert.Equal(t, "Which crops does the planner know?", turn.Previous, "the command that changed the model started no turn")
+	assert.Equal(t, "The planner knows beans now.", turn.Answer)
+	assert.Equal(t, []string{"/work/garden/crops.go"}, turn.Files)
+	assert.Equal(t, time.Date(2026, 11, 4, 18, 31, 0, 0, time.UTC), turn.Start)
+}
+
+func TestATurnClaudeCodeStartedItselfIsATurn(t *testing.T) {
+	turn := turnOf(t, "commands.jsonl")
+
+	assert.Equal(t, agent.Turn{
+		ID: "00000000-0000-4000-8000-000000000060",
+		Message: "<task-notification>\n<task-id>bk1</task-id>\n<status>completed</status>\n" +
+			"<summary>Background command \"Run the benchmarks\" completed (exit code 0)</summary>\n</task-notification>",
+		Previous: "/review the exporter",
+		Answer:   "The benchmarks finished: exporting 1,000 plots takes 2 ms.",
+		Start:    time.Date(2026, 11, 5, 14, 2, 0, 0, time.UTC),
+		End:      time.Date(2026, 11, 5, 14, 2, 4, 0, time.UTC),
+	}, turn)
+}
+
+func TestAnInterruptionStartsNoTurn(t *testing.T) {
+	turn := turnOf(t, "interrupted.jsonl")
+
+	assert.Equal(t, "Never mind, list the beds instead.", turn.Message)
+	assert.Equal(t, "Draw the plan as ASCII art.", turn.Previous)
+	assert.Equal(t, []agent.Action{{
+		Tool: "Bash", Input: `{"command":"go run ./cmd/beds","description":"List the beds"}`, Output: "north\nsouth\ngreenhouse",
+	}}, turn.Actions)
+	assert.Empty(t, turn.Answer, "the user stopped the turn before any answer")
+}
+
+func TestATurnThatFailedKeepsItsActionsAndNoAnswer(t *testing.T) {
+	turn := turnOf(t, "failed.jsonl")
+
+	assert.Equal(t, "Explain the exporter.", turn.Message)
+	assert.Empty(t, turn.Previous)
+	assert.Equal(t, []agent.Action{{Tool: "Read", Input: `{"file_path":"/work/garden/exporter.go"}`, Output: "1\tpackage garden\n"}}, turn.Actions)
+	assert.Empty(t, turn.Answer, "the error of the API and the text before the tool are no answer")
+	assert.Empty(t, turn.Files)
+}
+
+func TestAFailedChangeTouchesNoFile(t *testing.T) {
+	path := transcript(t,
+		prompt("u1", "Start from an empty list of beds."),
+		toolUse("Edit", "t1", `{"file_path":"/work/garden/a.go","old_string":"beds := nil","new_string":"beds := []Bed{}"}`),
+		toolResult("t1", `"<tool_use_error>String to replace not found in file.</tool_use_error>"`, true),
+		toolUse("NotebookEdit", "t2", `{"notebook_path":"/work/garden/plan.ipynb","new_source":"x"}`),
+		toolResult("t2", `[{"type":"text","text":"Updated cell"},{"type":"text","text":"in plan.ipynb"}]`, false),
+		toolUse("MultiEdit", "t3", `{"file_path":7}`),
+		toolUse("Write", "t4", `"not an object"`),
+	)
+
+	turn, err := claudecode.New(agent.Folders{}).LastTurn(t.Context(), agent.Event{Transcript: path})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"/work/garden/plan.ipynb"}, turn.Files)
+	assert.True(t, turn.Actions[0].Failed)
+	assert.Equal(t, "Updated cell\nin plan.ipynb", turn.Actions[1].Output)
+	assert.Empty(t, turn.Actions[2].Output, "no result yet")
+}
+
+func TestAPromptOfImagesAloneStartsATurn(t *testing.T) {
+	path := transcript(t,
+		prompt("u1", "Plant beans."),
+		text("Planted."),
+		`{"type":"user","uuid":"u2","message":{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AA=="}}]}}`,
+		text("A plan of the garden."),
+	)
+
+	turn, err := claudecode.New(agent.Folders{}).LastTurn(t.Context(), agent.Event{Transcript: path})
+
+	require.NoError(t, err)
+	assert.Equal(t, "u2", turn.ID)
+	assert.Empty(t, turn.Message)
+	assert.Equal(t, "Plant beans.", turn.Previous)
+}
+
+func TestLinesThatAreNotTheConversationAreLeftOut(t *testing.T) {
+	path := transcript(t,
+		prompt("u1", "Plant beans."),
+		"not JSON",
+		`{"no":"type"}`,
+		`{"type":"user","uuid":"u2","message":{"role":"user","content":"   "}}`,
+		`{"type":"user","uuid":"u3","message":{"role":"user","content":[{"type":"text","text":"<bash-input>ls</bash-input>"}]}}`,
+		`{"type":"user","uuid":"u4","message":{"role":"user","content":{"odd":"content"}}}`,
+		`{"type":"assistant","message":{"content":"not blocks"}}`,
+		"",
+		text("Planted."),
+	)
+
+	turn, err := claudecode.New(agent.Folders{}).LastTurn(t.Context(), agent.Event{Transcript: path})
+
+	require.NoError(t, err)
+	assert.Equal(t, "u1", turn.ID)
+	assert.Equal(t, "Planted.", turn.Answer)
+}
+
+func TestATagInAMessageIsPartOfIt(t *testing.T) {
+	path := transcript(t, prompt("u1", "Why does <command-name>/plant</command-name> print nothing?"), text("It prints to the log."))
+
+	turn, err := claudecode.New(agent.Folders{}).LastTurn(t.Context(), agent.Event{Transcript: path})
+
+	require.NoError(t, err)
+	assert.Equal(t, "Why does <command-name>/plant</command-name> print nothing?", turn.Message)
+}
+
+func TestATranscriptWithoutATurnHasNoLastTurn(t *testing.T) {
+	path := transcript(t,
+		`{"type":"queue-operation","operation":"enqueue"}`,
+		`{"type":"user","isMeta":true,"message":{"role":"user","content":"Caveat"}}`,
+		`{"type":"user","isSidechain":true,"message":{"role":"user","content":"Find the callers."}}`,
+	)
+
+	_, err := claudecode.New(agent.Folders{}).LastTurn(t.Context(), agent.Event{Transcript: path})
+
+	require.ErrorIs(t, err, agent.ErrNoTurn)
+}
+
+func TestALongTranscriptIsReadFromItsEnd(t *testing.T) {
+	lines := make([]string, 0, 1200)
+	for i := range 300 {
+		lines = append(lines,
+			prompt(fmt.Sprintf("u%d", i), fmt.Sprintf("Plant row %d.", i)),
+			toolUse("Bash", fmt.Sprintf("t%d", i), `{"command":"plant"}`),
+			toolResult(fmt.Sprintf("t%d", i), `"`+strings.Repeat("seed ", 200)+`"`, false),
+			text(fmt.Sprintf("Row %d planted.", i)),
+		)
+	}
+	// A result longer than what the reader reads at once.
+	lines[len(lines)-2] = toolResult("t299", `"`+strings.Repeat("seed ", 60_000)+`"`, false)
+	path := transcript(t, lines...)
+
+	turn, err := claudecode.New(agent.Folders{}).LastTurn(t.Context(), agent.Event{Transcript: path})
+
+	require.NoError(t, err)
+	assert.Equal(t, "Plant row 299.", turn.Message)
+	assert.Equal(t, "Plant row 298.", turn.Previous)
+	assert.Equal(t, "Row 299 planted.", turn.Answer)
+	require.Len(t, turn.Actions, 1)
+	assert.Len(t, turn.Actions[0].Output, 300_000)
+}
+
+func TestAWholeTranscriptWithoutATurnIsReadUntilTheContextEnds(t *testing.T) {
+	lines := make([]string, 0, 1000)
+	for range 1000 {
+		lines = append(lines, text("Still working."))
+	}
+	path := transcript(t, lines...)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := claudecode.New(agent.Folders{}).LastTurn(ctx, agent.Event{Transcript: path})
+
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestATranscriptThatIsNotThereFails(t *testing.T) {
+	_, err := claudecode.New(agent.Folders{}).LastTurn(t.Context(), agent.Event{Transcript: filepath.Join(t.TempDir(), "gone.jsonl")})
+
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, agent.ErrNoTurn)
+}
+
+func TestAFolderIsNoTranscript(t *testing.T) {
+	_, err := claudecode.New(agent.Folders{}).LastTurn(t.Context(), agent.Event{Transcript: t.TempDir()})
+
+	require.Error(t, err)
+}
+
+// transcript writes the lines of a transcript into a file of its own.
+func transcript(t *testing.T, lines ...string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "session.jsonl")
+	require.NoError(t, os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600))
+	return path
+}
+
+func prompt(uuid, message string) string {
+	return line(map[string]any{"type": "user", "uuid": uuid, "message": map[string]any{"role": "user", "content": message}})
+}
+
+func text(answer string) string {
+	return line(map[string]any{"type": "assistant", "message": map[string]any{
+		"role": "assistant", "content": []map[string]any{{"type": "text", "text": answer}},
+	}})
+}
+
+func toolUse(tool, id, input string) string {
+	return line(map[string]any{"type": "assistant", "message": map[string]any{
+		"role": "assistant", "content": []map[string]any{{"type": "tool_use", "id": id, "name": tool, "input": json.RawMessage(input)}},
+	}})
+}
+
+func toolResult(id, content string, failed bool) string {
+	return line(map[string]any{"type": "user", "message": map[string]any{
+		"role": "user", "content": []map[string]any{{"type": "tool_result", "tool_use_id": id, "content": json.RawMessage(content), "is_error": failed}},
+	}})
+}
+
+func line(fields map[string]any) string {
+	data, err := json.Marshal(fields)
+	if err != nil {
+		panic(err)
+	}
+	return string(data)
+}

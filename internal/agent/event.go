@@ -1,5 +1,7 @@
 package agent
 
+import "time"
+
 // Event is what the hook of a moment receives from the agent. A field the moment does not carry
 // is empty.
 type Event struct {
@@ -21,4 +23,36 @@ type Event struct {
 	// Answer is the final answer of the agent as it gives it at the end of a turn; empty when it
 	// gives none, and the transcript tells it.
 	Answer string
+}
+
+// Turn is what happened between a message that started a turn and the end of the turn, as the
+// transcript of the session tells it.
+type Turn struct {
+	// ID identifies the message that started the turn: a turn the agent goes on with after its end
+	// keeps it, so that its trace replaces the earlier one.
+	ID string
+	// Message is the message that started the turn: what the user wrote, or what the agent was told
+	// when it started a turn on its own (a task of the background that ended).
+	Message string
+	// Previous is the message that started the turn before, which a short message often answers;
+	// empty for the first turn.
+	Previous string
+	// Actions are the tool calls of the agent, in the order it made them.
+	Actions []Action
+	// Answer is the final text of the agent.
+	Answer string
+	// Files are the files the agent changed with its tools, in the order it first changed them.
+	Files      []string
+	Start, End time.Time
+}
+
+// Action is a tool call of the agent and its result.
+type Action struct {
+	Tool string
+	// Input is what the agent gave the tool, as JSON.
+	Input string
+	// Output is the text the tool gave back; empty when the transcript holds no result yet.
+	Output string
+	// Failed says whether the tool reported an error, or the user refused the call.
+	Failed bool
 }
