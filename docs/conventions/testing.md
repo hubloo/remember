@@ -1,0 +1,28 @@
+# Testing
+
+- Every change comes with its tests. Go keeps 90 % of statements covered (`make test`, which runs
+  `scripts/coverage.sh`); `main.go`, the generated code and the contract suites are left out.
+- testify, the race detector, `t.Context()`, temporary directories (`t.TempDir()`, or
+  `os.MkdirTemp("/tmp", …)` when a Unix socket needs a short path).
+- `go test ./...` passes on the machine of any contributor with nothing to set up. No test depends on a
+  variable of the environment a developer would set (a test sets its own, with `t.Setenv`), on the
+  network, or on the load of the machine: a test waits for a signal of the work it waits for, never
+  a sleep, under a bound a busy machine never reaches. Two tests never share a name outside their
+  temporary directory.
+- Each interface has a contract suite that every implementation runs: a package
+  `internal/<domain>/<domain>test` next to the interface whose `Run` takes a constructor.
+- The contract suites are left out of the coverage, since the tests of the implementations run
+  them, and listed one by one in `scripts/coverage.sh`. A new suite is added to that list and to
+  this one; any other test helper counts. None yet.
+- A test that needs the program itself (a client starting the service, the end-to-end test of
+  `internal/app`) builds `remember` once for its package, into a short temporary folder, with the
+  race detector when the tests run with it, and stops every service it started before it ends.
+- No test reaches a real model, a real login or the network. The language model is tested
+  against a local mock of the Messages API through the base URL of its provider, or a fake of the
+  interface. The embedder is tested against a fake; the binding of ONNX Runtime runs a tiny model kept
+  in its testdata, on the runtime the cache of the downloads holds, and skips, saying so, when the
+  cache has none: a test never downloads it.
+- A domain is tested against the mocks of its interfaces (`make generate`) or a fake of its own; an
+  implementation is tested against the real thing it drives (git, SQLite) in a temporary directory.
+- CI runs the tests on macOS, each job within two minutes.
+- Before pushing: `make lint` and `make test`.
