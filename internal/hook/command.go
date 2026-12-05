@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
@@ -83,12 +84,15 @@ func execute(ctx context.Context, agentName string, moment agent.Moment, in io.R
 			log.Error().Str("moment", string(moment)).Str("panic", fmt.Sprint(recovered)).Msg("hook failed")
 		}
 	}()
-	hooks, err := wireHooks(cfg, agentName, log)
+	hooks, versions, err := wireHooks(cfg, agentName, log)
 	if err != nil {
 		log.Warn().Err(err).Str("moment", string(moment)).Msg("hook")
 		return
 	}
 	hooks.Run(ctx, moment, in, out)
+	if err := versions.keep(); err != nil {
+		log.Warn().Err(err).Str("moment", string(moment)).Msg("keep the check of the version")
+	}
 }
 
 // openLog opens the log of the hooks, which starts again past maxLog; a log that cannot be opened
@@ -119,25 +123,28 @@ func openLog(cfg config.Client) (zerolog.Logger, func()) {
 // wireHooks is wire, which a test replaces.
 var wireHooks = wire
 
-// wire makes the hooks of the agent of agentName on this machine. A client that cannot be made,
-// such as one whose pairing does not read, leaves the hooks without a server, still queuing the
-// turns.
-func wire(cfg config.Client, agentName string, log zerolog.Logger) (*Hooks, error) {
+// wire makes the hooks of the agent of agentName on this machine, and the check of the version of
+// their server. A client that cannot be made, such as one whose pairing does not read, leaves the
+// hooks without a server, still queuing the turns.
+func wire(cfg config.Client, agentName string, log zerolog.Logger) (*Hooks, *versions, error) {
 	userHome, err := kitconfig.Home()
 	if err != nil {
-		return nil, fmt.Errorf("find the home folder: %w", err)
+		return nil, nil, fmt.Errorf("find the home folder: %w", err)
 	}
 	agents := agent.NewRegistry([]agent.Agent{claudecode.New(agent.Folders{Home: userHome})})
 	a, err := agents.Get(agentName)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	versions := readVersions(cfg.Home, time.Now())
 	var server client.Client
 	// A hook reads the key of the machine, and never makes one.
-	server, err = client.New(cfg.Home, file.NewReadOnly(cfg.Home.ClientDir()))
+	c, err := client.New(cfg.Home, file.NewReadOnly(cfg.Home.ClientDir()), versions.options()...)
 	if err != nil {
 		log.Warn().Err(err).Msg("make the client")
 		server = unavailable{err: err}
+	} else {
+		server = versions.watch(c)
 	}
 	return New(Parts{
 		Agent:    a,
@@ -148,5 +155,5 @@ func wire(cfg config.Client, agentName string, log zerolog.Logger) (*Hooks, erro
 		Home:     cfg.Home,
 		UserHome: userHome,
 		Log:      log,
-	}), nil
+	}), versions, nil
 }
