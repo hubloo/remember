@@ -137,6 +137,12 @@ func (h Home) ServerLog() string {
 	return filepath.Join(h.ServerDir(), "remember.log")
 }
 
+// ServerLock is the file the running server holds locked, so that two servers never share the
+// home folder: its database, its socket and its keys.
+func (h Home) ServerLock() string {
+	return filepath.Join(h.ServerDir(), "remember.lock")
+}
+
 // ClientDir is the folder of the pairing of this machine: the server, its pinned key and the key
 // of the machine, readable by its owner alone.
 func (h Home) ClientDir() string {
