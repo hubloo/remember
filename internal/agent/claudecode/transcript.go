@@ -28,6 +28,9 @@ const (
 	cutReach = 4 << 10
 )
 
+// cutOutput takes the place of the output of a tool whose input a turn keeps only in part.
+const cutOutput = "[dropped the output of a tool whose input was cut]"
+
 // head is what a line of a transcript says of itself, read without decoding its message. Every
 // line is an object whose type names its kind: the conversation is in its user and assistant
 // lines, the others are the bookkeeping of Claude Code.
@@ -436,9 +439,16 @@ func (b *building) add(e entry) {
 				b.answered = true
 				r := b.results[blocks[i].ID]
 				delete(b.results, blocks[i].ID)
-				b.actions = append(b.actions, agent.Action{
-					Tool: blocks[i].Name, Input: b.keep(compact(blocks[i].Input)), Output: r.output, Failed: r.failed,
-				})
+				input := compact(blocks[i].Input)
+				kept := b.keep(input)
+				if len(kept) < len(input) {
+					// What the cut left out of the input may say its output is secret, as a command
+					// that prints a password at the end of a long one: the output goes with it, its
+					// place given back to the actions before.
+					b.kept -= len(r.output)
+					r.output = cutOutput
+				}
+				b.actions = append(b.actions, agent.Action{Tool: blocks[i].Name, Input: kept, Output: r.output, Failed: r.failed})
 			}
 		}
 	}

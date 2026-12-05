@@ -1,10 +1,12 @@
 package claudecode
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestATurnKeepsATextUpToItsBound(t *testing.T) {
@@ -72,4 +74,37 @@ func TestAValueThatIsNotAStringReadsEmpty(t *testing.T) {
 	assert.Empty(t, stringOf([]byte(`7`)))
 	assert.Empty(t, stringOf([]byte(`"bad \x"`)))
 	assert.Equal(t, `say "hi"`, stringOf([]byte(`"say \"hi\""`)))
+}
+
+// readLine returns the entry of a line of a transcript.
+func readLine(t *testing.T, line map[string]any) entry {
+	t.Helper()
+	data, err := json.Marshal(line)
+	require.NoError(t, err)
+	e, ok := readEntry(data)
+	require.True(t, ok)
+	return e
+}
+
+func TestAnActionWhoseInputATurnCutsKeepsNoOutput(t *testing.T) {
+	password := "Vq8" + "-mT2r-" + "Lp5w"
+	for name, c := range map[string]struct{ kept, steps int }{
+		"once the turn holds its most":     {maxKept - 300, 50},
+		"an input past the most of a text": {0, maxText/27 + 1},
+	} {
+		b := building{kept: c.kept}
+		command := strings.Repeat("echo building the planner; ", c.steps) + "security find-generic-password -s deploy -w"
+
+		// Read from the end: the result of the call, then the call.
+		b.add(readLine(t, map[string]any{"type": "user", "uuid": "r-1", "message": map[string]any{
+			"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": "t-1", "content": password}},
+		}}))
+		b.add(readLine(t, map[string]any{"type": "assistant", "uuid": "a-1", "message": map[string]any{
+			"role": "assistant", "content": []any{map[string]any{"type": "tool_use", "id": "t-1", "name": "Bash", "input": map[string]any{"command": command}}},
+		}}))
+
+		require.Len(t, b.actions, 1, name)
+		assert.NotContains(t, b.actions[0].Input, "security", name)
+		assert.NotContains(t, b.actions[0].Output, password, name)
+	}
 }
