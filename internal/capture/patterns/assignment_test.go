@@ -179,3 +179,50 @@ func TestRedactKeepsTheCodeAfterANameThatStartsItsLine(t *testing.T) {
 	}
 	runRedacts(t, cases)
 }
+
+func TestRedactSecretsNamedWithoutASeparator(t *testing.T) {
+	vault := "hvs" + "." + strings.Repeat("F4keV4ult", 3)
+	runLeaks(t, []leak{
+		{"a netrc file", "machine api.example.com login someone password hunter2xyz", "hunter2xyz"},
+		{"a password of vault", "====== Data ======\nKey         Value\n---         -----\npassword    hunter2xyz\n", "hunter2xyz"},
+		{"a token of vault", "Key                  Value\n---                  -----\ntoken                " + vault + "\ntoken_accessor       abc\n", vault},
+		{"a variable of fish", "set -gx DB_PASSWORD hunter", "hunter"},
+		{"a token npm keeps", "npm config set //registry.example.com/:_authToken NpmAuthValue", "NpmAuthValue"},
+		{"prose", "my db password is hunter2xyz, keep it safe", "hunter2xyz"},
+	})
+	runRedacts(t, []redacts{
+		{"prose without a secret", "Rotate the token every month.", "Rotate the token every month."},
+		{"a column of sql", "api_token VARCHAR(64) NOT NULL,", "api_token VARCHAR(64) NOT NULL,"},
+		{"a parameter of go", "func New(token *oauth2.Token, secret []byte) *Client", "func New(token *oauth2.Token, secret []byte) *Client"},
+		{"a test", "--- PASS: TestRefreshToken (0.01s)", "--- PASS: TestRefreshToken (0.01s)"},
+		{"a flag that names a file", "app --token-file ./token --secret-name db", "app --token-file ./token --secret-name db"},
+	})
+}
+
+func TestRedactTheDataOfAKubernetesSecret(t *testing.T) {
+	runLeaks(t, []leak{
+		{
+			"data in yaml", "apiVersion: v1\ndata:\n  connection: c2VjcmV0LXZhbHVlLTEyMw==\n  user: YWRtaW4=\nkind: Secret\nmetadata:\n  name: db\n",
+			"c2VjcmV0LXZhbHVlLTEyMw==",
+		},
+		{
+			"string data in yaml", "kind: Secret\nstringData:\n  api-config: f4k3Str1ngD4ta\n  config.json: |\n    {\"endpoint\": \"x\", \"key\": \"f4k3Bl0ckV4lue\"}\n",
+			"f4k3Str1ngD4ta",
+		},
+		{
+			"a block in yaml", "kind: Secret\nstringData:\n  settings.ini: |\n    endpoint = x\n    f4k3Bl0ckV4lue\n",
+			"f4k3Bl0ckV4lue",
+		},
+		{
+			"data in json", `{"apiVersion": "v1", "data": {"connection": "c2VjcmV0LXZhbHVlLTEyMw=="}, "kind": "Secret"}`,
+			"c2VjcmV0LXZhbHVlLTEyMw==",
+		},
+	})
+	runRedacts(t, []redacts{
+		{
+			"the names and the metadata", "kind: Secret\nmetadata:\n  name: db\ndata:\n  connection: c2VjcmV0\n",
+			"kind: Secret\nmetadata:\n  name: db\ndata:\n  connection: [redacted secret]\n",
+		},
+		{"a config map", "kind: ConfigMap\ndata:\n  mode: fast\n", "kind: ConfigMap\ndata:\n  mode: fast\n"},
+	})
+}

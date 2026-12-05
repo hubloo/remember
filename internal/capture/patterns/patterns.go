@@ -193,8 +193,11 @@ var redactors = []func(text string) string{
 	byLines(secretWords, redactFlags),
 	ifAny([]string{"curl"}, redactCurlUser),
 	ifAny([]string{"mysql", "mariadb", "sshpass", "login", " -a"}, redactShortPasswords),
-	// Last, what only a name says is a secret, wherever no rule above recognized it.
+	// Last, what only a name says is a secret, wherever no rule above recognized it, after a
+	// separator or after blanks, and what the data of a Secret of Kubernetes holds.
 	byLines(secretWords, redactAssignments),
+	byLines(secretWords, redactBlankAssignments),
+	ifAny([]string{"Secret"}, redactKubernetesSecrets),
 }
 
 // pemBegin and pemEnd are what start and end a private key in PEM.
