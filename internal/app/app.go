@@ -14,17 +14,22 @@ import (
 	"go.uber.org/fx/fxevent"
 
 	"github.com/hubloo/remember/internal/api"
+	apiadmin "github.com/hubloo/remember/internal/api/admin"
+	apipairing "github.com/hubloo/remember/internal/api/pairing"
 	"github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/internal/database/sqlite"
 	"github.com/hubloo/remember/internal/download"
 	"github.com/hubloo/remember/internal/download/https"
 	"github.com/hubloo/remember/internal/embedding"
 	"github.com/hubloo/remember/internal/embedding/onnx"
+	"github.com/hubloo/remember/internal/jobs"
+	jobssqlite "github.com/hubloo/remember/internal/jobs/sqlite"
 	keystorefile "github.com/hubloo/remember/internal/keystore/file"
 	"github.com/hubloo/remember/internal/model"
 	"github.com/hubloo/remember/internal/model/claudecode"
 	"github.com/hubloo/remember/internal/person"
 	personsqlite "github.com/hubloo/remember/internal/person/sqlite"
+	"github.com/hubloo/remember/internal/records"
 	"github.com/hubloo/remember/internal/secret/sealed"
 	storesqlite "github.com/hubloo/remember/internal/store/sqlite"
 	"github.com/hubloo/remember/internal/transport"
@@ -60,11 +65,17 @@ func Modules(cfg config.Server, log zerolog.Logger) fx.Option {
 		fx.StopTimeout(stopTimeout),
 		fx.Supply(cfg, cfg.Home, cfg.Log, cfg.Providers, cfg.Models, cfg.Embedding, cfg.Network, log),
 		fx.Provide(newLock, paths, newOwner, newEmbedder),
+		// Every module that calls a model calls it bounded, the work in the background never
+		// holding the last call of a model, which the recall and remember keep.
+		jobs.BoundModels,
 		sqlite.Module,
 		storesqlite.Module,
 		sealed.Module,
 		person.Module,
 		personsqlite.Module,
+		records.Module,
+		jobs.Module,
+		jobssqlite.Module,
 		model.Module,
 		claudecode.Module,
 		embedding.Module,
@@ -74,6 +85,8 @@ func Modules(cfg config.Server, log zerolog.Logger) fx.Option {
 		// the embedder the registries refuse stops the start.
 		fx.Invoke(func(embedding.Embedder, model.Registry) {}),
 		api.Module,
+		apiadmin.Module,
+		apipairing.Module,
 		unixsocket.Module,
 		network(cfg.Network),
 		transport.Module,
