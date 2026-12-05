@@ -13,6 +13,7 @@ suites=(
   keystore/keystoretest/keystoretest.go
   mcp/mcptest/mcptest.go
   model/modeltest/modeltest.go
+  person/persontest/persontest.go
   project/projecttest/projecttest.go
   secret/secrettest/secrettest.go
   store/storetest/storetest.go
