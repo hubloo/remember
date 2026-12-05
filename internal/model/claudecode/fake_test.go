@@ -86,6 +86,20 @@ func (f *fakeClaude) hang() {
 	f.write("hang", "")
 }
 
+// linger has claude leave a child running as it exits.
+func (f *fakeClaude) linger() {
+	f.t.Helper()
+	f.write("linger", "")
+}
+
+// child is the process id of the child claude started.
+func (f *fakeClaude) child() int {
+	f.t.Helper()
+	pid, err := strconv.Atoi(strings.TrimSpace(f.read("child")))
+	require.NoError(f.t, err)
+	return pid
+}
+
 // ran tells whether claude ran.
 func (f *fakeClaude) ran() bool {
 	_, err := os.Stat(filepath.Join(f.dir, "ran"))

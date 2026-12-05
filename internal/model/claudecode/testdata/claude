@@ -1,7 +1,7 @@
 #!/bin/sh
 # The claude of the tests. It records how it was run into $FAKE_CLAUDE_DIR, then prints what the
 # test wrote there: stdout, stderr and the exit code, after waiting without end, with a child, for
-# as long as a hang file is there. One script for every test: macOS scans an executable it has not
+# as long as a hang file is there. With a linger file, it leaves a child running as it exits. One script for every test: macOS scans an executable it has not
 # seen before, which would cost each test a fraction of a second.
 dir=$FAKE_CLAUDE_DIR
 cat > "$dir/stdin"
@@ -16,6 +16,10 @@ for arg in "$@"; do
 	esac
 done
 : > "$dir/ran"
+if [ -e "$dir/linger" ]; then
+	sleep 600 > /dev/null 2>&1 &
+	echo $! > "$dir/child"
+fi
 if [ -e "$dir/hang" ]; then
 	sleep 600 &
 	echo $! > "$dir/child"

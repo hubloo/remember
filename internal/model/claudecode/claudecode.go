@@ -204,7 +204,9 @@ func (c *claudeCode) run(ctx context.Context, req model.Request) (model.Response
 	cmd.Stderr = stderr
 	cmd.WaitDelay = waitDelay
 	stopTogether(cmd)
-	if err := cmd.Run(); err != nil {
+	err = cmd.Run()
+	stopLeftovers(cmd)
+	if err != nil {
 		if _, exited := errors.AsType[*exec.ExitError](err); !exited {
 			return model.Response{}, fmt.Errorf("%w: run claude: %w", model.ErrUnavailable, err)
 		}
