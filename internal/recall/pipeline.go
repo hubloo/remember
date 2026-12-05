@@ -26,8 +26,11 @@ type pipeline struct {
 
 // run returns where the recall of m, started at at, ends: StateEmpty when the rewriter writes no
 // query, the search finds no candidate, or the selector picks none; StateReady with the items
-// otherwise. An error when a model fails, answers outside its schema, or the search fails.
-func (p pipeline) run(ctx context.Context, person int64, m Message, at time.Time) (Result, error) {
+// otherwise. The candidates forgotten while the recall is at work never reach the selector. An
+// error when a model fails, answers outside its schema, or the search fails.
+func (p pipeline) run(ctx context.Context, person int64, m Message, at time.Time,
+	forgotten func(id int64) bool,
+) (Result, error) {
 	s := situationOf(m)
 	queries, err := p.rewrite(ctx, s)
 	if err != nil {
@@ -49,7 +52,12 @@ func (p pipeline) run(ctx context.Context, person int64, m Message, at time.Time
 	if err != nil {
 		return Result{}, fmt.Errorf("search the memory: %w", err)
 	}
-	hits := found.Hits[:min(len(found.Hits), Candidates)]
+	var hits []search.Hit
+	for _, hit := range found.Hits {
+		if len(hits) < Candidates && !forgotten(hit.ID) {
+			hits = append(hits, hit)
+		}
+	}
 	if len(hits) == 0 {
 		return Result{State: StateEmpty}, nil
 	}
