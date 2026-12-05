@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/hubloo/remember/internal/jobs"
 	"github.com/hubloo/remember/internal/journal"
 	"github.com/hubloo/remember/internal/model"
 	"github.com/hubloo/remember/internal/project"
@@ -101,6 +102,7 @@ func TestWriteAsksTheStrongModelWithTheJournalWriterPromptAndTheTurn(t *testing.
 
 	asked := h.model.asked()
 	require.Len(t, asked, 1)
+	assert.Equal(t, []jobs.Priority{jobs.PriorityJournal}, h.model.priorities)
 	req := asked[0]
 	assert.Contains(t, req.System, `"journal writer"`)
 	assert.Contains(t, req.System, "Write in English, whatever the language of the session.")
