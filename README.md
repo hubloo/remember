@@ -53,16 +53,18 @@ On the server:
 
 ```sh
 remember install --network mtls --public-url https://memory.example.com:7444
-remember pair you
+remember pair
 ```
 
-`install` starts the server with your session, then shows the first download of its embedding
-model until it is ready: Ctrl-C stops watching, not the download. On a Mac where your account is
-not logged in at the screen, as one reached over ssh, the server runs at once, but after a restart
-it runs again only once your account logs in: log in at the screen, which automatic login does at
-each boot when FileVault is off, and run `install` again, for the server to start with the
-graphical session. `pair` prints a one-time code; `remember users` lists the people and their
-machines, with when each was last seen.
+`install` starts the server with your session, then shows the first download of its embedding model
+until it is ready: Ctrl-C stops watching, not the download. Run it from a shell where `claude` runs:
+the server takes its `PATH`. On a Mac where your account is not logged in at the screen, as one
+reached over ssh, the server runs at once, but after a restart it runs again only once your account
+logs in: log in at the screen, which automatic login does at each boot when FileVault is off, and
+run `install` again, for the server to start with the graphical session. `pair` prints a one-time
+code for another machine of yours; `remember pair <name>` prints one for another person, whom the
+server creates the first time. `remember users` lists the people and their machines, with when each
+was last seen.
 
 On each machine:
 
