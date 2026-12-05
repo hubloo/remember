@@ -18,6 +18,7 @@ func newAgent(t *testing.T, program doctor.Program, err error) *mocks.Agent {
 	agent.EXPECT().Name().Return("claude-code").Maybe()
 	agent.EXPECT().Title().Return("Claude Code").Maybe()
 	agent.EXPECT().Find(mock.Anything, "").Return(program, err).Maybe()
+	agent.EXPECT().Status(mock.Anything).Return(setUp("/bin/sh"), nil).Maybe()
 	return agent
 }
 

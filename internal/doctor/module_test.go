@@ -71,7 +71,7 @@ func TestNewChecksChecksTheMachineWithoutADatabase(t *testing.T) {
 		Providers: []doctor.Provider{typedProvider(t, "claude-code")},
 	})
 
-	assert.Equal(t, []string{"home", "claude-code", "codex", "hooks-log", "pairing", "server"}, names(checks))
+	assert.Equal(t, []string{"home", "claude-code", "setup", "codex", "setup", "hooks-log", "pairing", "server"}, names(checks))
 }
 
 func TestNewChecksChecksTheServerWhereItsDatabaseIs(t *testing.T) {
@@ -86,7 +86,7 @@ func TestNewChecksChecksTheServerWhereItsDatabaseIs(t *testing.T) {
 	})
 
 	assert.Equal(t, []string{
-		"home", "claude-code", "hooks-log", "pairing", "server",
+		"home", "claude-code", "setup", "hooks-log", "pairing", "server",
 		"running", "autostart", "config", "login", "embedding", "database", "set-aside",
 	}, names(checks))
 }
@@ -163,7 +163,7 @@ func TestModuleGivesTheChecksOfTheAgentsAndProvidersGiven(t *testing.T) {
 		fx.Populate(&checks),
 	).RequireStart().RequireStop()
 
-	assert.Equal(t, []string{"home", "claude-code", "hooks-log", "pairing", "server"}, names(checks))
+	assert.Equal(t, []string{"home", "claude-code", "setup", "hooks-log", "pairing", "server"}, names(checks))
 }
 
 func TestNewChecksChecksTheEmbeddingOfTheModelOfTheConfiguration(t *testing.T) {
