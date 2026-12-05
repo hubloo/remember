@@ -254,13 +254,16 @@ threads". Every line of memory ends with two spaces and its id; the recap is in 
   how it works, pointer; within a nature, the most recent first.
 - "Open threads" holds the open threads of the project, the most recent first, each with its machine
   and its day, its day alone for a thread restored or whose machine was removed; a thread older than
-  30 days is left out.
+  30 days is left out. A thread reads its subject, then its text: its text alone when it starts with
+  its subject, as a restored thread's does. Its day is in the time zone of the server.
+- Each record is one line: its line breaks become spaces.
 - A section with no line is left out. A session outside any project gets "The user" and the open
   threads written outside any project. A memory with no line for the project gives an empty recap.
 - The budget is 8 KB of text (a KB is 1,024 bytes), the fixed block aside, shared between the
   sections, each share counting the heading and the lines of its section: "The user" 2 KB,
   "Organization" 1.5 KB, "This project" 3 KB, "Open threads" 1.5 KB. A section takes its lines in its
-  order until the next one would pass its share.
+  order until the next one would pass its share. A first line that passes the share alone is cut to
+  fit it, between two characters, and ends with "…", its machine, its day and its id kept whole.
 - What the sections leave of their shares, a section left out included, goes to the others in this
   order: "This project", "Open threads", "The user", "Organization". Each takes its next lines, in its
   order, until the next one would not fit. What does not fit reaches the agent through the recall
