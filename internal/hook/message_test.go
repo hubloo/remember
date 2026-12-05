@@ -13,6 +13,7 @@ import (
 )
 
 func TestUserMessageStartsTheRecallOfItsTurn(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	m.answer("Because they have no crop.")
@@ -33,6 +34,7 @@ func TestUserMessageStartsTheRecallOfItsTurn(t *testing.T) {
 }
 
 func TestUserMessageForgetsARecallTheServerNeverGot(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	require.NoError(t, os.Remove(m.home.Socket()))
 	m.message("Why does the planner skip the beds?")
@@ -44,6 +46,7 @@ func TestUserMessageForgetsARecallTheServerNeverGot(t *testing.T) {
 }
 
 func TestUserMessageForgetsARecallTheServerRefused(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.server.failRoute("start", http.StatusBadRequest)
 	m.message("Why does the planner skip the beds?")
@@ -54,6 +57,7 @@ func TestUserMessageForgetsARecallTheServerRefused(t *testing.T) {
 }
 
 func TestUserMessageStartsNoRecallForAnEmptyMessage(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 
 	m.message("  ")
@@ -62,6 +66,7 @@ func TestUserMessageStartsNoRecallForAnEmptyMessage(t *testing.T) {
 }
 
 func TestUserMessageCutsAMessageTooLongForTheRecall(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 
 	m.message(strings.Repeat("\x01", 48<<10))
@@ -74,6 +79,7 @@ func TestUserMessageCutsAMessageTooLongForTheRecall(t *testing.T) {
 }
 
 func TestUserMessageGoesOnWithoutATranscriptThatReads(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	require.NoError(t, os.Mkdir(m.transcript, 0o700))
 
@@ -85,6 +91,7 @@ func TestUserMessageGoesOnWithoutATranscriptThatReads(t *testing.T) {
 }
 
 func TestTheStateOfASessionIsForItsOwnerAlone(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 
 	m.message("Why does the planner skip the beds?")

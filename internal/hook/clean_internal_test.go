@@ -48,14 +48,17 @@ func logLines() string {
 }
 
 func TestBoundLeavesAShortTextAsItIs(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "short", bound(cleaned{}, "short", 10))
 }
 
 func TestBoundMakesATextValidUTF8(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "a�b", bound(cleaned{}, "a\xffb", 10))
 }
 
 func TestBoundCutsALongTextAtTheEndsOfItsLines(t *testing.T) {
+	t.Parallel()
 	text := logLines()
 
 	bounded := bound(cleaned{}, text, 100)
@@ -72,6 +75,7 @@ func TestBoundCutsALongTextAtTheEndsOfItsLines(t *testing.T) {
 }
 
 func TestBoundCutsALineWithoutBreakAtItsBlanks(t *testing.T) {
+	t.Parallel()
 	text := "words " + strings.Repeat("éléphant ", 1<<17) + "end"
 
 	bounded := bound(cleaned{}, text, 100)
@@ -85,12 +89,14 @@ func TestBoundCutsALineWithoutBreakAtItsBlanks(t *testing.T) {
 }
 
 func TestBoundDropsTheRunWithoutBlankItsCutFallsIn(t *testing.T) {
+	t.Parallel()
 	text := "the head\n" + strings.Repeat("A", 1<<20) + "\nthe tail"
 
 	assert.Equal(t, "the head\n[... "+strconv.Itoa(1<<20+2)+" bytes cut ...]\nthe tail", bound(cleaned{}, text, 100))
 }
 
 func TestBoundLeavesOutASecretTheFilterSeesAcrossItsCut(t *testing.T) {
+	t.Parallel()
 	filter := phrases{"open sesame"}
 	keep := boundKeep(100)
 	// The head ends at the first blank past keep, between the two words of the phrase.
@@ -104,6 +110,7 @@ func TestBoundLeavesOutASecretTheFilterSeesAcrossItsCut(t *testing.T) {
 }
 
 func TestBoundKeepsWhatTellsASecretOnTheOtherSideOfItsCut(t *testing.T) {
+	t.Parallel()
 	keep := boundKeep(100)
 	head := strings.Repeat("a", keep-3) + " open sesame " + strings.Repeat("b ", 1<<19)
 	tail := strings.Repeat("a ", 1<<19) + "sesame open " + strings.Repeat("b", keep-3)
@@ -113,6 +120,7 @@ func TestBoundKeepsWhatTellsASecretOnTheOtherSideOfItsCut(t *testing.T) {
 }
 
 func TestBoundLeavesASecretWithinItsHeadToTheCleaner(t *testing.T) {
+	t.Parallel()
 	filter := phrases{"open sesame"}
 	keep := boundKeep(100)
 	text := strings.Repeat("a", keep-100) + " open sesame " + strings.Repeat("b ", 1<<19)
@@ -123,6 +131,7 @@ func TestBoundLeavesASecretWithinItsHeadToTheCleaner(t *testing.T) {
 }
 
 func TestBoundJSONCutsTheStringsOfAJSONAsJSON(t *testing.T) {
+	t.Parallel()
 	stdout := logLines()
 	output, err := json.Marshal(map[string]any{"stdout": stdout, "stderr": "", "interrupted": false, "error": nil})
 	require.NoError(t, err)
@@ -141,6 +150,7 @@ func TestBoundJSONCutsTheStringsOfAJSONAsJSON(t *testing.T) {
 }
 
 func TestBoundJSONDropsTheMiddleOfAHugeArray(t *testing.T) {
+	t.Parallel()
 	names := make([]string, 100_000)
 	for i := range names {
 		names[i] = fmt.Sprintf("src/file%06d.go", i)
@@ -164,6 +174,7 @@ func TestBoundJSONDropsTheMiddleOfAHugeArray(t *testing.T) {
 }
 
 func TestBoundJSONDropsTheMiddleOfAHugeObjectAndCutsItsLongNames(t *testing.T) {
+	t.Parallel()
 	// The names sort before the long one, which ends the object.
 	fields := map[string]int{"z " + strings.Repeat("long name ", 1<<17): 1}
 	for i := range 50_000 {
@@ -189,6 +200,7 @@ func TestBoundJSONDropsTheMiddleOfAHugeObjectAndCutsItsLongNames(t *testing.T) {
 }
 
 func TestBoundJSONCutsTheJSONAStringHoldsAsJSON(t *testing.T) {
+	t.Parallel()
 	printed, err := json.Marshal(map[string]any{"items": strings.Split(logLines(), "\n")})
 	require.NoError(t, err)
 	output, err := json.Marshal(map[string]any{"stdout": string(printed)})
@@ -202,6 +214,7 @@ func TestBoundJSONCutsTheJSONAStringHoldsAsJSON(t *testing.T) {
 }
 
 func TestBoundJSONCutsATextThatIsNotJSONAsAText(t *testing.T) {
+	t.Parallel()
 	output, err := json.Marshal(map[string]any{"stdout": logLines()})
 	require.NoError(t, err)
 	for name, text := range map[string]string{
@@ -230,6 +243,7 @@ func pemKey() string {
 }
 
 func TestBoundLeavesNoPartOfASecretAcrossItsCuts(t *testing.T) {
+	t.Parallel()
 	secrets := map[string]string{
 		"github token": "gh" + "p_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8",
 		"jwt":          "eyJ" + "hbGciOiJIUzI1NiJ9" + ".eyJ" + strings.Repeat("zdWIiOiJmYWtlIn0", 8) + "." + strings.Repeat("c2lnbmF0dXJl", 12),

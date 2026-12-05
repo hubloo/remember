@@ -19,6 +19,7 @@ import (
 )
 
 func TestUserMessageReturnsWithinTheBudgetOfTheRecall(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.server.holdRoute("start", true)
 	m.parts.Budgets.Recall = 200 * time.Millisecond
@@ -33,6 +34,7 @@ func TestUserMessageReturnsWithinTheBudgetOfTheRecall(t *testing.T) {
 }
 
 func TestActionDeliversTheRecallOnce(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	m.server.answerRecall(1, ready)
@@ -43,6 +45,7 @@ func TestActionDeliversTheRecallOnce(t *testing.T) {
 }
 
 func TestActionsTheAgentRunsAtOnceDeliverTheRecallOnce(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	m.server.answerRecall(1, ready)
@@ -67,6 +70,7 @@ func TestActionsTheAgentRunsAtOnceDeliverTheRecallOnce(t *testing.T) {
 }
 
 func TestActionAsksAgainWhileTheRecallIsPending(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	m.server.answerRecall(1, &rememberv1.GetRecallResponse{State: rememberv1.RecallState_RECALL_STATE_PENDING})
@@ -78,6 +82,7 @@ func TestActionAsksAgainWhileTheRecallIsPending(t *testing.T) {
 }
 
 func TestActionStopsAskingForARecallThatHoldsNothing(t *testing.T) {
+	t.Parallel()
 	for name, answer := range map[string]*rememberv1.GetRecallResponse{
 		"empty":   {State: rememberv1.RecallState_RECALL_STATE_EMPTY},
 		"failed":  {State: rememberv1.RecallState_RECALL_STATE_FAILED},
@@ -99,6 +104,7 @@ func TestActionStopsAskingForARecallThatHoldsNothing(t *testing.T) {
 }
 
 func TestActionCarriesARecallNotDeliveredToTheFirstActionOfTheNextTurn(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	m.server.answerRecall(1, &rememberv1.GetRecallResponse{State: rememberv1.RecallState_RECALL_STATE_PENDING})
@@ -114,6 +120,7 @@ func TestActionCarriesARecallNotDeliveredToTheFirstActionOfTheNextTurn(t *testin
 }
 
 func TestActionDropsTheRecallOfATurnBeforeTheLast(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	m.answer("Because they have no crop.")
@@ -127,6 +134,7 @@ func TestActionDropsTheRecallOfATurnBeforeTheLast(t *testing.T) {
 }
 
 func TestActionWritesEachItemOnce(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	m.answer("Because they have no crop.")
@@ -144,6 +152,7 @@ func TestActionWritesEachItemOnce(t *testing.T) {
 }
 
 func TestActionWritesTheYearOfAnItemOfAnotherYear(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	m.server.answerRecall(1, &rememberv1.GetRecallResponse{
@@ -158,6 +167,7 @@ func TestActionWritesTheYearOfAnItemOfAnotherYear(t *testing.T) {
 }
 
 func TestAQuestionOfARecallThatPanicsDoesNotFailTheAgent(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	server := clientmocks.NewClient(t)
@@ -169,6 +179,7 @@ func TestAQuestionOfARecallThatPanicsDoesNotFailTheAgent(t *testing.T) {
 }
 
 func TestActionGivesUpAfterTheServerMissedTheRecallThreeTimes(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	m.server.holdRoute("recall", true)
@@ -187,6 +198,7 @@ func TestActionGivesUpAfterTheServerMissedTheRecallThreeTimes(t *testing.T) {
 }
 
 func TestActionAsksNothingWithoutARecallStarted(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.server.answerRecall(1, ready)
 
@@ -195,6 +207,7 @@ func TestActionAsksNothingWithoutARecallStarted(t *testing.T) {
 }
 
 func TestActionOfASubAgentAsksNothing(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	m.server.answerRecall(1, ready)
@@ -206,6 +219,7 @@ func TestActionOfASubAgentAsksNothing(t *testing.T) {
 }
 
 func TestAStateThatDoesNotReadIsNone(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	states, err := filepath.Glob(filepath.Join(m.home.ClientDir(), "sessions", "*.json"))

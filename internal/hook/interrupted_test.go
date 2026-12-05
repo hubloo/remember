@@ -20,6 +20,7 @@ func (m *machine) interrupt() {
 }
 
 func TestATurnTheUserInterruptedThenLeftIsQueuedBeforeTheEnd(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	m.tool("Bash", map[string]any{"command": "grep -rn crop planner/"}, "planner/beds.go:12: if bed.Crop == nil")
@@ -37,6 +38,7 @@ func TestATurnTheUserInterruptedThenLeftIsQueuedBeforeTheEnd(t *testing.T) {
 }
 
 func TestATurnTheUserInterruptedIsQueuedAtTheNextMessage(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	m.tool("Bash", map[string]any{"command": "grep -rn crop planner/"}, "planner/beds.go:12: if bed.Crop == nil")
@@ -58,6 +60,7 @@ func TestATurnTheUserInterruptedIsQueuedAtTheNextMessage(t *testing.T) {
 }
 
 func TestATurnQueuedAtItsEndIsNotQueuedAgain(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	m.answer("Because they have no crop.")
@@ -72,6 +75,7 @@ func TestATurnQueuedAtItsEndIsNotQueuedAgain(t *testing.T) {
 }
 
 func TestTheEndOfASessionWhoseLastTurnWasQueuedReadsNoTranscript(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	m.answer("Because they have no crop.")

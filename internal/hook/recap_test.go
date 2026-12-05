@@ -16,6 +16,7 @@ import (
 const recapText = "# Memory (Remember)\n\n## This project\n- The service listens on a Unix socket only.  #88123\n"
 
 func TestSessionStartPrintsTheRecapOfTheProject(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.server.answerRecap(&rememberv1.GetRecapResponse{Text: recapText, BuiltAt: timestamppb.New(now)})
 
@@ -29,6 +30,7 @@ func TestSessionStartPrintsTheRecapOfTheProject(t *testing.T) {
 }
 
 func TestSessionStartKeepsTheRecapForItsOwnerAlone(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.server.answerRecap(&rememberv1.GetRecapResponse{Text: recapText, BuiltAt: timestamppb.New(now)})
 
@@ -46,6 +48,7 @@ func TestSessionStartKeepsTheRecapForItsOwnerAlone(t *testing.T) {
 }
 
 func TestSessionStartPrintsTheRecapKeptWithItsAgeWhenTheServerIsLate(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.server.answerRecap(&rememberv1.GetRecapResponse{Text: recapText, BuiltAt: timestamppb.New(now.Add(-3 * time.Hour))})
 	m.start()
@@ -60,6 +63,7 @@ func TestSessionStartPrintsTheRecapKeptWithItsAgeWhenTheServerIsLate(t *testing.
 }
 
 func TestSessionStartPrintsTheRecapKeptWhenTheServerIsDown(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.server.answerRecap(&rememberv1.GetRecapResponse{Text: recapText, BuiltAt: timestamppb.New(now.Add(-50 * time.Hour))})
 	m.start()
@@ -72,6 +76,7 @@ func TestSessionStartPrintsTheRecapKeptWhenTheServerIsDown(t *testing.T) {
 }
 
 func TestSessionStartPrintsNothingWithoutServerNorRecapKept(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	require.NoError(t, os.Remove(m.home.Socket()))
 
@@ -79,6 +84,7 @@ func TestSessionStartPrintsNothingWithoutServerNorRecapKept(t *testing.T) {
 }
 
 func TestSessionStartKeepsTheRecapOfEachProjectApart(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.server.answerRecap(&rememberv1.GetRecapResponse{Text: recapText, BuiltAt: timestamppb.New(now)})
 	m.start()
@@ -90,6 +96,7 @@ func TestSessionStartKeepsTheRecapOfEachProjectApart(t *testing.T) {
 }
 
 func TestSessionStartPrintsNothingForAnEmptyRecap(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.server.answerRecap(&rememberv1.GetRecapResponse{BuiltAt: timestamppb.New(now)})
 	assert.Empty(t, m.start())
@@ -99,6 +106,7 @@ func TestSessionStartPrintsNothingForAnEmptyRecap(t *testing.T) {
 }
 
 func TestSessionStartTakesTheAgeOfARecapWithoutDateFromItsArrival(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.server.answerRecap(&rememberv1.GetRecapResponse{Text: "- A line without a heading.  #12\n"})
 	m.start()
@@ -110,6 +118,7 @@ func TestSessionStartTakesTheAgeOfARecapWithoutDateFromItsArrival(t *testing.T) 
 }
 
 func TestSessionStartIgnoresARecapKeptThatDoesNotRead(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.server.answerRecap(&rememberv1.GetRecapResponse{Text: recapText, BuiltAt: timestamppb.New(now)})
 	m.start()

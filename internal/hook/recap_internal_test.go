@@ -8,6 +8,7 @@ import (
 )
 
 func TestAgeReadsAsAPersonSaysIt(t *testing.T) {
+	t.Parallel()
 	for d, want := range map[time.Duration]string{
 		-time.Hour:         "less than a minute",
 		30 * time.Second:   "less than a minute",

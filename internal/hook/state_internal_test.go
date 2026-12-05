@@ -11,6 +11,7 @@ import (
 )
 
 func TestLockWaitsForItsHolderUntilItsContextEnds(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), lockFile)
 	unlock, err := lock(context.Background(), path)
 	require.NoError(t, err)
@@ -27,6 +28,7 @@ func TestLockWaitsForItsHolderUntilItsContextEnds(t *testing.T) {
 }
 
 func TestLockRefusesAFolderThatIsNot(t *testing.T) {
+	t.Parallel()
 	_, err := lock(context.Background(), filepath.Join(t.TempDir(), "missing", lockFile))
 
 	assert.Error(t, err)
