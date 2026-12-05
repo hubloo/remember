@@ -1203,6 +1203,143 @@ func (_c *Drafts_Get_Call) RunAndReturn(run func(ctx context.Context, person int
 	return _c
 }
 
+// SourcedBy provides a mock function for the type Drafts
+func (_mock *Drafts) SourcedBy(ctx context.Context, person int64, entry int64) ([]int64, error) {
+	ret := _mock.Called(ctx, person, entry)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SourcedBy")
+	}
+
+	var r0 []int64
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64) ([]int64, error)); ok {
+		return returnFunc(ctx, person, entry)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64) []int64); ok {
+		r0 = returnFunc(ctx, person, entry)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]int64)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int64) error); ok {
+		r1 = returnFunc(ctx, person, entry)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Drafts_SourcedBy_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SourcedBy'
+type Drafts_SourcedBy_Call struct {
+	*mock.Call
+}
+
+// SourcedBy is a helper method to define mock.On call
+//   - ctx context.Context
+//   - person int64
+//   - entry int64
+func (_e *Drafts_Expecter) SourcedBy(ctx any, person any, entry any) *Drafts_SourcedBy_Call {
+	return &Drafts_SourcedBy_Call{Call: _e.mock.On("SourcedBy", ctx, person, entry)}
+}
+
+func (_c *Drafts_SourcedBy_Call) Run(run func(ctx context.Context, person int64, entry int64)) *Drafts_SourcedBy_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Drafts_SourcedBy_Call) Return(int64s []int64, err error) *Drafts_SourcedBy_Call {
+	_c.Call.Return(int64s, err)
+	return _c
+}
+
+func (_c *Drafts_SourcedBy_Call) RunAndReturn(run func(ctx context.Context, person int64, entry int64) ([]int64, error)) *Drafts_SourcedBy_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Update provides a mock function for the type Drafts
+func (_mock *Drafts) Update(ctx context.Context, person int64, d knowledge.Draft) error {
+	ret := _mock.Called(ctx, person, d)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Update")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, knowledge.Draft) error); ok {
+		r0 = returnFunc(ctx, person, d)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Drafts_Update_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Update'
+type Drafts_Update_Call struct {
+	*mock.Call
+}
+
+// Update is a helper method to define mock.On call
+//   - ctx context.Context
+//   - person int64
+//   - d knowledge.Draft
+func (_e *Drafts_Expecter) Update(ctx any, person any, d any) *Drafts_Update_Call {
+	return &Drafts_Update_Call{Call: _e.mock.On("Update", ctx, person, d)}
+}
+
+func (_c *Drafts_Update_Call) Run(run func(ctx context.Context, person int64, d knowledge.Draft)) *Drafts_Update_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 knowledge.Draft
+		if args[2] != nil {
+			arg2 = args[2].(knowledge.Draft)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Drafts_Update_Call) Return(err error) *Drafts_Update_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Drafts_Update_Call) RunAndReturn(run func(ctx context.Context, person int64, d knowledge.Draft) error) *Drafts_Update_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // NewRewrites creates a new instance of Rewrites. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
 // The first argument is typically a *testing.T value.
 func NewRewrites(t interface {
@@ -1510,6 +1647,150 @@ func (_c *Rewrites_Get_Call) Return(rewrite knowledge.Rewrite, err error) *Rewri
 }
 
 func (_c *Rewrites_Get_Call) RunAndReturn(run func(ctx context.Context, person int64, id int64) (knowledge.Rewrite, error)) *Rewrites_Get_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Holds provides a mock function for the type Rewrites
+func (_mock *Rewrites) Holds(ctx context.Context, person int64, draft int64) (bool, error) {
+	ret := _mock.Called(ctx, person, draft)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Holds")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64) (bool, error)); ok {
+		return returnFunc(ctx, person, draft)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64) bool); ok {
+		r0 = returnFunc(ctx, person, draft)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int64) error); ok {
+		r1 = returnFunc(ctx, person, draft)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Rewrites_Holds_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Holds'
+type Rewrites_Holds_Call struct {
+	*mock.Call
+}
+
+// Holds is a helper method to define mock.On call
+//   - ctx context.Context
+//   - person int64
+//   - draft int64
+func (_e *Rewrites_Expecter) Holds(ctx any, person any, draft any) *Rewrites_Holds_Call {
+	return &Rewrites_Holds_Call{Call: _e.mock.On("Holds", ctx, person, draft)}
+}
+
+func (_c *Rewrites_Holds_Call) Run(run func(ctx context.Context, person int64, draft int64)) *Rewrites_Holds_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Rewrites_Holds_Call) Return(b bool, err error) *Rewrites_Holds_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *Rewrites_Holds_Call) RunAndReturn(run func(ctx context.Context, person int64, draft int64) (bool, error)) *Rewrites_Holds_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Miss provides a mock function for the type Rewrites
+func (_mock *Rewrites) Miss(ctx context.Context, person int64, id int64) (int, error) {
+	ret := _mock.Called(ctx, person, id)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Miss")
+	}
+
+	var r0 int
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64) (int, error)); ok {
+		return returnFunc(ctx, person, id)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64) int); ok {
+		r0 = returnFunc(ctx, person, id)
+	} else {
+		r0 = ret.Get(0).(int)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int64) error); ok {
+		r1 = returnFunc(ctx, person, id)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Rewrites_Miss_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Miss'
+type Rewrites_Miss_Call struct {
+	*mock.Call
+}
+
+// Miss is a helper method to define mock.On call
+//   - ctx context.Context
+//   - person int64
+//   - id int64
+func (_e *Rewrites_Expecter) Miss(ctx any, person any, id any) *Rewrites_Miss_Call {
+	return &Rewrites_Miss_Call{Call: _e.mock.On("Miss", ctx, person, id)}
+}
+
+func (_c *Rewrites_Miss_Call) Run(run func(ctx context.Context, person int64, id int64)) *Rewrites_Miss_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Rewrites_Miss_Call) Return(n int, err error) *Rewrites_Miss_Call {
+	_c.Call.Return(n, err)
+	return _c
+}
+
+func (_c *Rewrites_Miss_Call) RunAndReturn(run func(ctx context.Context, person int64, id int64) (int, error)) *Rewrites_Miss_Call {
 	_c.Call.Return(run)
 	return _c
 }
