@@ -60,13 +60,16 @@ func redactBlankAssignments(text string) string {
 }
 
 // blankAssigned returns where the value of the candidate m is in text, and the family of its
-// secret, or false when it holds none.
+// secret, or false when it holds none. Prose writes the words of a name apart (my api key is x):
+// a key after one of the words that make it a secret is one; a key of another kind is a secret
+// only when its value looks generated.
 func blankAssigned(text string, m []int) (start, end int, family string, ok bool) {
 	name := text[m[2*blankNameGroup]:m[2*blankNameGroup+1]]
 	family, strong := codeSecretName(name)
-	if !strong || insideMarker(text, m[2*blankNameGroup]) {
+	if family == "" || insideMarker(text, m[2*blankNameGroup]) {
 		return 0, 0, "", false
 	}
+	strong = strong || family == "key" && strongKeys[wordBefore(text, m[2*blankNameGroup])]
 	start, end = m[2*blankValueGroup], m[2*blankValueGroup+1]
 	value := strings.TrimRight(text[start:end], ".,;:!?")
 	if strings.HasSuffix(value, ")") && !strings.Contains(value, "(") {
@@ -79,6 +82,9 @@ func blankAssigned(text string, m []int) (start, end int, family string, ok bool
 	if !holdsSecret(value, name) || plainWords[strings.ToLower(value)] {
 		return 0, 0, "", false
 	}
+	if !strong {
+		return start, end, family, opaque(value)
+	}
 	if anyValueBefore.MatchString(text[lineStart(text, m[2*blankNameGroup]):m[2*blankNameGroup]]) {
 		return start, end, family, true
 	}
@@ -88,6 +94,16 @@ func blankAssigned(text string, m []int) (start, end int, family string, ok bool
 		return 0, 0, "", false
 	}
 	return start, end, family, !onlyLetters(value)
+}
+
+// wordBefore returns the word of letters that comes before pos past blanks, in lower case.
+func wordBefore(text string, pos int) string {
+	before := strings.TrimRight(text[:pos], " \t")
+	start := len(before)
+	for start > 0 && isLetter(before[start-1]) {
+		start--
+	}
+	return strings.ToLower(before[start:])
 }
 
 // longestMarker bounds the length of a Marker, whose families are a few words.
