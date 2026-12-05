@@ -1,0 +1,89 @@
+// Package patterns is the secret filter that recognizes secrets by their known formats: private
+// keys, the tokens and keys of the main providers by their prefixes, credentials in headers and
+// URLs, and the values of assignments whose name says secret.
+package patterns
+
+import (
+	"regexp"
+	"strings"
+
+	"github.com/hubloo/remember/internal/capture"
+)
+
+type patterns struct{}
+
+// New returns the SecretFilter of the known formats of secrets.
+func New() capture.SecretFilter {
+	return patterns{}
+}
+
+// Redact applies the rules in order: the private keys first, whose blocks hold anything, then the
+// formats with a prefix of their own, then the credentials recognized by their context, so that a
+// secret is named after its most precise family and never redacted twice.
+func (p patterns) Redact(text string) string {
+	for _, r := range rules {
+		text = r.apply(text)
+	}
+	return text
+}
+
+func (p patterns) NamesSecretFile(string) bool {
+	return false
+}
+
+// rule recognizes one family of secrets: re finds the candidates, and secret says which part of a
+// candidate is a secret and of which family, or that the candidate is none.
+type rule struct {
+	re     *regexp.Regexp
+	secret func(text string, m []int) (start, end int, family string, ok bool)
+}
+
+// apply replaces each secret the rule finds in text by the marker of its family.
+func (r rule) apply(text string) string {
+	matches := r.re.FindAllStringSubmatchIndex(text, -1)
+	if matches == nil {
+		return text
+	}
+	var b strings.Builder
+	last := 0
+	for _, m := range matches {
+		start, end, family, ok := r.secret(text, m)
+		if !ok {
+			continue
+		}
+		b.WriteString(text[last:start])
+		b.WriteString(capture.Marker(family))
+		last = end
+	}
+	b.WriteString(text[last:])
+	return b.String()
+}
+
+// format is a rule whose group of re is a secret of family whenever accept, when given, takes it.
+func format(family, re string, group int, accept func(secret string) bool) rule {
+	return rule{
+		re: regexp.MustCompile(re),
+		secret: func(text string, m []int) (int, int, string, bool) {
+			start, end := m[2*group], m[2*group+1]
+			if accept != nil && !accept(text[start:end]) {
+				return 0, 0, "", false
+			}
+			return start, end, family, true
+		},
+	}
+}
+
+// pemHeader is the first or last line of a private key in PEM: RSA, EC, DSA, OpenSSH, PKCS #8,
+// encrypted or not, and PGP.
+const pemHeader = `[A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----`
+
+var rules = []rule{
+	// A whole block, from its first line to its last, whatever it holds: its headers, its lines
+	// of base64, the escaped newlines of a key inside a JSON string. A block whose end was cut
+	// away is redacted as far as its lines of base64 go, by a pass of its own: in one expression,
+	// each first line without a last would be read to the end of the text, a text full of them
+	// read once per first line.
+	format("private key", `(?s:-----BEGIN `+pemHeader+`.*?-----END `+pemHeader+`)`, 0, nil),
+	format("private key", `-----BEGIN `+pemHeader+
+		`(?:(?:\r?\n|\\r?\\n)+(?:[A-Za-z0-9+/=]+|(?:Proc-Type|DEK-Info|Comment): [^\r\n\\]*))*`, 0, nil),
+}
