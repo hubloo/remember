@@ -22,6 +22,7 @@ func TestAMessageNeedsItsSessionItsTurnAndItsText(t *testing.T) {
 	require.NoError(t, message().Validate())
 	cases := map[string]func(m *recall.Message){
 		"no session": func(m *recall.Message) { m.Session.ID = "" },
+		"no agent":   func(m *recall.Message) { m.Session.Agent = " " },
 		"turn 0":     func(m *recall.Message) { m.Turn = 0 },
 		"no text":    func(m *recall.Message) { m.Text = " \n" },
 	}
