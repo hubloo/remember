@@ -205,8 +205,9 @@ network:
   of its machine: there, an address without a host means `127.0.0.1`, and a host off the loopback is
   refused. `public_url` is the https address the machines reach, which a pairing code carries:
   `mtls` and `cloudflare` refuse to start without it.
-- The recall is measured with Haiku for `fast` and Sonnet for `strong`, at claude's default effort:
-  another model or effort works, its quality unmeasured.
+- The recall is measured one message at a time, as the server runs it, at low effort with Haiku for
+  `fast` and Sonnet for `strong` ([memory.md](../memory.md)): another model or effort works, its
+  quality unmeasured.
 
 ## The keys of the providers
 

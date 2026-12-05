@@ -321,6 +321,10 @@ it once is the machine's business, which may ask again for an answer it never re
 
 - Both models of the recall ask for low effort, since someone waits for it; the other work of the
   strong model thinks at medium.
+- The recall is measured as the server runs it, one message at a time and at low effort, on the
+  held-out split of a private benchmark of real messages: about 56% of the entries it gives the
+  agent are useful, and none misleads; it helps 20 of the 35 messages a useful entry existed for,
+  and stays silent on about 62% of the messages.
 - A model that fails, or answers outside its schema, fails the recall (`FAILED`).
 - The first actions of the agent in the turn ask `GetRecall`, until it is no longer `PENDING`.
   `READY` is printed as added context, once: the action that takes the recall out of the state of
@@ -417,7 +421,8 @@ The prompt is the object of the rewriter with the candidates, the best 8 of the 
 first: `"candidates": [{"id": "91002", "date": "2026-12-03", "text": "…"}]`, each id a string,
 each date the day of its record, in UTC, and each text the first 600 characters of the text the
 search reads of its record (the index), cut between two characters and trimmed: its first line,
-then what the record says beyond it, which the first line alone leaves the model to guess.
+then what the record says beyond it, which the first line alone leaves the model to guess. The
+texts add about 1,200 tokens to the input of each selection.
 
 ```text
 You play the "recall selector" of a memory system for coding agents.
