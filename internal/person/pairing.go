@@ -26,6 +26,15 @@ type Pairing interface {
 	// the code once, here. ErrNetworkOff while the network is off, ErrPublicURLMissing without the
 	// public URL of the server, ErrInvalidArgument for a name CheckName refuses.
 	CreateCode(ctx context.Context, name string) (Issued, error)
+	// Join pairs a machine with a pairing code, for the person the code was made for, and uses the
+	// code. ErrInvalidArgument for a request CheckMachineName or keystore.ParsePublicKey refuses,
+	// before the code is looked at; then ErrPairingRefused alike for a code unknown, used, expired
+	// or burnt, a wrong secret, and a key the transport did not prove, none or another one. A key
+	// registered already is refused too, with ErrPairingRefused wrapping ErrKeyRegistered: only
+	// the holder of the right secret, whose transport proved the key, learns it. A wrong secret
+	// counts towards the MaxFailedAttempts that burn the code; nothing else changes a code but a
+	// join that succeeds.
+	Join(ctx context.Context, req JoinRequest) (Joined, error)
 }
 
 // Issued is a pairing code as the administration hands it to a machine.

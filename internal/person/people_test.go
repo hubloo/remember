@@ -96,12 +96,38 @@ type serverKey struct {
 
 func (k serverKey) PublicKey(context.Context) ([]byte, error) { return k.der, k.err }
 
+// logs is the log of the people of a test, which joins in parallel write at once.
+type logs struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (l *logs) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+// String returns what the log holds.
+func (l *logs) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
+}
+
+// Reset forgets what the log holds.
+func (l *logs) Reset() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.buf.Reset()
+}
+
 // fixture is the people of a test, kept in a database of its own.
 type fixture struct {
 	people person.People
 	db     *sql.DB
 	clock  *clock
-	logs   *bytes.Buffer
+	logs   *logs
 	// server is the public key of the server, which its codes pin in mtls.
 	server []byte
 }
@@ -111,7 +137,7 @@ type fixture struct {
 func newFixture(t *testing.T, tune ...func(*person.Options)) *fixture {
 	t.Helper()
 	db := sqlitetest.Open(t)
-	f := &fixture{db: db, clock: &clock{now: start}, logs: &bytes.Buffer{}, server: newKey(t)}
+	f := &fixture{db: db, clock: &clock{now: start}, logs: &logs{}, server: newKey(t)}
 	opts := person.Options{
 		Owner:     person.Owner{Name: "ada", Machine: "server"},
 		Network:   config.Network{Mode: config.NetworkMTLS, Address: ":7444", PublicURL: publicURL},
