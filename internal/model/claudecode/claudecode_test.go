@@ -35,17 +35,19 @@ func TestNewRefusesAModelItCannotRun(t *testing.T) {
 		name     string
 		model    string
 		settings string
+		effort   model.Effort
 		says     string
 	}{
-		{"no model", "", "", `the provider "claude" is given no model`},
-		{"a base URL that is no URL", "haiku", "base_url: '://nowhere'\n", "not an http or https URL"},
-		{"a base URL of another scheme", "haiku", "base_url: ftp://127.0.0.1:9\n", "not an http or https URL"},
-		{"a base URL without a host", "haiku", "base_url: http:///v1\n", "not an http or https URL"},
-		{"a setting the type does not take", "haiku", "base_url: http://127.0.0.1:9\nmodel: opus\n", `[2:1] unknown field "model"`},
+		{"no model", "", "", "", `the provider "claude" is given no model`},
+		{"a base URL that is no URL", "haiku", "base_url: '://nowhere'\n", "", "not an http or https URL"},
+		{"a base URL of another scheme", "haiku", "base_url: ftp://127.0.0.1:9\n", "", "not an http or https URL"},
+		{"a base URL without a host", "haiku", "base_url: http:///v1\n", "", "not an http or https URL"},
+		{"a setting the type does not take", "haiku", "base_url: http://127.0.0.1:9\nmodel: opus\n", "", `[2:1] unknown field "model"`},
+		{"an effort of another vocabulary", "haiku", "", "xhigh", `is given the effort "xhigh"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			spec := model.Spec{Provider: "claude", Model: tt.model, Settings: settingsOf(t, tt.settings)}
+			spec := model.Spec{Provider: "claude", Model: tt.model, Settings: settingsOf(t, tt.settings), Effort: tt.effort}
 
 			_, err := claudecode.NewFactory(config.Home{Dir: t.TempDir()}, secrettest.NewFake(nil), zerolog.Nop()).New(spec)
 
@@ -134,6 +136,57 @@ func TestCompleteLaysItsVariablesOverTheSettingsOfTheAccount(t *testing.T) {
 	got := f.env()
 	for name, value := range want {
 		assert.Equal(t, value, got[name], "the environment of claude holds %s", name)
+	}
+}
+
+func TestCompleteThinksAtTheEffortOfTheRequest(t *testing.T) {
+	for _, effort := range model.Efforts() {
+		t.Run(string(effort), func(t *testing.T) {
+			f := newFakeClaude(t)
+			f.succeed("pong", model.Usage{})
+			spec := haiku
+			spec.Effort = model.EffortLow
+			env := serverEnv(t, "CLAUDE_CODE_EFFORT_LEVEL=xhigh")
+
+			_, err := newModel(t, f, spec, secrettest.NewFake(nil), env).
+				Complete(t.Context(), model.Request{Prompt: "ping", Effort: effort})
+
+			require.NoError(t, err)
+			settings := f.settings()
+			assert.Equal(t, string(effort), settings.EffortLevel)
+			assert.Equal(t, string(effort), settings.Env["CLAUDE_CODE_EFFORT_LEVEL"], "the account cannot change it")
+			assert.Equal(t, string(effort), f.env()["CLAUDE_CODE_EFFORT_LEVEL"], "the server cannot change it")
+		})
+	}
+}
+
+func TestCompleteThinksAtTheEffortOfItsRoleForARequestThatNamesNone(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+	spec := haiku
+	spec.Effort = model.EffortMedium
+
+	_, err := newModel(t, f, spec, secrettest.NewFake(nil), serverEnv(t)).Complete(t.Context(), model.Request{Prompt: "ping"})
+
+	require.NoError(t, err)
+	assert.Equal(t, "medium", f.settings().EffortLevel)
+	assert.Equal(t, "medium", f.env()["CLAUDE_CODE_EFFORT_LEVEL"])
+}
+
+func TestCompleteLeavesTheEffortToClaudeWithoutOne(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+
+	_, err := newModel(t, f, haiku, secrettest.NewFake(nil), serverEnv(t)).Complete(t.Context(), model.Request{Prompt: "ping"})
+
+	require.NoError(t, err)
+	settings := f.settings()
+	assert.Empty(t, settings.EffortLevel)
+	assert.NotContains(t, settings.Env, "CLAUDE_CODE_EFFORT_LEVEL")
+	for _, arg := range f.args() {
+		if value, ok := strings.CutPrefix(arg, "--settings="); ok {
+			assert.NotContains(t, value, "effortLevel")
+		}
 	}
 }
 

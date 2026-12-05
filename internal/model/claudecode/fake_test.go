@@ -127,6 +127,7 @@ type givenSettings struct {
 	Permissions     struct {
 		Deny []string `json:"deny"`
 	} `json:"permissions"`
+	EffortLevel  string            `json:"effortLevel"`
 	APIKeyHelper string            `json:"apiKeyHelper"`
 	Env          map[string]string `json:"env"`
 }
