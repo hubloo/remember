@@ -258,6 +258,12 @@ var redactors = []func(text string) string{
 		format("slack webhook", `\bhttps://hooks\.slack\.com/(?:services|workflows|triggers)/[A-Za-z0-9_/-]+`, 0, nil)),
 	ifAny([]string{"/api/webhooks/"},
 		format("discord webhook", `\bhttps://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/api/webhooks/[0-9]+/[A-Za-z0-9_-]+`, 0, nil)),
+	// The URL of an incoming webhook of Microsoft Teams, which posts to its channel as well.
+	ifAny([]string{".webhook.office.com/", "outlook.office.com/webhook/", "outlook.office365.com/webhook/"},
+		format("teams webhook", `\bhttps://(?:[A-Za-z0-9-]+\.webhook\.office\.com/webhookb2|outlook\.office(?:365)?\.com/webhook)/`+
+			`[^\s"'<>]+`, 0, nil)),
+	// The token of a bot of Telegram, in the URL of its API: whoever has it speaks as the bot.
+	ifAny([]string{"bot"}, format("telegram token", `\bbot([0-9]{6,}:[A-Za-z0-9_-]{30,})`, 1, nil)),
 	// A JSON Web Token: its header and its claims are JSON objects in base64url, which starts
 	// with eyJ; its signature, empty when it is unsigned.
 	ifAny([]string{"eyJ"}, format("jwt", `\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*`, 0, nil)),
