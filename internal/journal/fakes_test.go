@@ -74,6 +74,10 @@ func (h *harness) writer(t *testing.T) journal.Writer {
 	return w
 }
 
+func (h *harness) keeper() store.Repository[records.Keeper] {
+	return journal.NewKeeper(h.entries, h.documentsRepository()).Keeper
+}
+
 // add keeps t as a trace machine sent for person, and returns its row.
 func (h *harness) add(t *testing.T, person, machine int64, tr journal.Trace) int64 {
 	t.Helper()
