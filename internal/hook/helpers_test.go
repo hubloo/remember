@@ -78,6 +78,9 @@ type server struct {
 	// delay is how long the server takes to answer each request, and handshake how much longer the
 	// first of each connection, as a server far from the machine over TLS.
 	delay, handshake time.Duration
+	// older, when set, makes the server one older than the header of the versions of its API: its
+	// answers name none, and a client reads its version for a call that failed.
+	older bool
 
 	versions     int
 	recapAsked   []*rememberv1.GetRecapRequest
@@ -186,6 +189,9 @@ func (s *server) handler() http.Handler {
 		delay := s.delay
 		if first, ok := r.Context().Value(connection{}).(*atomic.Bool); ok && !first.Swap(true) {
 			delay += s.handshake
+		}
+		if !s.older {
+			w.Header().Set("Remember-Api-Versions", "v1")
 		}
 		s.mu.Unlock()
 		select {
@@ -383,8 +389,6 @@ type machine struct {
 	session string
 	// lines are the lines of the transcript not written yet, which the next hook finds written.
 	lines *bytes.Buffer
-	// options are those of the client each hook makes.
-	options []client.Option
 }
 
 // newMachine returns a machine whose server answers, in a checkout of garden.
@@ -422,7 +426,7 @@ func (m *machine) run(moment agent.Moment, input map[string]any) string {
 	m.flush()
 	parts := m.parts
 	if parts.Server == nil {
-		parts.Server, err = client.New(m.home, file.New(m.home.ClientDir()), m.options...)
+		parts.Server, err = client.New(m.home, file.New(m.home.ClientDir()))
 		require.NoError(m.t, err)
 	}
 	var out bytes.Buffer
