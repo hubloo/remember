@@ -80,6 +80,12 @@ func (f *fakeClaude) succeed(text string, u model.Usage) {
 	f.printResult(r)
 }
 
+// hang has claude, and a child of its own, wait without end.
+func (f *fakeClaude) hang() {
+	f.t.Helper()
+	f.write("hang", "")
+}
+
 // ran tells whether claude ran.
 func (f *fakeClaude) ran() bool {
 	_, err := os.Stat(filepath.Join(f.dir, "ran"))

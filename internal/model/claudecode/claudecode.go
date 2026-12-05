@@ -53,6 +53,10 @@ import (
 // Type is the type of provider the package runs, as the configuration names it.
 const Type = "claude-code"
 
+// waitDelay bounds the wait for the output of claude once it is stopped, should a process outside
+// its group hold it open.
+const waitDelay = 5 * time.Second
+
 // stderrSize bounds what is kept of the errors claude prints, which only tell an option it does
 // not know.
 const stderrSize = 4 << 10
@@ -169,6 +173,8 @@ func (c *claudeCode) run(ctx context.Context, req model.Request) (model.Response
 	cmd.Stdin = strings.NewReader(input(req.Prompt))
 	cmd.Stdout = &stdout
 	cmd.Stderr = stderr
+	cmd.WaitDelay = waitDelay
+	stopTogether(cmd)
 	if err := cmd.Run(); err != nil {
 		if _, exited := errors.AsType[*exec.ExitError](err); !exited {
 			return model.Response{}, fmt.Errorf("%w: run claude: %w", model.ErrUnavailable, err)

@@ -6,8 +6,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
@@ -332,6 +335,44 @@ func TestCompleteEndsWithTheErrorOfAContextThatEnded(t *testing.T) {
 
 	require.ErrorIs(t, err, context.Canceled)
 	assert.NotErrorIs(t, err, model.ErrTimeout)
+}
+
+func TestCompleteEndsAtTheTimeoutOfTheRequest(t *testing.T) {
+	f := newFakeClaude(t)
+	f.hang()
+
+	_, err := newModel(t, f, haiku, secrettest.NewFake(nil), serverEnv(t)).
+		Complete(t.Context(), model.Request{Prompt: "ping", Timeout: 100 * time.Millisecond})
+
+	require.ErrorIs(t, err, model.ErrTimeout)
+	assert.Contains(t, err.Error(), "claude gave no answer within 100ms")
+}
+
+func TestCompleteStopsClaudeAndItsChildren(t *testing.T) {
+	f := newFakeClaude(t)
+	f.hang()
+	m := newModel(t, f, haiku, secrettest.NewFake(nil), serverEnv(t))
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		_, err := m.Complete(ctx, model.Request{Prompt: "ping"})
+		done <- err
+	}()
+	require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(f.dir, "child")); return err == nil },
+		10*time.Second, 10*time.Millisecond, "claude started its child")
+	child, err := strconv.Atoi(strings.TrimSpace(f.read("child")))
+	require.NoError(t, err)
+
+	cancel()
+
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-time.After(10 * time.Second):
+		require.FailNow(t, "the call did not end with its context")
+	}
+	assert.Eventually(t, func() bool { return syscall.Kill(child, 0) != nil },
+		10*time.Second, 10*time.Millisecond, "the child of claude is stopped with it")
 }
 
 func TestLocateFindsTheClaudeOfThePath(t *testing.T) {
