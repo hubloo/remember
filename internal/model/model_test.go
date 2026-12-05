@@ -32,6 +32,12 @@ func TestEffortsGoFromTheLeastToTheMost(t *testing.T) {
 	assert.Equal(t, []model.Effort{model.EffortLow, model.EffortMedium, model.EffortHigh}, model.Efforts())
 }
 
+func TestDefaultEffortIsLowForFastAndMediumForStrong(t *testing.T) {
+	assert.Equal(t, model.EffortLow, model.DefaultEffort(model.Fast))
+	assert.Equal(t, model.EffortMedium, model.DefaultEffort(model.Strong))
+	assert.Empty(t, model.DefaultEffort("medium"))
+}
+
 func TestValidateAcceptsEveryEffort(t *testing.T) {
 	for _, effort := range model.Efforts() {
 		require.NoError(t, model.Request{Prompt: "ping", Effort: effort}.Validate())
