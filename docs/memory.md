@@ -330,8 +330,10 @@ index, until it is delivered (`GetRecall` answered `READY`, `EMPTY` or `FAILED`)
 - A stop of the server lets the work that runs end for 10 seconds, then cancels it, which counts as
   no failure.
 - Model calls are bounded per role, with a priority: the recall first, then `remember`, then the
-  journal, then the ends of sessions and their merges, then the rest. _Builder's call_: the bounds,
-  by default 3 calls of the strong model and 3 of the fast one at once.
+  journal, then the ends of sessions and their merges, then the rest. The work in the background
+  holds all the calls of a role but one, which the recall and `remember` keep, so that they never
+  wait for a call of the background to end; a bound of one keeps none. _Builder's call_: the
+  bounds, by default 3 calls of the strong model and 3 of the fast one at once.
 - The embedder runs one batch at a time.
 
 ## The prompts
