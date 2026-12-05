@@ -27,19 +27,63 @@ func (p patterns) Redact(text string) string {
 	return text
 }
 
-// NamesSecretFile finds a .env file or a variant of it in the input of a tool: every value such a
-// file holds is a secret, under any name.
+// NamesSecretFile finds, in the input of a tool, a file whose content is secret under any name (a
+// .env file, credentials, a private key, a state of Terraform), or a command that prints secrets
+// (kubectl get secret, vault kv get, gcloud auth print-access-token).
 func (p patterns) NamesSecretFile(input string) bool {
-	return envFile.MatchString(input)
+	if envFile.MatchString(input) || secretFile.MatchString(input) || secretCommand.MatchString(input) {
+		return true
+	}
+	for _, m := range namedEnvFile.FindAllStringSubmatch(input, -1) {
+		if !envObjects[m[1]] {
+			return true
+		}
+	}
+	return false
 }
 
-// envFile finds the name of a .env file, of a variant of it (.env.local, .env.production), or a
-// glob that matches them (.env*, .env.*, .env.{local,prod}), as a path, a word of a command or the
-// glob of a search; never a folder of that name (.env/bin/python), a .envrc, nor the env of
+const (
+	// fileStart and fileEnd are what may come before and after the name of a file: the start or
+	// the end of a path, of a word of a command, of a string or of a glob.
+	fileStart = `(?:^|[\s"'` + "`" + `=:/\\(,;|&<>{])`
+	fileEnd   = `(?:$|[\s"'` + "`" + `),;|&<>:\\\]}])`
+)
+
+// envFile finds the name of a .env file, of a variant of it (.env.local, .env-production,
+// .env_local), or a glob that matches them (.env*, .env.*, .env.{local,prod}), as a path, a word of
+// a command or the glob of a search; never a folder of that name (.env/bin/python), nor the env of
 // process.env.
-var envFile = regexp.MustCompile(`(?:^|[\s"'` + "`" + `=:/\\(,;|&<>{])\.env` +
-	`(?:[*?]|\.[A-Za-z0-9_*?-]+|\.?\{[^{}\s"'` + "`" + `]*\}|\.?\[[^\]\s"'` + "`" + `]*\])*` +
-	`(?:$|[\s"'` + "`" + `),;|&<>:\\\]}])`)
+var envFile = regexp.MustCompile(fileStart + `\.env` +
+	`(?:[*?]|[._-][A-Za-z0-9_*?-]+|\.?\{[^{}\s"'` + "`" + `]*\}|\.?\[[^\]\s"'` + "`" + `]*\])*` + fileEnd)
+
+// secretFile finds the name of a file that holds secrets under any name: the credentials of a
+// machine, of Git, of PostgreSQL, of AWS, of Docker, of Kubernetes; the environment of direnv; a
+// private key of SSH, in PEM, PKCS #12 or PuTTY; the state of Terraform; the master key of Rails;
+// the client secret Google gives. A public key (id_rsa.pub) is none.
+var secretFile = regexp.MustCompile(fileStart + `(?:\.netrc|_netrc|\.pgpass|\.git-credentials|\.aws/credentials|` +
+	`\.docker/config\.json|\.kube/config|\.envrc|master\.key|id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?|` +
+	`\.ssh/id_[A-Za-z0-9_-]+|[^\s"'` + "`" + `/\\]+\.(?:pem|key|p12|pfx|ppk|tfstate(?:\.backup)?)|` +
+	`client_secret[^\s"'` + "`" + `/\\]*\.json)` + fileEnd)
+
+// namedEnvFile finds a file of an environment named name.env (app.env), the name in its group.
+var namedEnvFile = regexp.MustCompile(fileStart + `([A-Za-z0-9_.-]+)\.env` + fileEnd)
+
+// envObjects are the objects of code whose env holds the environment rather than names a file.
+var envObjects = map[string]bool{"process": true, "import.meta": true, "Deno": true, "Bun": true}
+
+// secretCommand finds a command that prints secrets: a Secret of Kubernetes, a secret of AWS
+// Secrets Manager, a parameter of SSM decrypted, a secret of Google Secret Manager, a token gcloud
+// prints, a secret, a login or a token of Vault, an item of 1Password, a password of the keychain
+// of macOS, the keys of an account of Azure.
+var secretCommand = regexp.MustCompile(`\bkubectl[ \t](?:[^\n|;&]*[ \t])?get[ \t]+secrets?\b|` +
+	`\baws[ \t](?:[^\n|;&]*[ \t])?secretsmanager[ \t]+get-secret-value\b|` +
+	`\baws[ \t](?:[^\n|;&]*[ \t])?ssm[ \t]+get-parameters?(?:-by-path)?\b[^\n|;&]*--with-decryption|` +
+	`\bgcloud[ \t](?:[^\n|;&]*[ \t])?secrets[ \t]+versions[ \t]+access\b|` +
+	`\bgcloud[ \t](?:[^\n|;&]*[ \t])?auth[ \t]+(?:application-default[ \t]+)?print-[a-z-]*token\b|` +
+	`\bvault[ \t]+(?:kv[ \t]+get|read|login|token[ \t]+create)\b|` +
+	`\bop[ \t]+(?:read|item[ \t]+get)\b|` +
+	`\bsecurity[ \t]+find-[a-z-]+-password\b|` +
+	`\baz[ \t](?:[^\n|;&]*[ \t])?keys[ \t]+list\b`)
 
 // rule recognizes one family of secrets: re finds the candidates, and secret says which part of a
 // candidate is a secret and of which family, or that the candidate is none.

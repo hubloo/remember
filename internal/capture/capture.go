@@ -10,7 +10,8 @@ type SecretFilter interface {
 	// never by anything derived from the secret.
 	Redact(text string) string
 	// NamesSecretFile reports whether input, the input of a tool, names a file every value of
-	// which is a secret, such as a .env file: what the tool read or wrote of it is dropped rather
+	// which is a secret, such as a .env file or a private key, or runs a command that prints
+	// secrets, such as kubectl get secret: what the tool read or wrote of it is dropped rather
 	// than redacted, since no name tells its secrets from the rest.
 	NamesSecretFile(input string) bool
 }
