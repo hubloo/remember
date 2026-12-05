@@ -6,7 +6,10 @@
   into structs tagged `env:"…"`, the file into structs tagged `yaml:"…"`. A setting of the
   environment wins over the file.
 - Every variable Remember reads starts with `REMEMBER_`: its hooks run in the shells of agents and
-  projects, whose own variables must never change how it behaves.
+  projects, whose own variables must never change how it behaves. `PATH` is the one variable not
+  starting with `REMEMBER_` that Remember writes: `remember install` copies the `PATH` of its shell
+  into the job of the server, since launchd starts a job with `/usr/bin:/bin:/usr/sbin:/sbin` alone
+  and the server runs `claude` for its models.
 
 | Variable              | Default                                                 |
 | --------------------- | ------------------------------------------------------- |
