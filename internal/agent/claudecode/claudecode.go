@@ -37,20 +37,20 @@ func (c *claudeCode) Name() string {
 type hook struct {
 	event  string
 	moment agent.Moment
-	// timeout is how many seconds Claude Code gives the hook; none keeps its default.
+	// timeout is how many seconds Claude Code gives the hook.
 	timeout int
 }
 
-// hooks are the events Setup installs a hook of Remember at. SessionEnd keeps the short budget
-// Claude Code gives all the hooks of the end of a session, which a timeout would raise for all of
-// them: its hook only says the session ended.
+// hooks are the events Setup installs a hook of Remember at. The hooks of the end of a session
+// share a budget of 1.5 s, which the longest timeout among them raises: 5 s leave the hook the time
+// to send what is left of the session without holding the exit long.
 var hooks = []hook{
 	{event: "SessionStart", moment: agent.MomentSessionStart, timeout: 10},
 	{event: "UserPromptSubmit", moment: agent.MomentUserMessage, timeout: 10},
 	{event: "PostToolBatch", moment: agent.MomentAction, timeout: 10},
 	{event: "Stop", moment: agent.MomentTurnEnd, timeout: 30},
 	{event: "StopFailure", moment: agent.MomentTurnEnd, timeout: 30},
-	{event: "SessionEnd", moment: agent.MomentSessionEnd},
+	{event: "SessionEnd", moment: agent.MomentSessionEnd, timeout: 5},
 }
 
 // moments are the events of Claude Code Remember reads, and the moment of each. The tool events

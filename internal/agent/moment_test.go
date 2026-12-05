@@ -43,3 +43,8 @@ func TestOnlyTheMomentsTheAgentReadsTakeContext(t *testing.T) {
 		agent.MomentSessionEnd:   false,
 	}, takes)
 }
+
+func TestAChangeWithFilesChanged(t *testing.T) {
+	assert.False(t, agent.Change{}.Changed())
+	assert.True(t, agent.Change{Files: []string{"settings.json"}}.Changed())
+}

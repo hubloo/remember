@@ -12,10 +12,17 @@ var (
 	ErrNoContext = errors.New("NO_CONTEXT")
 	// ErrNoTurn is returned for a transcript that holds no turn.
 	ErrNoTurn = errors.New("NO_TURN")
+	// ErrInvalidSettings is returned for a file of settings of the agent that is not what the agent
+	// writes there, which Setup and Remove leave as it is.
+	ErrInvalidSettings = errors.New("INVALID_SETTINGS")
+	// ErrInvalidProgram is returned for a path of the program that is not absolute: the agent runs
+	// the hooks from the folder of each session.
+	ErrInvalidProgram = errors.New("INVALID_PROGRAM")
 )
 
 // Agent is a coding agent Remember plugs into: it reads what the agent gives the hooks of Remember,
-// answers in the agent's own format, and reads the turns of its transcripts.
+// answers in the agent's own format, reads the turns of its transcripts, and installs Remember in
+// its settings.
 //
 // A hook never fails the agent: an input the agent may write tomorrow, with fields Remember does
 // not know, reads as well as today's, and an event of the agent Remember does not know is no event.
@@ -35,6 +42,12 @@ type Agent interface {
 	// and the work of sub-agents. The answer the event carries wins over the transcript's, which
 	// the agent may not have written yet. A transcript without any turn is ErrNoTurn.
 	LastTurn(ctx context.Context, event Event) (Turn, error)
+	// Setup installs the hooks of Remember in the settings of the user, each as
+	// `<program> hook <moment>`. It keeps everything else in the file and its order; running it
+	// again changes nothing.
+	Setup(ctx context.Context, options SetupOptions) (Change, error)
+	// Remove removes the hooks of Remember, and only them; running it again changes nothing.
+	Remove(ctx context.Context) (Change, error)
 }
 
 // Folders are where an agent finds its settings.
@@ -45,3 +58,20 @@ type Folders struct {
 
 // New makes the Agent of one coding agent, its settings in folders.
 type New func(folders Folders) Agent
+
+// SetupOptions are what Setup installs.
+type SetupOptions struct {
+	// Program is the absolute path of the remember program the hooks run.
+	Program string
+}
+
+// Change says what Setup or Remove did.
+type Change struct {
+	// Files are the files of settings it wrote; none when they already were as it wants them.
+	Files []string
+}
+
+// Changed says whether it wrote any file.
+func (c Change) Changed() bool {
+	return len(c.Files) > 0
+}
