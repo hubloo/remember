@@ -210,3 +210,53 @@ func TestNoSecretOfANotebookAmidItsKeysReachesTheServer(t *testing.T) {
 		})
 	}
 }
+
+// secretYAML is what kubectl get secret db -o yaml prints: its data, a DSN and a keystore of size
+// bytes, before its kind; and the DSN as the Secret holds it.
+func secretYAML(size int) (string, string) {
+	dsn := base64.StdEncoding.EncodeToString([]byte("postgres://app:" + "hunter2-garden" + "@db:5432/garden"))
+	keystore := strings.Repeat("S2V5c3RvcmU", size/11+1)[:size]
+	return "apiVersion: v1\ndata:\n  dsn: " + dsn + "\n  keystore.jks: " + keystore +
+		"\nkind: Secret\nmetadata:\n  name: db\n  namespace: default\ntype: Opaque\n", dsn
+}
+
+// recalledNone asserts that the server was asked for recalls, and that none of them holds any of
+// fragments.
+func (m *machine) recalledNone(fragments ...string) {
+	m.t.Helper()
+	m.server.mu.Lock()
+	defer m.server.mu.Unlock()
+	require.NotEmpty(m.t, m.server.started, "the recall starts")
+	for _, req := range m.server.started {
+		data, err := proto.Marshal(req)
+		require.NoError(m.t, err)
+		for _, fragment := range fragments {
+			if strings.Contains(string(data), fragment) {
+				m.t.Errorf("%q reached the recall of turn %d", fragment, req.GetTurnIndex())
+			}
+		}
+	}
+}
+
+func TestTheDataOfASecretAnEarlierMessageHoldsNeverReachesTheRecall(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t)
+	secret, dsn := secretYAML(30000)
+	require.NotContains(t, patterns.New().Redact(secret), dsn, "the filter recognizes the data of the whole Secret")
+	m.message("Why does the app not reach its database? Its Secret:\n" + secret + noise(800))
+	m.answer("Its password changed.")
+
+	m.message("And now?")
+
+	m.recalledNone(dsn)
+}
+
+func TestTheDataOfASecretALongMessageHoldsNeverReachesTheRecall(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t)
+	secret, dsn := secretYAML(150_000)
+
+	m.message("Why does the app not reach its database? Its Secret:\n" + secret + noise(5000))
+
+	m.recalledNone(dsn)
+}

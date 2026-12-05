@@ -149,7 +149,7 @@ func (h *Hooks) startRecall(ctx context.Context, r *run, turn agent.Turn, p proj
 	if strings.TrimSpace(turn.Message) == "" {
 		return false, 0
 	}
-	req := h.recallRequest(r.event, turn, p)
+	req := h.recallRequest(ctx, r.event, turn, p)
 	call, cancel := context.WithTimeout(ctx, h.budgets.recallStart(h.async))
 	defer cancel()
 	start := time.Now()
@@ -164,31 +164,39 @@ func (h *Hooks) startRecall(ctx context.Context, r *run, turn agent.Turn, p proj
 }
 
 // recallRequest returns the request of the recall of turn: its messages through the cleaner of
-// capture, cut further until the request fits its route.
-func (h *Hooks) recallRequest(event agent.Event, turn agent.Turn, p project.Project) *rememberv1.StartRecallRequest {
+// capture within ctx, cut further until the request fits its route.
+func (h *Hooks) recallRequest(ctx context.Context, event agent.Event, turn agent.Turn, p project.Project) *rememberv1.StartRecallRequest {
 	share := 1
-	req := h.recallTexts(h.filter, turn, share)
+	req := h.recallTexts(ctx, h.filter, turn, share)
 	req.Agent, req.SessionId, req.TurnIndex, req.Project = h.agent.Name(), event.SessionID, index(turn.Index), refOf(p)
 	for size(req) > maxRecallRequest && recallEarlier/share > 64 {
 		share *= 2
-		// The texts are clean already: cutting them further needs no second look for secrets.
-		cut := h.recallTexts(cleaned{}, agent.Turn{Message: req.GetMessage(), PreviousAnswer: req.GetPreviousMessage(), Earlier: req.GetSessionSoFar()}, share)
+		// The texts are clean already: cutting them further needs no second look for secrets, and
+		// takes no time the hook may have spent.
+		cut := h.recallTexts(context.WithoutCancel(ctx), cleaned{}, agent.Turn{Message: req.GetMessage(), PreviousAnswer: req.GetPreviousMessage(), Earlier: req.GetSessionSoFar()}, share)
 		req.Message, req.PreviousMessage, req.SessionSoFar = cut.GetMessage(), cut.GetPreviousMessage(), cut.GetSessionSoFar()
 	}
 	return req
 }
 
-// recallTexts returns the messages of turn a recall carries, each bound, then through the cleaner of
-// filter, within a share of its budget.
-func (h *Hooks) recallTexts(filter capture.SecretFilter, turn agent.Turn, share int) *rememberv1.StartRecallRequest {
+// recallTexts returns the messages of turn a recall carries, each through the cleaner of filter,
+// within a share of its budget. The cleaner reads each whole before it cuts it, as it does the
+// texts of a trace: what tells a secret may lie anywhere in a message, as the kind of a Secret
+// after its data. It cleans them within ctx, a text it has no time to clean sent empty: the hook
+// that starts the recall is one the agent does not wait for.
+func (h *Hooks) recallTexts(ctx context.Context, filter capture.SecretFilter, turn agent.Turn, share int) *rememberv1.StartRecallRequest {
 	cleaner := capture.NewCleaner(filter, capture.Budgets{Message: recallMessage / share, Answer: recallPrevious / share})
 	earlier := capture.NewCleaner(filter, capture.Budgets{Message: recallEarlier / share})
+	text := func(clean func(string) string, text string) string {
+		cleaned, _ := within(ctx, func() string { return clean(valid(text)) })
+		return cleaned
+	}
 	req := &rememberv1.StartRecallRequest{
-		Message:         cleaner.Message(bound(filter, turn.Message, recallMessage/share)),
-		PreviousMessage: cleaner.Answer(bound(filter, turn.PreviousAnswer, recallPrevious/share)),
+		Message:         text(cleaner.Message, turn.Message),
+		PreviousMessage: text(cleaner.Answer, turn.PreviousAnswer),
 	}
 	for _, e := range turn.Earlier[max(len(turn.Earlier)-agent.MaxEarlier, 0):] {
-		req.SessionSoFar = append(req.SessionSoFar, earlier.Message(bound(filter, e, recallEarlier/share)))
+		req.SessionSoFar = append(req.SessionSoFar, text(earlier.Message, e))
 	}
 	return req
 }
