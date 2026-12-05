@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/rs/zerolog"
+
+	"github.com/hubloo/remember/internal/model"
 )
 
 // Registration exposes to the tests a work as AsWork registers it.
@@ -55,3 +57,26 @@ var (
 	// Code exposes the code the runner keeps of an error.
 	Code = code
 )
+
+// NewLimiter returns a limiter of size places, which tells waited each call that begins to wait.
+func NewLimiter(size int, waited func(Priority)) *limiter {
+	l := newLimiter(size)
+	l.waited = waited
+	return l
+}
+
+// Acquire takes a place, waiting for one until ctx ends.
+func (l *limiter) Acquire(ctx context.Context) error { return l.acquire(ctx) }
+
+// Release gives back a place.
+func (l *limiter) Release() { l.release() }
+
+// BoundWatched returns Bound(registry, limits), which tells waited each call that begins to wait
+// for the model of its role.
+func BoundWatched(registry model.Registry, limits Limits, waited func(model.Role, Priority)) model.Registry {
+	r, _ := Bound(registry, limits).(*boundRegistry)
+	for role, l := range r.calls {
+		l.waited = func(p Priority) { waited(role, p) }
+	}
+	return r
+}
