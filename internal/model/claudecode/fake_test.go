@@ -1,0 +1,143 @@
+package claudecode_test
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/rs/zerolog"
+	"github.com/stretchr/testify/require"
+
+	"github.com/hubloo/remember/internal/model"
+	"github.com/hubloo/remember/internal/model/claudecode"
+	"github.com/hubloo/remember/internal/secret"
+	kitconfig "github.com/hubloo/remember/pkg/kit/config"
+)
+
+// fakeClaude is the claude of testdata, recording into a folder of its own for one test.
+type fakeClaude struct {
+	t    *testing.T
+	dir  string
+	path string
+}
+
+func newFakeClaude(t *testing.T) *fakeClaude {
+	t.Helper()
+	path, err := filepath.Abs(filepath.Join("testdata", "claude"))
+	require.NoError(t, err)
+	return &fakeClaude{t: t, dir: t.TempDir(), path: path}
+}
+
+func (f *fakeClaude) write(name, content string) {
+	f.t.Helper()
+	require.NoError(f.t, os.WriteFile(filepath.Join(f.dir, name), []byte(content), 0o600))
+}
+
+// print has claude print stdout and exit with code.
+func (f *fakeClaude) print(stdout string, code int) {
+	f.t.Helper()
+	f.write("stdout", stdout)
+	f.write("code", strconv.Itoa(code))
+}
+
+// printResult has claude print the result r, and exit with 1 when it is an error, as claude does.
+func (f *fakeClaude) printResult(r map[string]any) {
+	f.t.Helper()
+	r["type"] = "result"
+	if _, ok := r["subtype"]; !ok {
+		r["subtype"] = "success"
+	}
+	out, err := json.Marshal(r)
+	require.NoError(f.t, err)
+	code := 0
+	if isError, _ := r["is_error"].(bool); isError {
+		code = 1
+	}
+	f.print(string(out), code)
+}
+
+// succeed has claude answer text with usage; a text that is a JSON object is the structured output
+// too.
+func (f *fakeClaude) succeed(text string, u model.Usage) {
+	f.t.Helper()
+	r := map[string]any{
+		"is_error":    false,
+		"result":      text,
+		"stop_reason": "end_turn",
+		"usage": map[string]int{
+			"input_tokens":                u.InputTokens,
+			"output_tokens":               u.OutputTokens,
+			"cache_read_input_tokens":     u.CacheReadTokens,
+			"cache_creation_input_tokens": u.CacheWriteTokens,
+		},
+	}
+	if strings.HasPrefix(text, "{") && json.Valid([]byte(text)) {
+		r["structured_output"] = json.RawMessage(text)
+	}
+	f.printResult(r)
+}
+
+// ran tells whether claude ran.
+func (f *fakeClaude) ran() bool {
+	_, err := os.Stat(filepath.Join(f.dir, "ran"))
+	return err == nil
+}
+
+// read returns what claude recorded under name.
+func (f *fakeClaude) read(name string) string {
+	f.t.Helper()
+	out, err := os.ReadFile(filepath.Join(f.dir, name))
+	require.NoError(f.t, err)
+	return string(out)
+}
+
+// args are the arguments claude ran with.
+func (f *fakeClaude) args() []string {
+	f.t.Helper()
+	return strings.Split(strings.TrimSuffix(f.read("args"), "\n"), "\n")
+}
+
+// env is the environment claude ran with.
+func (f *fakeClaude) env() map[string]string {
+	f.t.Helper()
+	env := map[string]string{}
+	for line := range strings.SplitSeq(strings.TrimSuffix(f.read("env"), "\n"), "\n") {
+		name, value, _ := strings.Cut(line, "=")
+		env[name] = value
+	}
+	return env
+}
+
+// serverEnv is the environment of the server in the tests: what the script needs, and a setting
+// of the server's own.
+func serverEnv(t *testing.T, more ...string) []string {
+	t.Helper()
+	return append([]string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir(), "SERVER_SETTING=kept"}, more...)
+}
+
+// newModel returns the model of spec, running the fake claude f with the keys k and the
+// environment env.
+func newModel(t *testing.T, f *fakeClaude, spec model.Spec, k secret.Reader, env []string) model.Model {
+	t.Helper()
+	env = append(env, "FAKE_CLAUDE_DIR="+f.dir)
+	factory := claudecode.NewFactoryWith(k, zerolog.Nop(),
+		func() (string, error) { return f.path, nil },
+		func() []string { return env })
+	m, err := factory.New(spec)
+	require.NoError(t, err)
+	return m
+}
+
+// haiku is the spec of the fast model of the documentation.
+var haiku = model.Spec{Provider: "claude", Model: "haiku"}
+
+// settingsOf are the settings of a provider as a configuration file writes them.
+func settingsOf(t testing.TB, yaml string) kitconfig.Settings {
+	t.Helper()
+	s, err := kitconfig.Parse[kitconfig.Settings]([]byte(yaml))
+	require.NoError(t, err)
+	return s
+}

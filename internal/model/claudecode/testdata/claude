@@ -1,0 +1,28 @@
+#!/bin/sh
+# The claude of the tests. It records how it was run into $FAKE_CLAUDE_DIR, then prints what the
+# test wrote there: stdout, stderr and the exit code, after waiting without end, with a child, for
+# as long as a hang file is there. One script for every test: macOS scans an executable it has not
+# seen before, which would cost each test a fraction of a second.
+dir=$FAKE_CLAUDE_DIR
+cat > "$dir/stdin"
+env > "$dir/env"
+pwd -P > "$dir/pwd"
+ls -A > "$dir/listing"
+: > "$dir/args"
+for arg in "$@"; do
+	printf '%s\n' "$arg" >> "$dir/args"
+	case "$arg" in
+	--system-prompt-file=*) cp "${arg#--system-prompt-file=}" "$dir/system" ;;
+	esac
+done
+: > "$dir/ran"
+if [ -e "$dir/hang" ]; then
+	sleep 600 &
+	echo $! > "$dir/child"
+	wait
+fi
+if [ -e "$dir/stderr" ]; then cat "$dir/stderr" >&2; fi
+if [ -e "$dir/stdout" ]; then cat "$dir/stdout"; fi
+code=0
+if [ -e "$dir/code" ]; then read -r code < "$dir/code"; fi
+exit "$code"

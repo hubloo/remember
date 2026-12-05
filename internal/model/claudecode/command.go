@@ -1,0 +1,87 @@
+package claudecode
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"os/exec"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/hubloo/remember/internal/model"
+)
+
+// arguments are the arguments of claude for one call of the model named m, with the instructions
+// in the file at system and the schema of the answer, when there is one. Each flag and its value
+// are one argument, so that a value can never be read as a flag.
+func arguments(m, system string, schema json.RawMessage) []string {
+	args := []string{
+		"--print",
+		"--output-format=json",
+		"--model=" + m,
+		"--system-prompt-file=" + system,
+		"--no-session-persistence",
+	}
+	if schema != nil {
+		var compact bytes.Buffer
+		// Validate proved the schema to be JSON.
+		_ = json.Compact(&compact, schema)
+		args = append(args, "--json-schema="+compact.String())
+	}
+	return args
+}
+
+// credentials are the variables through which claude finds credentials other than an API key,
+// which a key set for the provider replaces.
+var credentials = []string{"ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"}
+
+// environment is the environment of claude for req: the environment of the server, the base URL
+// and the key of the provider when it has them, and the bound of the answer.
+func (c *claudeCode) environment(ctx context.Context, req model.Request) ([]string, error) {
+	set := map[string]string{}
+	var drop []string
+	if req.MaxOutputTokens > 0 {
+		set["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = strconv.Itoa(req.MaxOutputTokens)
+	}
+	if c.baseURL != "" {
+		set["ANTHROPIC_BASE_URL"] = c.baseURL
+	}
+	key, ok, err := c.keys.Key(ctx, c.spec.Provider)
+	if err != nil {
+		return nil, fmt.Errorf("%w: read the key of the provider %q: %w", model.ErrUnavailable, c.spec.Provider, err)
+	}
+	if ok && key != "" {
+		set["ANTHROPIC_API_KEY"] = key
+		drop = credentials
+	}
+	return withVariables(c.environ(), set, drop), nil
+}
+
+// withVariables returns env with the variables of set, in place of those of the same names, and
+// without the variables of drop.
+func withVariables(env []string, set map[string]string, drop []string) []string {
+	out := make([]string, 0, len(env)+len(set))
+	for _, entry := range env {
+		name, _, _ := strings.Cut(entry, "=")
+		if _, replaced := set[name]; replaced || slices.Contains(drop, name) {
+			continue
+		}
+		out = append(out, entry)
+	}
+	for _, name := range slices.Sorted(maps.Keys(set)) {
+		out = append(out, name+"="+set[name])
+	}
+	return out
+}
+
+// locate returns the claude of the PATH of the server.
+func locate() (string, error) {
+	path, err := exec.LookPath("claude")
+	if err != nil {
+		return "", fmt.Errorf("find claude: %w", err)
+	}
+	return path, nil
+}

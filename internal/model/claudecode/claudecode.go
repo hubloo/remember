@@ -1,0 +1,150 @@
+// Package claudecode runs the models of the providers of type claude-code: each call runs the
+// claude command of the server's account in print mode, under its login and its settings, the
+// prompt on its input and the answer read from its JSON result.
+//
+// The process gets the environment of the server, plus ANTHROPIC_BASE_URL when the provider has a
+// base URL, ANTHROPIC_API_KEY when a key is set for it, and CLAUDE_CODE_MAX_OUTPUT_TOKENS for the
+// bound of the answer. The key reaches claude through its environment alone, never its
+// arguments, which other accounts of the machine can read. The instructions reach it through a
+// file of the folder of the call, for the same reason.
+package claudecode
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/rs/zerolog"
+
+	"github.com/hubloo/remember/internal/model"
+	"github.com/hubloo/remember/internal/secret"
+	"github.com/hubloo/remember/pkg/kit/config"
+)
+
+// Type is the type of provider the package runs, as the configuration names it.
+const Type = "claude-code"
+
+type factory struct {
+	keys    secret.Reader
+	log     zerolog.Logger
+	locate  func() (string, error)
+	environ func() []string
+}
+
+// NewFactory returns the Factory of the type claude-code. Its models look for claude and read the
+// key of their provider at each call, so that installing claude or setting a key takes effect
+// without a restart.
+func NewFactory(keys secret.Reader, log zerolog.Logger) model.Factory {
+	return &factory{keys: keys, log: log, locate: locate, environ: config.Environ}
+}
+
+func (f *factory) Type() string { return Type }
+
+// providerSettings are the settings of a provider of type claude-code in the configuration.
+type providerSettings struct {
+	// BaseURL is the address of the API claude calls; empty, the one the settings of Claude Code
+	// give.
+	BaseURL string `yaml:"base_url"`
+}
+
+func (f *factory) New(spec model.Spec) (model.Model, error) {
+	if spec.Model == "" {
+		return nil, fmt.Errorf("%w: the provider %q is given no model", model.ErrInvalidConfig, spec.Provider)
+	}
+	var settings providerSettings
+	if err := spec.Settings.Decode(&settings); err != nil {
+		return nil, fmt.Errorf("%w: the settings of the provider %q: %w", model.ErrInvalidConfig, spec.Provider, err)
+	}
+	if settings.BaseURL != "" {
+		u, err := url.Parse(settings.BaseURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return nil, fmt.Errorf("%w: the base URL of the provider %q is not an http or https URL",
+				model.ErrInvalidConfig, spec.Provider)
+		}
+	}
+	return &claudeCode{
+		spec:    spec,
+		baseURL: settings.BaseURL,
+		keys:    f.keys,
+		log:     f.log.With().Str("provider", spec.Provider).Str("model", spec.Model).Logger(),
+		locate:  f.locate,
+		environ: f.environ,
+	}, nil
+}
+
+type claudeCode struct {
+	spec    model.Spec
+	baseURL string
+	keys    secret.Reader
+	log     zerolog.Logger
+	locate  func() (string, error)
+	environ func() []string
+}
+
+func (c *claudeCode) Complete(ctx context.Context, req model.Request) (model.Response, error) {
+	if err := req.Validate(); err != nil {
+		return model.Response{}, err
+	}
+	timeout := req.CallTimeout()
+	call, cancel := context.WithTimeoutCause(ctx, timeout, model.ErrTimeout)
+	defer cancel()
+	start := time.Now()
+	resp, err := c.run(call, req)
+	if err != nil && call.Err() != nil {
+		resp = model.Response{}
+		if cause := context.Cause(call); errors.Is(cause, model.ErrTimeout) {
+			err = fmt.Errorf("%w: claude gave no answer within %s", model.ErrTimeout, timeout)
+		} else {
+			err = fmt.Errorf("run claude: %w", cause)
+		}
+	}
+	c.log.Debug().Err(err).Dur("took", time.Since(start)).
+		Int("input_tokens", resp.Usage.InputTokens).Int("output_tokens", resp.Usage.OutputTokens).
+		Msg("model call")
+	return resp, err
+}
+
+// run runs claude once for req, in a folder of its own it removes afterwards.
+func (c *claudeCode) run(ctx context.Context, req model.Request) (model.Response, error) {
+	path, err := c.locate()
+	if err != nil {
+		return model.Response{}, fmt.Errorf("%w: claude is not installed: %w", model.ErrUnavailable, err)
+	}
+	env, err := c.environment(ctx, req)
+	if err != nil {
+		return model.Response{}, err
+	}
+	dir, err := os.MkdirTemp("", "remember-model-")
+	if err != nil {
+		return model.Response{}, fmt.Errorf("%w: make the folder of the call: %w", model.ErrFailed, err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	work := filepath.Join(dir, "work")
+	if err := os.Mkdir(work, 0o700); err != nil {
+		return model.Response{}, fmt.Errorf("%w: make the folder of the call: %w", model.ErrFailed, err)
+	}
+	system := filepath.Join(dir, "system.md")
+	if err := os.WriteFile(system, []byte(req.System), 0o600); err != nil {
+		return model.Response{}, fmt.Errorf("%w: write the instructions: %w", model.ErrFailed, err)
+	}
+
+	var stdout bytes.Buffer
+	cmd := exec.CommandContext(ctx, path, arguments(c.spec.Model, system, req.Schema)...) //nolint:gosec // the claude the server found, with the arguments it builds
+	cmd.Dir = work
+	cmd.Env = env
+	cmd.Stdin = strings.NewReader(req.Prompt)
+	cmd.Stdout = &stdout
+	if err := cmd.Run(); err != nil {
+		if _, exited := errors.AsType[*exec.ExitError](err); !exited {
+			return model.Response{}, fmt.Errorf("%w: run claude: %w", model.ErrUnavailable, err)
+		}
+	}
+	return interpret(stdout.Bytes(), req.Schema != nil)
+}

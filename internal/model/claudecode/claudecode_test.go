@@ -1,0 +1,298 @@
+package claudecode_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/rs/zerolog"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"github.com/hubloo/remember/internal/model"
+	"github.com/hubloo/remember/internal/model/claudecode"
+	"github.com/hubloo/remember/internal/secret/mocks"
+	"github.com/hubloo/remember/internal/secret/secrettest"
+)
+
+func TestFactoryRunsTheTypeClaudeCode(t *testing.T) {
+	assert.Equal(t, "claude-code", claudecode.NewFactory(secrettest.NewFake(nil), zerolog.Nop()).Type())
+}
+
+func TestNewRefusesAModelItCannotRun(t *testing.T) {
+	tests := []struct {
+		name     string
+		model    string
+		settings string
+		says     string
+	}{
+		{"no model", "", "", `the provider "claude" is given no model`},
+		{"a base URL that is no URL", "haiku", "base_url: '://nowhere'\n", "not an http or https URL"},
+		{"a base URL of another scheme", "haiku", "base_url: ftp://127.0.0.1:9\n", "not an http or https URL"},
+		{"a base URL without a host", "haiku", "base_url: http:///v1\n", "not an http or https URL"},
+		{"a setting the type does not take", "haiku", "base_url: http://127.0.0.1:9\nmodel: opus\n", `[2:1] unknown field "model"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spec := model.Spec{Provider: "claude", Model: tt.model, Settings: settingsOf(t, tt.settings)}
+
+			_, err := claudecode.NewFactory(secrettest.NewFake(nil), zerolog.Nop()).New(spec)
+
+			require.ErrorIs(t, err, model.ErrInvalidConfig)
+			assert.Contains(t, err.Error(), tt.says)
+		})
+	}
+}
+
+func TestCompleteAnswersTheResultOfClaude(t *testing.T) {
+	f := newFakeClaude(t)
+	usage := model.Usage{InputTokens: 12, OutputTokens: 5, CacheReadTokens: 3, CacheWriteTokens: 2}
+	f.succeed("pong", usage)
+
+	resp, err := newModel(t, f, haiku, secrettest.NewFake(nil), serverEnv(t)).Complete(t.Context(), model.Request{Prompt: "ping"})
+
+	require.NoError(t, err)
+	assert.Equal(t, model.Response{Text: "pong", Usage: usage}, resp)
+}
+
+func TestCompleteRunsClaudeInPrintModeWithTheModelOfItsRole(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+	m := newModel(t, f, model.Spec{Provider: "claude", Model: "claude-sonnet-4-6"}, secrettest.NewFake(nil), serverEnv(t))
+
+	_, err := m.Complete(t.Context(), model.Request{Prompt: "ping"})
+
+	require.NoError(t, err)
+	args := f.args()
+	assert.Contains(t, args, "--print")
+	assert.Contains(t, args, "--output-format=json")
+	assert.Contains(t, args, "--model=claude-sonnet-4-6")
+	assert.Contains(t, args, "--no-session-persistence")
+}
+
+func TestCompleteGivesThePromptOnTheInputAndTheInstructionsInAFile(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+	req := model.Request{System: "Answer in one word.\nNever more.", Prompt: "ping\nand pong"}
+
+	_, err := newModel(t, f, haiku, secrettest.NewFake(nil), serverEnv(t)).Complete(t.Context(), req)
+
+	require.NoError(t, err)
+	assert.Equal(t, req.Prompt, f.read("stdin"))
+	assert.Equal(t, req.System, f.read("system"))
+	for _, arg := range f.args() {
+		assert.NotContains(t, arg, "ping", "the prompt is in no argument")
+		assert.NotContains(t, arg, "Answer", "the instructions are in no argument")
+	}
+}
+
+func TestCompleteGivesTheSchemaAndAnswersTheValueThatFollowsIt(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed(`{"answer": "pong"}`, model.Usage{})
+	schema := "{\n  \"type\": \"object\",\n  \"required\": [\"answer\"]\n}"
+
+	resp, err := newModel(t, f, haiku, secrettest.NewFake(nil), serverEnv(t)).
+		Complete(t.Context(), model.Request{Prompt: "ping", Schema: json.RawMessage(schema)})
+
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"answer":"pong"}`, resp.Text)
+	assert.Contains(t, f.args(), `--json-schema={"type":"object","required":["answer"]}`)
+}
+
+func TestCompleteAsksForNoSchemaWithoutOne(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+
+	_, err := newModel(t, f, haiku, secrettest.NewFake(nil), serverEnv(t)).Complete(t.Context(), model.Request{Prompt: "ping"})
+
+	require.NoError(t, err)
+	for _, arg := range f.args() {
+		assert.NotContains(t, arg, "--json-schema")
+	}
+}
+
+func TestCompleteRunsInAnEmptyFolderItRemovesAfterwards(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+
+	_, err := newModel(t, f, haiku, secrettest.NewFake(nil), serverEnv(t)).Complete(t.Context(), model.Request{Prompt: "ping"})
+
+	require.NoError(t, err)
+	assert.Empty(t, f.read("listing"), "claude runs in an empty folder")
+	work := strings.TrimSpace(f.read("pwd"))
+	assert.NoDirExists(t, filepath.Dir(work), "the folder of the call is removed")
+}
+
+func TestCompleteGivesClaudeTheEnvironmentOfTheServer(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+
+	_, err := newModel(t, f, haiku, secrettest.NewFake(nil), serverEnv(t)).Complete(t.Context(), model.Request{Prompt: "ping"})
+
+	require.NoError(t, err)
+	env := f.env()
+	assert.Equal(t, "kept", env["SERVER_SETTING"])
+	assert.NotContains(t, env, "ANTHROPIC_API_KEY")
+	assert.NotContains(t, env, "ANTHROPIC_BASE_URL")
+	assert.NotContains(t, env, "CLAUDE_CODE_MAX_OUTPUT_TOKENS")
+}
+
+func TestCompleteBoundsTheAnswerThroughTheEnvironment(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+	env := serverEnv(t, "CLAUDE_CODE_MAX_OUTPUT_TOKENS=32000")
+
+	_, err := newModel(t, f, haiku, secrettest.NewFake(nil), env).Complete(t.Context(), model.Request{Prompt: "ping", MaxOutputTokens: 300})
+
+	require.NoError(t, err)
+	assert.Equal(t, "300", f.env()["CLAUDE_CODE_MAX_OUTPUT_TOKENS"])
+}
+
+func TestCompleteRunsWithTheKeyAndTheBaseURLOfTheProvider(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+	spec := model.Spec{Provider: "claude", Model: "haiku", Settings: settingsOf(t, "base_url: http://127.0.0.1:9\n")}
+	env := serverEnv(t, "ANTHROPIC_API_KEY=sk-of-the-server", "ANTHROPIC_AUTH_TOKEN=token-of-the-server",
+		"CLAUDE_CODE_OAUTH_TOKEN=oauth-of-the-server")
+
+	_, err := newModel(t, f, spec, secrettest.NewFake(map[string]string{"claude": "sk-of-the-provider"}), env).
+		Complete(t.Context(), model.Request{Prompt: "ping"})
+
+	require.NoError(t, err)
+	got := f.env()
+	assert.Equal(t, "sk-of-the-provider", got["ANTHROPIC_API_KEY"])
+	assert.Equal(t, "http://127.0.0.1:9", got["ANTHROPIC_BASE_URL"])
+	assert.NotContains(t, got, "ANTHROPIC_AUTH_TOKEN", "the key is the one credential")
+	assert.NotContains(t, got, "CLAUDE_CODE_OAUTH_TOKEN", "the key is the one credential")
+	for _, arg := range f.args() {
+		assert.NotContains(t, arg, "sk-of-the-provider", "the key is in no argument")
+	}
+}
+
+func TestCompleteKeepsTheLoginOfTheAccountWithoutAKey(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+	env := serverEnv(t, "ANTHROPIC_API_KEY=sk-of-the-server", "ANTHROPIC_AUTH_TOKEN=token-of-the-server")
+
+	_, err := newModel(t, f, haiku, secrettest.NewFake(map[string]string{"other": "sk-of-another-provider"}), env).
+		Complete(t.Context(), model.Request{Prompt: "ping"})
+
+	require.NoError(t, err)
+	got := f.env()
+	assert.Equal(t, "sk-of-the-server", got["ANTHROPIC_API_KEY"])
+	assert.Equal(t, "token-of-the-server", got["ANTHROPIC_AUTH_TOKEN"])
+}
+
+func TestCompleteAsksTheKeyOfItsProvider(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+	k := mocks.NewReader(t)
+	k.EXPECT().Key(mock.Anything, "claude").Return("", false, nil).Once()
+
+	_, err := newModel(t, f, haiku, k, serverEnv(t)).Complete(t.Context(), model.Request{Prompt: "ping"})
+
+	require.NoError(t, err)
+}
+
+func TestCompleteIsUnavailableWhenTheKeysFail(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+	k := mocks.NewReader(t)
+	k.EXPECT().Key(mock.Anything, "claude").Return("", false, errors.New("the store is sealed")).Once()
+
+	_, err := newModel(t, f, haiku, k, serverEnv(t)).Complete(t.Context(), model.Request{Prompt: "ping"})
+
+	require.ErrorIs(t, err, model.ErrUnavailable)
+	assert.False(t, f.ran(), "claude did not run")
+}
+
+func TestCompleteIsUnavailableWithoutClaude(t *testing.T) {
+	factory := claudecode.NewFactoryWith(secrettest.NewFake(nil), zerolog.Nop(),
+		func() (string, error) { return "", errors.New("not found") },
+		func() []string { return serverEnv(t) })
+	m, err := factory.New(haiku)
+	require.NoError(t, err)
+
+	_, err = m.Complete(t.Context(), model.Request{Prompt: "ping"})
+
+	require.ErrorIs(t, err, model.ErrUnavailable)
+	assert.Contains(t, err.Error(), "claude is not installed")
+}
+
+func TestCompleteIsUnavailableWhenClaudeCannotStart(t *testing.T) {
+	f := newFakeClaude(t)
+	f.path = filepath.Join(t.TempDir(), "claude")
+	require.NoError(t, os.WriteFile(f.path, []byte("#!/bin/sh\n"), 0o600))
+
+	_, err := newModel(t, f, haiku, secrettest.NewFake(nil), serverEnv(t)).Complete(t.Context(), model.Request{Prompt: "ping"})
+
+	require.ErrorIs(t, err, model.ErrUnavailable)
+}
+
+func TestCompleteFailsWhenClaudePrintsNoResult(t *testing.T) {
+	f := newFakeClaude(t)
+	f.print("Segmentation fault\n", 139)
+
+	_, err := newModel(t, f, haiku, secrettest.NewFake(nil), serverEnv(t)).Complete(t.Context(), model.Request{Prompt: "ping"})
+
+	require.ErrorIs(t, err, model.ErrFailed)
+	assert.Contains(t, err.Error(), "claude printed no result")
+}
+
+func TestCompleteReadsTheResultAfterOtherLines(t *testing.T) {
+	f := newFakeClaude(t)
+	f.print("a warning\n"+`{"type":"result","subtype":"success","result":"pong"}`+"\n\n", 0)
+
+	resp, err := newModel(t, f, haiku, secrettest.NewFake(nil), serverEnv(t)).Complete(t.Context(), model.Request{Prompt: "ping"})
+
+	require.NoError(t, err)
+	assert.Equal(t, "pong", resp.Text)
+}
+
+func TestCompleteFailsWhenTheAnswerDoesNotFollowTheSchema(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+
+	_, err := newModel(t, f, haiku, secrettest.NewFake(nil), serverEnv(t)).
+		Complete(t.Context(), model.Request{Prompt: "ping", Schema: json.RawMessage(`{"type":"object"}`)})
+
+	require.ErrorIs(t, err, model.ErrFailed)
+	assert.Contains(t, err.Error(), "the answer does not follow the schema")
+}
+
+func TestCompleteSendsNothingForAnInvalidRequest(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+
+	_, err := newModel(t, f, haiku, secrettest.NewFake(nil), serverEnv(t)).Complete(t.Context(), model.Request{})
+
+	require.ErrorIs(t, err, model.ErrInvalidRequest)
+	assert.False(t, f.ran(), "claude did not run")
+}
+
+func TestCompleteEndsWithTheErrorOfAContextThatEnded(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := newModel(t, f, haiku, secrettest.NewFake(nil), serverEnv(t)).Complete(ctx, model.Request{Prompt: "ping"})
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.NotErrorIs(t, err, model.ErrTimeout)
+}
+
+func TestLocateFindsTheClaudeOfThePath(t *testing.T) {
+	f := newFakeClaude(t)
+	t.Setenv("PATH", filepath.Dir(f.path))
+
+	got, err := claudecode.Locate()
+
+	require.NoError(t, err)
+	assert.Equal(t, f.path, got)
+}
