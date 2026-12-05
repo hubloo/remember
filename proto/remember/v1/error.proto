@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+package remember.v1;
+
+// Error is the body of every answer that is not a success.
+message Error {
+  // A stable code in SCREAMING_SNAKE_CASE, such as NOT_FOUND.
+  string code = 1;
+  // A sentence for whoever reads it. It never holds what a session holds, a key, a token nor a
+  // pairing code.
+  string message = 2;
+}
