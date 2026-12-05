@@ -29,6 +29,18 @@
 // of the answer and CLAUDE_CODE_MAX_RETRIES for its retries. The key reaches claude through its
 // environment alone, never its arguments, which other accounts of the machine can read. The
 // instructions reach it through a file of the folder of the call, for the same reason.
+//
+// # Start-up
+//
+// Each call starts claude, a fraction of a second next to the answer of the model, which takes
+// seconds; BenchmarkFakeClaude and BenchmarkInstalledClaude measure it. The recall pays it twice,
+// for the fast model then the strong one. Should it matter, keep one spare claude per role,
+// instructions and schema, started ahead in streaming input mode (--input-format=stream-json
+// --output-format=stream-json --verbose) and given exactly one request, then closed: a process
+// that answered several requests would carry each into the context of the next, whoever they came
+// from. The spare is replaced once used, stopped with the server, and started again when the key
+// of its provider changes, which it read when it started. Until the recall is measured end to end,
+// a claude per call is the simpler and the safer.
 package claudecode
 
 import (
