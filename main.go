@@ -10,11 +10,17 @@ import (
 	"syscall"
 
 	"github.com/spf13/cobra"
+	"go.uber.org/fx"
 
 	"github.com/hubloo/remember/internal/autostart"
 	"github.com/hubloo/remember/internal/autostart/launchagent"
+	"github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/internal/doctor"
 	doctorclaudecode "github.com/hubloo/remember/internal/doctor/claudecode"
+	doctoronnx "github.com/hubloo/remember/internal/doctor/onnx"
+	doctorsqlite "github.com/hubloo/remember/internal/doctor/sqlite"
+	"github.com/hubloo/remember/internal/keystore"
+	keystorefile "github.com/hubloo/remember/internal/keystore/file"
 	"github.com/hubloo/remember/pkg/kit/cli"
 )
 
@@ -24,7 +30,11 @@ func main() {
 		Name:  "remember",
 		Short: "A shared memory for your coding agents, on every machine",
 		Commands: []*cobra.Command{
-			doctor.Command(autostart.Module, launchagent.Module, doctorclaudecode.Module),
+			doctor.Command(
+				autostart.Module, launchagent.Module,
+				fx.Provide(func(home config.Home) keystore.KeyStore { return keystorefile.NewReadOnly(home.ClientDir()) }),
+				doctorclaudecode.Module, doctoronnx.Module, doctorsqlite.Module,
+			),
 		},
 	}
 	code := program.Execute(ctx, os.Args[1:], os.Stdout, os.Stderr)
