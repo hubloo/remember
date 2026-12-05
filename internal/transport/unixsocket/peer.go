@@ -8,8 +8,9 @@ import (
 
 var errNotUnix = errors.New("not a unix socket connection")
 
-// peerUID returns the user id of the process at the other end of a Unix socket connection.
-func peerUID(conn net.Conn) (int, error) {
+// PeerUID returns the user id of the process at the other end of conn, a Unix socket connection:
+// the listener of the server checks its clients with it, and a client the server it reaches.
+func PeerUID(conn net.Conn) (int, error) {
 	unixConn, ok := conn.(*net.UnixConn)
 	if !ok {
 		return 0, errNotUnix
