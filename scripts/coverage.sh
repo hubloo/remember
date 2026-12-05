@@ -21,6 +21,7 @@ suites=(
   project/projecttest/projecttest.go
   search/searchtest/searchtest.go
   secret/secrettest/secrettest.go
+  session/sessiontest/sessiontest.go
   store/storetest/storetest.go
   transport/transporttest/transporttest.go
 )
