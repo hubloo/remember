@@ -453,6 +453,36 @@ func TestRedactArmoredKeysCut(t *testing.T) {
 	})
 }
 
+func TestRedactAKeyInBase64OverLines(t *testing.T) {
+	encoded := base64.StdEncoding.EncodeToString([]byte(rsaKey))
+	wrap := func(width int) []string {
+		var lines []string
+		for i := 0; i < len(encoded); i += width {
+			lines = append(lines, encoded[i:min(i+width, len(encoded))])
+		}
+		return lines
+	}
+	gnu, openssl := wrap(76), wrap(64)
+	numbered := func(lines []string, number func(i int) string) string {
+		var b strings.Builder
+		for i, line := range lines {
+			b.WriteString(number(i+1) + line + "\n")
+		}
+		return b.String()
+	}
+	catN := numbered(gnu, func(i int) string { return fmt.Sprintf("%6d\t", i) })
+	read := numbered(gnu, func(i int) string { return fmt.Sprintf("%6d\u2192", i) })
+	indented := numbered(gnu, func(int) string { return "    " })
+	runLeaks(t, []leak{
+		{"the second line of gnu base64", "$ base64 key.pem\n" + strings.Join(gnu, "\n") + "\n", gnu[1]},
+		{"the last line of gnu base64", "$ base64 key.pem\n" + strings.Join(gnu, "\n") + "\n", gnu[len(gnu)-1]},
+		{"the second line of openssl base64", "$ openssl base64 -in key.pem\n" + strings.Join(openssl, "\r\n") + "\r\n", openssl[1]},
+		{"the second line of base64 numbered by cat -n", "$ base64 key.pem | cat -n\n" + catN, gnu[1]},
+		{"the third line of base64 numbered by a read", read, gnu[2]},
+		{"the second line of indented base64", "data:\n  tls.key: |\n" + indented, gnu[1]},
+	})
+}
+
 func TestRedactAuthorizationsOfAnyScheme(t *testing.T) {
 	token := strings.Repeat("Fake0Token", 3)
 	bot := "MTIzNDU2Nzg5MDEy" + ".GaBcDe." + strings.Repeat("b0tS1gn", 4)

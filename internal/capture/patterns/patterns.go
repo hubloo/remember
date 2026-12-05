@@ -187,8 +187,10 @@ var redactors = []func(text string) string{
 		`(?:[ \t]*(?:\r?\n|(?:\\r)?\\n)+`+pemLinePrefix+`(?:`+armorHeader+`[^\r\n\\]*|[A-Za-z0-9+/=]+))*`, 0, nil)),
 	ifAny(pemEnd, redactKeyTails),
 	// A key in PEM encoded once more in base64, as the client-key-data of a kubeconfig: the
-	// base64 of its first line starts it.
-	ifAny([]string{"LS0tLS1CRUdJTi"}, format("private key", `LS0tLS1CRUdJTi[A-Za-z0-9+/=]{16,}`, 0, nil)),
+	// base64 of its first line starts it, on one line or wrapped as base64 and openssl wrap it,
+	// its lines indented or numbered as those of a key in PEM may be.
+	ifAny([]string{"LS0tLS1CRUdJTi"}, format("private key",
+		`LS0tLS1CRUdJTi[A-Za-z0-9+/=]{16,}(?:\r?\n`+pemLinePrefix+`[A-Za-z0-9+/=]{16,})*`, 0, nil)),
 	// A secret key right after the id of its key, as the accessKeys.csv of the console writes it.
 	ifAny([]string{"AKIA", "ASIA"}, format("aws secret key",
 		`\b(?:AKIA|ASIA)[A-Z0-9]{16}[\s,;:|"']+([A-Za-z0-9/+]{40})(?:[^A-Za-z0-9/+=]|$)`, 1, nil)),
