@@ -17,3 +17,9 @@ func NewFactoryWith(keys secret.Reader, log zerolog.Logger, locate func() (strin
 func Locate() (string, error) {
 	return locate()
 }
+
+// FirstExecutable is the first of locations that is an executable file, those that are not
+// absolute under home.
+func FirstExecutable(home string, locations []string) (string, error) {
+	return firstExecutable(home, locations)
+}
