@@ -18,6 +18,16 @@ func TestDepsGiveThisProgramByDefault(t *testing.T) {
 	assert.Equal(t, want, got)
 }
 
+func TestDepsGiveTheHostNameOfTheMachineByDefault(t *testing.T) {
+	want, err := os.Hostname()
+	require.NoError(t, err)
+
+	got, err := Deps{}.hostname()
+
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+}
+
 func TestPrintableDropsWhatDrivesTheTerminal(t *testing.T) {
 	for text, want := range map[string]string{
 		"\x1b[31mred\x1b[0m and plain":                          "[31mred[0m and plain",

@@ -27,7 +27,7 @@ const joinBound = 30 * time.Second
 // maxCode is the most join reads of its input for a code: a code is far shorter.
 const maxCode = 4096
 
-func joinCommand(agents []string) *cobra.Command {
+func joinCommand(deps Deps) *cobra.Command {
 	var name string
 	cmd := &cobra.Command{
 		Use:   "join [<code>]",
@@ -51,7 +51,7 @@ func joinCommand(agents []string) *cobra.Command {
 			if err != nil {
 				return &cli.ExitError{Code: cli.ExitRefused, Err: err}
 			}
-			if name, err = machineName(name); err != nil {
+			if name, err = machineName(name, deps.hostname); err != nil {
 				return err
 			}
 			// A pairing this remember cannot read is the one the join replaces.
@@ -80,7 +80,7 @@ func joinCommand(agents []string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return say(w, "Next, plug Remember into your agent: remember setup %s\n", strings.Join(agents, " or "))
+			return say(w, "Next, plug Remember into your agent: remember setup %s\n", strings.Join(agentNames(deps.Agents), " or "))
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "The name of this machine on the server: its host name when empty")
@@ -123,12 +123,12 @@ func terminal(in io.Reader) bool {
 	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
-// machineName is the name of this machine on the server: the one given, or its host name, as the
-// server would take it.
-func machineName(given string) (string, error) {
+// machineName is the name of this machine on the server: the one given, or the host name hostname
+// returns, as the server would take it.
+func machineName(given string, hostname func() (string, error)) (string, error) {
 	name, flag := given, "give another with --name"
 	if name == "" {
-		host, err := os.Hostname()
+		host, err := hostname()
 		if err != nil {
 			return "", &cli.ExitError{Code: cli.ExitMachine, Err: fmt.Errorf("read the name of this machine, or give one with --name: %w", err)}
 		}

@@ -25,6 +25,9 @@ type Deps struct {
 	// Executable returns the path of this very program, which setup plugs into the agents:
 	// os.Executable when nil.
 	Executable func() (string, error)
+	// Hostname returns the host name of this machine, which join names the machine after when
+	// given no name: os.Hostname when nil.
+	Hostname func() (string, error)
 }
 
 // program returns the path of this very program.
@@ -36,10 +39,19 @@ func (d Deps) program() (string, error) {
 	return executable()
 }
 
+// hostname returns the host name of this machine.
+func (d Deps) hostname() (string, error) {
+	hostname := d.Hostname
+	if hostname == nil {
+		hostname = os.Hostname
+	}
+	return hostname()
+}
+
 // Commands returns the commands of a machine.
 func Commands(deps Deps) []*cobra.Command {
 	return []*cobra.Command{
-		joinCommand(agentNames(deps.Agents)),
+		joinCommand(deps),
 		setupCommand(deps),
 		statusCommand(),
 		mcpCommand(),
