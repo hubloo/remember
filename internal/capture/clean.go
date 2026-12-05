@@ -184,27 +184,25 @@ func closeContainer(dec *json.Decoder, out *bytes.Buffer) bool {
 // notebook keeps line by line, is one only to the filter that reads them together. The strings the
 // filter reads otherwise together than apart become one string, redacted as they are together.
 func (c Cleaner) redactLines(lines []string) []string {
+	// The filter reads together each string as it is, but a string that holds JSON, which goes
+	// redacted as JSON already: the filter only takes more from what a string lost on its own.
 	redacted := make([]string, len(lines))
-	for i, line := range lines {
-		redacted[i] = c.redactString(line)
-	}
-	joined := strings.Join(lines, "\n")
-	whole := c.filter.Redact(joined)
-	if whole == joined {
-		return redacted
-	}
-	// The lines redacted as texts, as the whole is: a line that holds JSON is redacted as JSON on
-	// its own, and written otherwise.
+	together := make([]string, len(lines))
 	alone := make([]string, len(lines))
 	for i, line := range lines {
-		alone[i] = c.filter.Redact(line)
+		redacted[i] = c.redactString(line)
+		together[i], alone[i] = line, redacted[i]
+		if holdsJSON(line) {
+			together[i], alone[i] = redacted[i], c.filter.Redact(redacted[i])
+		}
 	}
+	whole := c.filter.Redact(strings.Join(together, "\n"))
 	apart := strings.Join(alone, "\n")
 	if whole == apart {
 		return redacted
 	}
-	// What the filter read otherwise whole lies between first and last of the lines apart, and the
-	// lines from a to b hold it, the line break after a line counted as its own.
+	// What the filter read otherwise together lies between first and last of the strings apart,
+	// and the strings from a to b hold it, the line break after a string counted as its own.
 	first := commonPrefix(apart, whole)
 	last := len(apart) - commonSuffix(apart[first:], whole[first:])
 	a, b, from, to := -1, -1, 0, 0
@@ -241,10 +239,17 @@ func commonSuffix(a, b string) int {
 // redactString redacts a string of a JSON: as JSON when it holds an object or an array, as a text
 // otherwise.
 func (c Cleaner) redactString(text string) string {
-	if start := strings.TrimLeft(text, " \t\r\n"); start != "" && (start[0] == '{' || start[0] == '[') {
+	if holdsJSON(text) {
 		return c.redactJSON(text)
 	}
 	return c.filter.Redact(text)
+}
+
+// holdsJSON says whether a string of a JSON holds an object or an array, which redactString
+// redacts as JSON.
+func holdsJSON(text string) bool {
+	start := strings.TrimLeft(text, " \t\r\n")
+	return start != "" && (start[0] == '{' || start[0] == '[')
 }
 
 // writeJSONString writes text to out as a JSON string, its <, > and & as they are.
