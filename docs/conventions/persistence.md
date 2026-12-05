@@ -50,6 +50,12 @@ implementation brings its own SQL and migrations, and passes the same contract s
 
 - Every query is scoped to a person (`WHERE … person_id = ?`), proven by the contract suites. The
   administration alone reads across people: to list them and their machines.
+- **The people are the root** of everything the server keeps for them: the table `people`, whose ids
+  are never reused, and every table scoped to a person declares
+  `person_id INTEGER NOT NULL REFERENCES people (id) ON DELETE CASCADE`, indexed, so that removing a
+  person removes all of it. A person id is an `int64` in Go. The people domain (`internal/person`)
+  owns the repository over `people`, and adds the machines and the pairing codes in its own
+  migrations.
 - **One sequence of identifiers** for everything the agent sees (journal entries, session summaries,
   threads, facts): a plain number, never reused, so that `get 88123` needs no kind. The repository
   gives the identifiers; a record that comes with one is refused, so a caller can never probe the
