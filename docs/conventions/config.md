@@ -12,6 +12,10 @@
   `/usr/bin:/bin:/usr/sbin:/sbin` alone and the server runs `claude` for its models. The `claude` of
   a model call and the one of `remember doctor` are the other places: Remember sets and removes the
   variables of Claude Code below for them.
+- `CLAUDE_CONFIG_DIR` is the one exception Remember reads: the folder Claude Code keeps its
+  settings in when the user moved it from `~/.claude`. Only the commands that change those settings
+  read it, `remember setup`, its removal and the doctor, and give it to the `claude` they run; the
+  hooks and the server never do. It is an absolute path, else refused (`INVALID_AGENT_FOLDER`).
 
 | Variable              | Default                                                 |
 | --------------------- | ------------------------------------------------------- |
@@ -22,6 +26,7 @@
 | `REMEMBER_ADDRESS`    | the `network.address` of the file, `:7444` without one  |
 | `REMEMBER_PUBLIC_URL` | the `network.public_url` of the file, empty without one |
 | `REMEMBER_INTERNAL`   | unset; `1` in the claude of a model, whose hooks exit   |
+| `CLAUDE_CONFIG_DIR`   | `~/.claude`: the settings of Claude Code, for setup     |
 
 ## The home folder
 
