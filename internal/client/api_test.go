@@ -75,6 +75,7 @@ func (s *apiServer) routes() []api.Route {
 		handle[*rememberv1.GetRequest, *rememberv1.GetResponse](s, http.MethodPost, "/v1/get"),
 		handle[*rememberv1.RememberRequest, *rememberv1.RememberResponse](s, http.MethodPost, "/v1/remember"),
 		handle[*rememberv1.ForgetRequest, *rememberv1.ForgetResponse](s, http.MethodPost, "/v1/forget"),
+		handle[*rememberv1.ListProjectsRequest, *rememberv1.ListProjectsResponse](s, http.MethodGet, "/v1/projects"),
 		handle[*rememberv1.JoinRequest, *rememberv1.JoinResponse](s, http.MethodPost, "/v1/join"),
 		handle[*rememberv1.CreatePairingRequest, *rememberv1.CreatePairingResponse](s, http.MethodPost, "/v1/admin/pairings"),
 		handle[*rememberv1.ListPeopleRequest, *rememberv1.ListPeopleResponse](s, http.MethodGet, "/v1/admin/people"),

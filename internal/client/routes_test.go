@@ -211,6 +211,17 @@ func routes() []aRoute {
 			answer: &rememberv1.ForgetResponse{Forgotten: 88123, Rewritten: []uint64{91002}},
 		},
 		{
+			name: "ListProjects",
+			call: func(ctx context.Context, c client.Client, _ client.Admin) (proto.Message, error) {
+				return c.ListProjects(ctx, &rememberv1.ListProjectsRequest{})
+			},
+			method: http.MethodGet, path: "/v1/projects", fields: &rememberv1.ListProjectsRequest{},
+			answer: &rememberv1.ListProjectsResponse{Projects: []*rememberv1.ProjectRef{
+				{Key: "github.com/golang/go", Organization: "github.com/golang", Name: "go"},
+				{Key: "folder:notes", Name: "notes"},
+			}},
+		},
+		{
 			name: "CreatePairing",
 			call: func(ctx context.Context, _ client.Client, a client.Admin) (proto.Message, error) {
 				return a.CreatePairing(ctx, pairing)
