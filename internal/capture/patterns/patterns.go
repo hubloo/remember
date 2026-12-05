@@ -119,6 +119,9 @@ var rules = []rule{
 	// The tokens of a bot, a user, an app, a workspace, a refresh (xoxe-, and xoxe. before the token
 	// it refreshes), and the tokens of an app.
 	format("slack token", `\b(?:(?:xoxe\.)?xox[abeoprs]-[A-Za-z0-9-]{10,}|xapp-[0-9]-[A-Za-z0-9-]{10,})`, 0, nil),
+	// The secret and restricted keys of live mode; those of test mode move no money and the
+	// publishable keys are public.
+	format("stripe key", `\b[rs]k_live_[A-Za-z0-9]{20,}`, 0, nil),
 }
 
 // random reports whether s mixes digits, upper and lower case letters, as a random string of some

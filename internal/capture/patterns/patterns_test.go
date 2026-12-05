@@ -137,6 +137,17 @@ func TestRedactSlackTokens(t *testing.T) {
 	})
 }
 
+func TestRedactStripeLiveKeys(t *testing.T) {
+	live := "sk_" + "live_" + strings.Repeat("51Fake", 8)
+	restricted := "rk_" + "live_" + strings.Repeat("51Fake", 8)
+	publishable := "pk_" + "live_" + strings.Repeat("51Fake", 8)
+	runRedacts(t, []redacts{
+		{"a secret key", "STRIPE_SECRET_KEY=" + live, "STRIPE_SECRET_KEY=[redacted stripe key]"},
+		{"a restricted key", "stripe.api_key = '" + restricted + "'", "stripe.api_key = '[redacted stripe key]'"},
+		{"a publishable key", "publishableKey: '" + publishable + "',", "publishableKey: '" + publishable + "',"},
+	})
+}
+
 func TestRedactKeepsTextWithoutSecrets(t *testing.T) {
 	runRedacts(t, []redacts{
 		{"empty", "", ""},
