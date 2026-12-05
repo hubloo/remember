@@ -32,6 +32,10 @@ type Samples struct {
 	// Seed writes settings of the user's own in a home folder, which Setup keeps and Remove puts
 	// back.
 	Seed func(t *testing.T, home string)
+	// Own are the files of the home folder, by their path under it, that the program of the agent
+	// writes when Setup and Remove run it, and the folders it keeps its own files in: the contract
+	// leaves them out of what it compares byte for byte.
+	Own []string
 }
 
 // Run runs the contract against the agents newAgent makes, each in folders of its own.
@@ -43,6 +47,10 @@ func Run(t *testing.T, newAgent agent.New, samples Samples) {
 		folders := agent.Folders{Home: filepath.Join(root, "home"), State: filepath.Join(root, "state")}
 		require.NoError(t, os.MkdirAll(folders.Home, 0o700))
 		return newAgent(folders), folders
+	}
+	snapshot := func(t *testing.T, dir string) map[string]string {
+		t.Helper()
+		return snapshotOf(t, dir, samples.Own)
 	}
 	program := func(t *testing.T) string {
 		t.Helper()
@@ -299,14 +307,24 @@ func written(t *testing.T, transcript string) string {
 	return path
 }
 
-// snapshot returns the files under a folder and what each holds, by their path under it.
-func snapshot(t *testing.T, dir string) map[string]string {
+// snapshotOf returns the files under a folder and what each holds, by their path under it, but
+// for those of left out and under them.
+func snapshotOf(t *testing.T, dir string, left []string) map[string]string {
 	t.Helper()
 	files := map[string]string{}
 	root := os.DirFS(dir)
 	err := fs.WalkDir(root, ".", func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
+		if err != nil {
 			return err
+		}
+		if slices.Contains(left, path) {
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if entry.IsDir() {
+			return nil
 		}
 		data, err := fs.ReadFile(root, path)
 		if err != nil {

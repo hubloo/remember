@@ -21,6 +21,12 @@ var (
 	// ErrNoState is returned by Setup without a folder to keep what it changes in (Folders.State):
 	// it writes nothing it could not put back.
 	ErrNoState = errors.New("NO_STATE")
+	// ErrAgentNotFound is returned when the program of the agent, which Setup and Remove run to
+	// change its configuration, is not found; the error names the version Remember needs.
+	ErrAgentNotFound = errors.New("AGENT_NOT_FOUND")
+	// ErrAgentTooOld is returned by Setup for an agent older than the version whose hooks
+	// Remember needs; the error names that version.
+	ErrAgentTooOld = errors.New("AGENT_TOO_OLD")
 )
 
 // Agent is a coding agent Remember plugs into: it reads what the agent gives the hooks of Remember,
@@ -52,7 +58,8 @@ type Agent interface {
 	LastTurn(ctx context.Context, event Event) (Turn, error)
 	// Setup installs Remember in the settings of the user: each hook as `<program> hook <moment>`,
 	// the MCP server as `<program> mcp`, and the agent's own memory off. It keeps everything else in
-	// the files and their order; running it again changes nothing.
+	// the files and their order; running it again changes nothing. An agent that is not found is
+	// ErrAgentNotFound, one older than Remember needs ErrAgentTooOld, and nothing changes then.
 	Setup(ctx context.Context, options SetupOptions) (Change, error)
 	// Remove puts back what Setup changed, and only that; running it again changes nothing.
 	Remove(ctx context.Context) (Change, error)
@@ -81,7 +88,8 @@ type SetupOptions struct {
 
 // Change says what Setup or Remove did.
 type Change struct {
-	// Files are the files of settings it wrote; none when they already were as it wants them.
+	// Files are the files of settings it changed, itself or through the program of the agent; none
+	// when they already were as it wants them.
 	Files []string
 }
 
