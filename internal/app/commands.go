@@ -2,11 +2,13 @@ package app
 
 import (
 	"errors"
+	"io"
 	"os"
 	"time"
 
 	"github.com/spf13/cobra"
 	"go.uber.org/fx"
+	"golang.org/x/term"
 
 	"github.com/hubloo/remember/internal/autostart"
 	"github.com/hubloo/remember/internal/autostart/launchagent"
@@ -14,7 +16,7 @@ import (
 	"github.com/hubloo/remember/pkg/kit/cli"
 )
 
-// Commands are the commands of the server: serve, install and uninstall.
+// Commands are the commands of the server: serve, install, uninstall and provider.
 func Commands() []*cobra.Command {
 	return commands(system{
 		autostart:    openAutostart,
@@ -22,6 +24,8 @@ func Commands() []*cobra.Command {
 		check:        Check,
 		startTimeout: installStartTimeout,
 		poll:         installPoll,
+		terminal:     terminal,
+		readHidden:   term.ReadPassword,
 	})
 }
 
@@ -30,6 +34,7 @@ func commands(sys system) []*cobra.Command {
 		serveCommand(sys.serve),
 		installCommand(sys),
 		uninstallCommand(sys),
+		providerCommand(sys),
 	}
 }
 
@@ -46,6 +51,10 @@ type system struct {
 	// startTimeout bounds the wait of the install for the server to say it listens; poll is how
 	// often it reads the log meanwhile.
 	startTimeout, poll time.Duration
+	// terminal returns the descriptor of r when r is a terminal.
+	terminal func(r io.Reader) (int, bool)
+	// readHidden reads a line from the terminal fd without showing it.
+	readHidden func(fd int) ([]byte, error)
 }
 
 // openAutostart opens the Autostart of the system the program runs on.
@@ -58,6 +67,16 @@ func openAutostart() (autostart.Autostart, error) {
 		return nil, err //nolint:wrapcheck // already says what failed
 	}
 	return a, nil
+}
+
+// terminal returns the descriptor of r when r is a terminal.
+func terminal(r io.Reader) (int, bool) {
+	f, ok := r.(*os.File)
+	if !ok {
+		return 0, false
+	}
+	fd := int(f.Fd()) //nolint:gosec // a descriptor fits an int
+	return fd, term.IsTerminal(fd)
 }
 
 // exit ends a command with err and the exit code of its kind: refused for a configuration or a
