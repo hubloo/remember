@@ -47,6 +47,66 @@ func (_m *Launchd) EXPECT() *Launchd_Expecter {
 	return &Launchd_Expecter{mock: &_m.Mock}
 }
 
+// Domain provides a mock function for the type Launchd
+func (_mock *Launchd) Domain(ctx context.Context) (launchagent.Domain, error) {
+	ret := _mock.Called(ctx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Domain")
+	}
+
+	var r0 launchagent.Domain
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context) (launchagent.Domain, error)); ok {
+		return returnFunc(ctx)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context) launchagent.Domain); ok {
+		r0 = returnFunc(ctx)
+	} else {
+		r0 = ret.Get(0).(launchagent.Domain)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = returnFunc(ctx)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Launchd_Domain_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Domain'
+type Launchd_Domain_Call struct {
+	*mock.Call
+}
+
+// Domain is a helper method to define mock.On call
+//   - ctx context.Context
+func (_e *Launchd_Expecter) Domain(ctx any) *Launchd_Domain_Call {
+	return &Launchd_Domain_Call{Call: _e.mock.On("Domain", ctx)}
+}
+
+func (_c *Launchd_Domain_Call) Run(run func(ctx context.Context)) *Launchd_Domain_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *Launchd_Domain_Call) Return(domain launchagent.Domain, err error) *Launchd_Domain_Call {
+	_c.Call.Return(domain, err)
+	return _c
+}
+
+func (_c *Launchd_Domain_Call) RunAndReturn(run func(ctx context.Context) (launchagent.Domain, error)) *Launchd_Domain_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Job provides a mock function for the type Launchd
 func (_mock *Launchd) Job(ctx context.Context, label string) (launchagent.Job, error) {
 	ret := _mock.Called(ctx, label)
@@ -114,16 +174,16 @@ func (_c *Launchd_Job_Call) RunAndReturn(run func(ctx context.Context, label str
 }
 
 // Load provides a mock function for the type Launchd
-func (_mock *Launchd) Load(ctx context.Context, label string, path string) error {
-	ret := _mock.Called(ctx, label, path)
+func (_mock *Launchd) Load(ctx context.Context, domain launchagent.Domain, label string, path string) error {
+	ret := _mock.Called(ctx, domain, label, path)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Load")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) error); ok {
-		r0 = returnFunc(ctx, label, path)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, launchagent.Domain, string, string) error); ok {
+		r0 = returnFunc(ctx, domain, label, path)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -137,30 +197,36 @@ type Launchd_Load_Call struct {
 
 // Load is a helper method to define mock.On call
 //   - ctx context.Context
+//   - domain launchagent.Domain
 //   - label string
 //   - path string
-func (_e *Launchd_Expecter) Load(ctx any, label any, path any) *Launchd_Load_Call {
-	return &Launchd_Load_Call{Call: _e.mock.On("Load", ctx, label, path)}
+func (_e *Launchd_Expecter) Load(ctx any, domain any, label any, path any) *Launchd_Load_Call {
+	return &Launchd_Load_Call{Call: _e.mock.On("Load", ctx, domain, label, path)}
 }
 
-func (_c *Launchd_Load_Call) Run(run func(ctx context.Context, label string, path string)) *Launchd_Load_Call {
+func (_c *Launchd_Load_Call) Run(run func(ctx context.Context, domain launchagent.Domain, label string, path string)) *Launchd_Load_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 string
+		var arg1 launchagent.Domain
 		if args[1] != nil {
-			arg1 = args[1].(string)
+			arg1 = args[1].(launchagent.Domain)
 		}
 		var arg2 string
 		if args[2] != nil {
 			arg2 = args[2].(string)
 		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -171,7 +237,7 @@ func (_c *Launchd_Load_Call) Return(err error) *Launchd_Load_Call {
 	return _c
 }
 
-func (_c *Launchd_Load_Call) RunAndReturn(run func(ctx context.Context, label string, path string) error) *Launchd_Load_Call {
+func (_c *Launchd_Load_Call) RunAndReturn(run func(ctx context.Context, domain launchagent.Domain, label string, path string) error) *Launchd_Load_Call {
 	_c.Call.Return(run)
 	return _c
 }
