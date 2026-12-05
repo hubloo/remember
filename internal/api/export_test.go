@@ -49,3 +49,16 @@ var ErrUnknownField = errUnknownField
 
 // ReadQuery sets the fields of msg a query names.
 var ReadQuery = readQuery
+
+// Mux returns the handler serving each path with a handler that answers 204, or why it cannot.
+func Mux(paths ...string) (http.Handler, error) {
+	s := &server{enc: encoder{log: zerolog.Nop()}}
+	var entries []entry
+	for _, path := range paths {
+		entries = append(entries, entry{
+			route:   Route{Method: http.MethodGet, Path: path},
+			handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }),
+		})
+	}
+	return s.mux(entries, s.notFound)
+}
