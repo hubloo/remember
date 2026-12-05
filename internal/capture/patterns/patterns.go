@@ -400,9 +400,10 @@ func isLetter(c byte) bool {
 
 // authorizationPattern finds the name of an Authorization header, or of a proxy, what separates
 // it from its value (a colon, an equal sign, the bracket of an index or the comma of a call after
-// a quote), and the value: a word of its scheme, if any, then its credentials.
+// a quote), and the value, in the brackets of a header of Go printed or not: a word of its scheme,
+// if any, then its credentials, a parameter quoted among them (Token token="x").
 var authorizationPattern = regexp.MustCompile("(?i)\\b(?:proxy-)?authorization(?:\\\\?[\"'`]\\]?[ \t]*[:=,]|[ \t]*[:=])" +
-	"[ \t]*" + quote + "(?:(?P<scheme>[A-Za-z]+)[ \t]+)?(?P<credentials>[^\\s\"'`\\\\]+)")
+	"[ \t]*" + quote + "\\[?(?:(?P<scheme>[A-Za-z]+)[ \t]+)?(?P<credentials>[A-Za-z_]+=\"[^\"\\n]*\"|[^\\s\"'`\\\\\\]]+)")
 
 var (
 	schemeGroup      = authorizationPattern.SubexpIndex("scheme")
