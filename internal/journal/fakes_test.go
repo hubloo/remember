@@ -14,8 +14,10 @@ import (
 	"github.com/hubloo/remember/internal/database/sqlite/sqlitetest"
 	"github.com/hubloo/remember/internal/journal"
 	journalsqlite "github.com/hubloo/remember/internal/journal/sqlite"
+	"github.com/hubloo/remember/internal/model"
 	"github.com/hubloo/remember/internal/project"
 	"github.com/hubloo/remember/internal/records"
+	"github.com/hubloo/remember/internal/search"
 	"github.com/hubloo/remember/internal/store"
 	storesqlite "github.com/hubloo/remember/internal/store/sqlite"
 )
@@ -26,12 +28,14 @@ var errFailure = errors.New("failure")
 var golang = project.Project{Key: "github.com/golang/go", Organization: "github.com/golang", Name: "go"}
 
 // harness is the journal on a database of its own, with two people, the repositories of
-// journal/sqlite, and a fake of the sessions.
+// journal/sqlite, and fakes of the sessions, the documents and the strong model.
 type harness struct {
 	store        store.Store
 	traces       store.Repository[journal.Traces]
 	entries      store.Repository[journal.Entries]
 	sessions     *fakeSessions
+	documents    *fakeDocuments
+	model        *fakeModel
 	owner, other int64
 }
 
@@ -39,10 +43,12 @@ func newHarness(t *testing.T) *harness {
 	t.Helper()
 	db := sqlitetest.Open(t)
 	h := &harness{
-		store:    storesqlite.New(db, zerolog.Nop()),
-		sessions: &fakeSessions{received: map[sessionOf]int{}},
-		owner:    sqlitetest.AddPerson(t, db, "owner"),
-		other:    sqlitetest.AddPerson(t, db, "other"),
+		store:     storesqlite.New(db, zerolog.Nop()),
+		sessions:  &fakeSessions{received: map[sessionOf]int{}},
+		documents: &fakeDocuments{docs: map[int64]document{}},
+		model:     &fakeModel{},
+		owner:     sqlitetest.AddPerson(t, db, "owner"),
+		other:     sqlitetest.AddPerson(t, db, "other"),
 	}
 	app := fx.New(fx.NopLogger, journalsqlite.Module, fx.Populate(&h.traces, &h.entries))
 	require.NoError(t, app.Err())
@@ -53,8 +59,31 @@ func (h *harness) sessionsRepository() store.Repository[journal.Sessions] {
 	return func(store.Tx) journal.Sessions { return h.sessions }
 }
 
+func (h *harness) documentsRepository() store.Repository[search.Documents] {
+	return func(store.Tx) search.Documents { return h.documents }
+}
+
 func (h *harness) journal() journal.Journal {
 	return journal.NewJournal(h.store, h.traces, h.sessionsRepository())
+}
+
+func (h *harness) writer(t *testing.T) journal.Writer {
+	t.Helper()
+	w, err := journal.NewWriter(h.store, h.traces, h.entries, h.documentsRepository(), registry{strong: h.model})
+	require.NoError(t, err)
+	return w
+}
+
+// add keeps t as a trace machine sent for person, and returns its row.
+func (h *harness) add(t *testing.T, person, machine int64, tr journal.Trace) int64 {
+	t.Helper()
+	var id int64
+	require.NoError(t, h.store.WithTx(t.Context(), func(ctx context.Context, tx store.Tx) error {
+		var err error
+		id, err = h.traces(tx).Add(ctx, person, machine, tr)
+		return err
+	}))
+	return id
 }
 
 // pending returns the pending trace id of person, and whether it is pending.
@@ -71,6 +100,18 @@ func (h *harness) pending(t *testing.T, person, id int64) (journal.Pending, bool
 	}
 	require.NoError(t, err)
 	return p, true
+}
+
+// written returns the entries of the turns of the session key of person.
+func (h *harness) written(t *testing.T, person int64, key records.SessionKey) []journal.Entry {
+	t.Helper()
+	var found []journal.Entry
+	require.NoError(t, h.store.Read(t.Context(), func(ctx context.Context, tx store.Tx) error {
+		var err error
+		found, err = h.entries(tx).OfTurns(ctx, person, key, 0, 1000)
+		return err
+	}))
+	return found
 }
 
 // sessionOf names a session of a person.
@@ -101,6 +142,101 @@ func (f *fakeSessions) Receive(_ context.Context, person int64, turn journal.Tur
 	f.received[key] = turn.Index
 	f.turns = append(f.turns, turn)
 	return true, nil
+}
+
+// document is a document of the index and its person.
+type document struct {
+	person int64
+	search.Document
+}
+
+// fakeDocuments keeps the documents of the index in memory, outside any transaction.
+type fakeDocuments struct {
+	mu   sync.Mutex
+	docs map[int64]document
+	err  error
+}
+
+func (f *fakeDocuments) Put(_ context.Context, person int64, d search.Document) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	f.docs[d.ID] = document{person: person, Document: d}
+	return nil
+}
+
+func (f *fakeDocuments) SetLive(context.Context, int64, int64, bool, records.State) error {
+	return errors.New("the journal sets no document live")
+}
+
+func (f *fakeDocuments) Delete(_ context.Context, person, id int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	if d, ok := f.docs[id]; ok && d.person == person {
+		delete(f.docs, id)
+	}
+	return nil
+}
+
+// get returns the document of the record id, and whether there is one.
+func (f *fakeDocuments) get(id int64) (document, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	d, ok := f.docs[id]
+	return d, ok
+}
+
+func (f *fakeDocuments) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.docs)
+}
+
+// fakeModel answers every request with its answer, or fails with its error; during runs while
+// it answers, as another run would.
+type fakeModel struct {
+	mu       sync.Mutex
+	answer   string
+	err      error
+	during   func()
+	requests []model.Request
+}
+
+func (m *fakeModel) Complete(_ context.Context, req model.Request) (model.Response, error) {
+	m.mu.Lock()
+	m.requests = append(m.requests, req)
+	answer, err, during := m.answer, m.err, m.during
+	m.mu.Unlock()
+	if during != nil {
+		during()
+	}
+	if err != nil {
+		return model.Response{}, err
+	}
+	return model.Response{Text: answer}, nil
+}
+
+func (m *fakeModel) asked() []model.Request {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]model.Request(nil), m.requests...)
+}
+
+// registry gives the strong model alone.
+type registry struct {
+	strong model.Model
+}
+
+func (r registry) Model(role model.Role) (model.Model, error) {
+	if role != model.Strong || r.strong == nil {
+		return nil, model.ErrUnknownRole
+	}
+	return r.strong, nil
 }
 
 // turnTrace returns turn index of the session key, in the project golang.
