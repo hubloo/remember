@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/user"
 	"testing"
 	"time"
 
@@ -194,6 +195,18 @@ func TestOwnerIsTheAccountOnItsHost(t *testing.T) {
 	assert.Equal(t, "ada", owner.Name)
 	assert.Equal(t, "studio", owner.Machine, "the .local of the local network says nothing of the machine")
 	assert.Equal(t, "build-01", app.OwnerOf("ada", "build-01").Machine)
+}
+
+func TestOwnerIsTheAccountTheServerRunsUnder(t *testing.T) {
+	account, err := user.Current()
+	require.NoError(t, err)
+	host, err := os.Hostname()
+	require.NoError(t, err)
+
+	got, err := app.NewOwner()
+
+	require.NoError(t, err)
+	assert.Equal(t, app.OwnerOf(account.Username, host), got)
 }
 
 func TestRunTellsTheAdministrationHowTheServerStands(t *testing.T) {

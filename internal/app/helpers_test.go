@@ -18,6 +18,7 @@ import (
 	"github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/internal/embedding"
 	"github.com/hubloo/remember/internal/embedding/embeddingtest"
+	"github.com/hubloo/remember/internal/person"
 	"github.com/hubloo/remember/pkg/kit/cli"
 )
 
@@ -43,10 +44,18 @@ func serverConfig(t *testing.T) config.Server {
 	return cfg
 }
 
+// serverOwner is the owner the servers of the tests make at their first start, whatever the
+// account and the host they run on.
+var serverOwner = person.Owner{Name: "grace", Machine: "studio"}
+
 // fakes replaces what the server would reach outside the machine: the embedder, whose model it
-// would download, by a fake that is ready at once. The models are never called.
+// would download, by a fake that is ready at once, and the account and the host it runs on by
+// serverOwner. The models are never called.
 func fakes() fx.Option {
-	return fx.Decorate(func() embedding.Embedder { return embeddingtest.NewFake("bge-m3", 8) })
+	return fx.Options(
+		fx.Decorate(func() embedding.Embedder { return embeddingtest.NewFake("bge-m3", 8) }),
+		fx.Replace(serverOwner),
+	)
 }
 
 // get asks the server of home for its version over its socket, and returns what it answers.
