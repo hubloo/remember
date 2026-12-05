@@ -16,44 +16,83 @@ func (m *memory) Rewrite(ctx context.Context, person, id int64) error {
 		return fmt.Errorf("rewrite the records of a forgotten one: %w", err)
 	}
 	defer done()
+	if err := m.rewrite(ctx, person, id); err != nil {
+		return fmt.Errorf("rewrite the records of a forgotten one: %w", err)
+	}
+	return nil
+}
+
+// item is a record or a draft a rewrite gives the model.
+type item struct {
+	// key is its id in the prompt: the id of a record, or "draft-" and the row of a draft, which no
+	// id of a record can be.
+	key string
+	// text is its fields of text; for a draft, its row and the kind of a fact.
+	text  records.Text
+	draft bool
+}
+
+// rewrite does the rewrite id of the person, whose turn the caller holds.
+func (m *memory) rewrite(ctx context.Context, person, id int64) error {
 	var w Rewrite
-	var texts []records.Text
+	var items []item
 	if err := m.store.Read(ctx, func(ctx context.Context, tx store.Tx) error {
 		var err error
 		if w, err = m.rewrites(tx).Get(ctx, person, id); err != nil {
 			return err
 		}
-		texts, err = m.texts(ctx, tx, person, w.Records)
+		items, err = m.items(ctx, tx, person, w)
 		return err
 	}); err != nil {
-		return fmt.Errorf("rewrite the records of a forgotten one: %w", err)
+		return err
 	}
-	var rewritten []records.Text
-	if len(texts) > 0 {
-		var answer rewritingAnswer
-		if err := ask(ctx, m.model, rewriting, newRewritingInput(w.Forgotten, texts), &answer); err != nil {
-			return fmt.Errorf("rewrite the records of a forgotten one: %w", err)
-		}
-		if rewritten, err = changed(texts, answer); err != nil {
-			return fmt.Errorf("rewrite the records of a forgotten one: %w", err)
+	var rewritten []item
+	if len(items) > 0 {
+		var err error
+		if rewritten, _, err = m.answer(ctx, w.Forgotten, items); err != nil {
+			return err
 		}
 	}
 	if err := m.store.WithTx(ctx, func(ctx context.Context, tx store.Tx) error {
-		for _, t := range rewritten {
-			keeper, err := m.keepers.Of(tx, t.Kind)
-			if err != nil {
-				return err
-			}
-			// A record forgotten since the model read it is left out.
-			if err := keeper.Rewrite(ctx, person, t); err != nil && !errors.Is(err, records.ErrNotFound) {
+		for _, it := range rewritten {
+			if err := m.write(ctx, tx, person, it); err != nil {
 				return err
 			}
 		}
 		return m.rewrites(tx).Delete(ctx, person, id)
 	}); err != nil {
-		return fmt.Errorf("rewrite the records of a forgotten one: %w", err)
+		return err
+	}
+	if len(w.Drafts) > 0 {
+		m.waker.Wake(MergeWorkName)
 	}
 	return nil
+}
+
+// items returns the records and the drafts of w the person still holds, the records first, each in
+// the order of w: a record forgotten since, or a draft deleted, is left out.
+func (m *memory) items(ctx context.Context, tx store.Tx, person int64, w Rewrite) ([]item, error) {
+	texts, err := m.texts(ctx, tx, person, w.Records)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]item, 0, len(texts)+len(w.Drafts))
+	for _, t := range texts {
+		items = append(items, item{key: formatID(t.ID), text: t})
+	}
+	for _, row := range w.Drafts {
+		d, err := m.drafts(tx).Get(ctx, person, row)
+		if errors.Is(err, ErrDraftNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item{key: "draft-" + formatID(row), draft: true, text: records.Text{
+			ID: row, Kind: store.KindFact, Fields: map[string]string{records.FieldStatement: d.Statement, records.FieldWhy: d.Why},
+		}})
+	}
+	return items, nil
 }
 
 // texts returns the texts of the records of ids the person still holds, in the order of ids: a
@@ -98,36 +137,72 @@ func (m *memory) texts(ctx context.Context, tx store.Tx, person int64, ids []int
 	return out, nil
 }
 
-// changed returns the texts the answer of the rewrite rewrote, each with the fields of text the
-// answer gives it; it leaves out a text the rewrite left as it was, whose document keeps its
-// vector. An answer that leaves out a record given, or a field of one, is a failure: what the
-// forgotten record said could stay in it. An id the prompt did not give is ignored.
-func changed(texts []records.Text, answer rewritingAnswer) ([]records.Text, error) {
-	byID := map[int64]map[string]string{}
+// answer asks the strong model for items without what forgotten said, and returns those it
+// rewrote, each with the fields of text the answer gives it, and those it missed. It leaves out an
+// item the answer left as it was, whose document keeps its vector. An answer that leaves out an
+// item, or a field of one, fails: what the forgotten record said could stay in it. An answer that
+// cannot be read misses every item. An id the prompt did not give is ignored.
+func (m *memory) answer(ctx context.Context, forgotten records.Text, items []item) ([]item, []item, error) {
+	var answer rewritingAnswer
+	if err := ask(ctx, m.model, rewriting, newRewritingInput(forgotten, items), &answer); err != nil {
+		return nil, items, err
+	}
+	byKey := map[string]map[string]string{}
 	for _, r := range answer.Records {
-		if id, ok := parseID(r["id"]); ok {
-			byID[id] = r
+		byKey[answeredID(r["id"])] = r
+	}
+	var rewritten, missed []item
+	for _, it := range items {
+		fields, whole := wholeFields(it.text.Kind, byKey[it.key])
+		switch {
+		case !whole:
+			missed = append(missed, it)
+		case !maps.Equal(fields, it.text.Fields):
+			it.text.Fields = fields
+			rewritten = append(rewritten, it)
 		}
 	}
-	var out []records.Text
-	for _, t := range texts {
-		r, ok := byID[t.ID]
+	if len(missed) > 0 {
+		return rewritten, missed, fmt.Errorf("%w: the answer leaves out a record or a field of one", unfollowed(rewriting))
+	}
+	return rewritten, nil, nil
+}
+
+// wholeFields returns the fields of text of kind the answer r gives, and whether it gives them
+// all.
+func wholeFields(kind store.Kind, r map[string]string) (map[string]string, bool) {
+	if r == nil {
+		return nil, false
+	}
+	fields := map[string]string{}
+	for _, field := range records.TextFields(kind) {
+		value, ok := r[field]
 		if !ok {
-			return nil, fmt.Errorf("%w: the answer leaves out a record", unfollowed(rewriting))
+			return nil, false
 		}
-		fields := make(map[string]string, len(t.Fields))
-		for _, field := range records.TextFields(t.Kind) {
-			value, ok := r[field]
-			if !ok {
-				return nil, fmt.Errorf("%w: the answer leaves out a field of a record", unfollowed(rewriting))
-			}
-			fields[field] = value
-		}
-		if maps.Equal(fields, t.Fields) {
-			continue
-		}
-		t.Fields = fields
-		out = append(out, t)
+		fields[field] = value
 	}
-	return out, nil
+	return fields, true
+}
+
+// write writes the fields of text it was rewritten with: a record through its records.Keeper, with
+// its document, a draft in place. One forgotten or deleted since is left out.
+func (m *memory) write(ctx context.Context, tx store.Tx, person int64, it item) error {
+	if it.draft {
+		err := m.drafts(tx).Update(ctx, person, Draft{
+			ID: it.text.ID, Statement: it.text.Fields[records.FieldStatement], Why: it.text.Fields[records.FieldWhy],
+		})
+		if errors.Is(err, ErrDraftNotFound) {
+			return nil
+		}
+		return err
+	}
+	keeper, err := m.keepers.Of(tx, it.text.Kind)
+	if err != nil {
+		return err
+	}
+	if err := keeper.Rewrite(ctx, person, it.text); err != nil && !errors.Is(err, records.ErrNotFound) {
+		return err
+	}
+	return nil
 }

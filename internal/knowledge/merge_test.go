@@ -330,14 +330,15 @@ func TestAMergeWritesNothingForADraftGoneOrChangedWhileTheModelJudgesIt(t *testi
 	}
 }
 
-func TestAFactForgottenWhileTheModelJudgesMakesTheDraftNew(t *testing.T) {
+func TestAFactGoneWhileTheModelJudgesMakesTheDraftNew(t *testing.T) {
 	h := newHarness(t)
 	old := h.addFact(h.owner, projectFact("The tests run with make test."))
 	d := draftOf("The tests run with colony test.", records.OriginObserved)
 	row := h.addDraft(h.owner, d)
-	h.model.add(answer{text: `{"outcome":"replaces","id":"` + strconv.FormatInt(old, 10) + `"}`, before: func(ctx context.Context) {
-		_, err := h.mem.Forget(ctx, h.owner, old)
-		require.NoError(t, err)
+	h.model.add(answer{text: `{"outcome":"replaces","id":"` + strconv.FormatInt(old, 10) + `"}`, before: func(context.Context) {
+		h.write(func(ctx context.Context, tx store.Tx) {
+			require.NoError(t, h.facts(tx).Delete(ctx, h.owner, old))
+		})
 	}})
 
 	require.NoError(t, h.mem.Merge(t.Context(), h.owner, row))

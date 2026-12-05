@@ -288,9 +288,11 @@ type Knowledge interface {
 	// Forget deletes the record id, whatever its kind, with its document, its full-text entry and
 	// its vector, in one unit of work that also keeps the rewrite of the records it came from or
 	// produced (docs/memory.md, forgetting); then it drops it from every Dropper. A forgotten
-	// entry leaves the sources of the facts and of the drafts; the facts a forgotten fact replaced
-	// stay replaced, their replaced by 0. records.ErrNotFound for an id the memory of the person
-	// does not hold.
+	// entry leaves the sources of the facts and of the drafts: a draft it was the only source of
+	// is deleted, the others wait for the rewrite, which holds them. The facts a forgotten fact
+	// replaced stay replaced, their replaced by 0. Forget waits for the merge of the person under
+	// way, so that no draft is merged as it is forgotten. records.ErrNotFound for an id the memory
+	// of the person does not hold.
 	Forget(ctx context.Context, person, id int64) (Forgotten, error)
 }
 
@@ -298,8 +300,9 @@ type Knowledge interface {
 type Merger interface {
 	// Merge finds the facts of the place of the draft id most similar to it, active or contested
 	// (search.Searcher.Similar, Candidates at most), asks the strong model for the verdict when
-	// there is one (the merging prompt), and writes it in one unit of work, the draft deleted.
-	// ErrDraftNotFound for a draft merged already.
+	// there is one (the merging prompt), and writes it in one unit of work, the draft deleted. A
+	// draft a rewrite holds waits for it: Merge does nothing, and the rewrite wakes the work once
+	// done. ErrDraftNotFound for a draft merged already.
 	Merge(ctx context.Context, person, id int64) error
 }
 
@@ -308,8 +311,9 @@ type Merger interface {
 type Rewriter interface {
 	// Rewrite asks the strong model for the records of the rewrite id without what the forgotten
 	// record said (the rewrite prompt), and writes each, with its document, through its
-	// records.Keeper, in one unit of work that deletes the rewrite; a record forgotten since is
-	// left out. ErrRewriteNotFound for a rewrite done already.
+	// records.Keeper, and each draft, in one unit of work that deletes the rewrite; a record
+	// forgotten since, or a draft deleted, is left out. ErrRewriteNotFound for a rewrite done
+	// already.
 	Rewrite(ctx context.Context, person, id int64) error
 }
 

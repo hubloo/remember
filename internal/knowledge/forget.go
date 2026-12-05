@@ -12,8 +12,15 @@ import (
 )
 
 func (m *memory) Forget(ctx context.Context, person, id int64) (Forgotten, error) {
+	// No draft is merged as it is forgotten: the merge under way ends first, and those that follow
+	// leave out the drafts the rewrite holds.
+	release, err := m.mergeTurns.take(ctx, person)
+	if err != nil {
+		return Forgotten{}, fmt.Errorf("forget a record: %w", err)
+	}
 	var done Forgotten
-	if err := m.store.WithTx(ctx, func(ctx context.Context, tx store.Tx) error {
+	var queued bool
+	err = m.store.WithTx(ctx, func(ctx context.Context, tx store.Tx) error {
 		kind, err := tx.IDs().Kind(ctx, person, id)
 		if errors.Is(err, store.ErrIDNotFound) {
 			return fmt.Errorf("the record %d: %w", id, records.ErrNotFound)
@@ -44,17 +51,27 @@ func (m *memory) Forget(ctx context.Context, person, id int64) (Forgotten, error
 		if err != nil {
 			return err
 		}
-		if len(rewritten) > 0 {
-			if _, err := m.rewrites(tx).Add(ctx, person, Rewrite{Forgotten: forgotten, Records: rewritten}); err != nil {
+		var drafts []int64
+		if kind == store.KindJournalEntry {
+			if drafts, err = m.unlinkDrafts(ctx, tx, person, id); err != nil {
 				return err
 			}
 		}
+		if len(rewritten) > 0 || len(drafts) > 0 {
+			w := Rewrite{Forgotten: forgotten, Records: rewritten, Drafts: drafts}
+			if _, err := m.rewrites(tx).Add(ctx, person, w); err != nil {
+				return err
+			}
+			queued = true
+		}
 		done = Forgotten{ID: id, Rewritten: rewritten}
 		return nil
-	}); err != nil {
+	})
+	release()
+	if err != nil {
 		return Forgotten{}, fmt.Errorf("forget a record: %w", err)
 	}
-	if len(done.Rewritten) > 0 {
+	if queued {
 		m.waker.Wake(RewriteWorkName)
 	}
 	var dropped []error
@@ -91,9 +108,6 @@ func (m *memory) unlink(ctx context.Context, tx store.Tx, person int64, t record
 		if err := m.facts(tx).DropSource(ctx, person, t.ID); err != nil {
 			return nil, err
 		}
-		if err := m.drafts(tx).DropSource(ctx, person, t.ID); err != nil {
-			return nil, err
-		}
 	case store.KindSessionSummary:
 		entries, err := m.ofSessions(ctx, tx, person, store.KindJournalEntry, t.Session)
 		if err != nil {
@@ -123,6 +137,33 @@ func (m *memory) unlink(ctx context.Context, tx store.Tx, person int64, t record
 		return nil, nil
 	}
 	return ids, nil
+}
+
+// unlinkDrafts takes the forgotten entry out of the drafts it is a source of: it deletes those it
+// was the only source of, and returns the rows of the others, which wait for the rewrite.
+func (m *memory) unlinkDrafts(ctx context.Context, tx store.Tx, person, entry int64) ([]int64, error) {
+	rows, err := m.drafts(tx).SourcedBy(ctx, person, entry)
+	if err != nil {
+		return nil, err
+	}
+	var held []int64
+	for _, row := range rows {
+		d, err := m.drafts(tx).Get(ctx, person, row)
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(d.Sources, func(source int64) bool { return source != entry }) {
+			held = append(held, row)
+			continue
+		}
+		if err := m.drafts(tx).Delete(ctx, person, row); err != nil {
+			return nil, err
+		}
+	}
+	if err := m.drafts(tx).DropSource(ctx, person, entry); err != nil {
+		return nil, err
+	}
+	return held, nil
 }
 
 // sources returns the entries among sources the person still holds, and the summaries of their
