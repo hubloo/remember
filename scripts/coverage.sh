@@ -9,6 +9,7 @@ threshold=90
 suites=(
   autostart/autostarttest/autostarttest.go
   download/downloadtest/downloadtest.go
+  embedding/embeddingtest/embeddingtest.go
   keystore/keystoretest/keystoretest.go
   mcp/mcptest/mcptest.go
   model/modeltest/modeltest.go
