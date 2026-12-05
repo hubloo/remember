@@ -419,12 +419,17 @@ func codeStart(value string) bool {
 		strings.HasSuffix(value, "[")
 }
 
-// onlyWords reports whether value holds words alone: letters of any language, the blanks, the
-// apostrophes and the hyphens between them.
+// onlyWords reports whether value holds words alone, and the blanks, the apostrophes and the
+// hyphens between them: words of letters of English, or lower-case words with accents
+// (réinitialisé), as the rules of English read them. A word of capitals with accents, or of
+// letters of another script, may be a password (Пароль).
 func onlyWords(value string) bool {
-	return !strings.ContainsFunc(value, func(c rune) bool {
-		return !unicode.IsLetter(c) && !strings.ContainsRune(" \t'’-"+noBreakBlanks, c)
-	})
+	for _, w := range strings.FieldsFunc(value, func(c rune) bool { return strings.ContainsRune(" \t'’-"+noBreakBlanks, c) }) {
+		if !onlyLetters(w) && !accentedWord(w) {
+			return false
+		}
+	}
+	return true
 }
 
 // elided reports whether text ends with an apostrophe a letter comes right before: an elided

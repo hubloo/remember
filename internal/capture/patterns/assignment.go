@@ -3,6 +3,7 @@ package patterns
 import (
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/hubloo/remember/internal/capture"
 )
@@ -454,10 +455,11 @@ func words(name string) []string {
 	return words
 }
 
-// holdsSecret reports whether value may be a secret at all: not empty, not a reference to one,
-// not a marker of a secret redacted already, not the label of the name (password: "Password").
+// holdsSecret reports whether value may be a secret at all: a letter of any script or a digit,
+// not a reference to one, not a marker of a secret redacted already, not the label of the name
+// (password: "Password").
 func holdsSecret(value, name string) bool {
-	if !strings.ContainsFunc(value, func(c rune) bool { return 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9' }) {
+	if !strings.ContainsFunc(value, func(c rune) bool { return unicode.IsLetter(c) || unicode.IsDigit(c) }) {
 		return false
 	}
 	// A version is the value of a dependency whose name ends like one of a secret (jsonwebtoken).
