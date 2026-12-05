@@ -21,8 +21,8 @@ func New() capture.SecretFilter {
 // formats with a prefix of their own, then the credentials recognized by their context, so that a
 // secret is named after its most precise family and never redacted twice.
 func (p patterns) Redact(text string) string {
-	for _, r := range rules {
-		text = r.apply(text)
+	for _, redact := range redactors {
+		text = redact(text)
 	}
 	return text
 }
@@ -38,8 +38,8 @@ type rule struct {
 	secret func(text string, m []int) (start, end int, family string, ok bool)
 }
 
-// apply replaces each secret the rule finds in text by the marker of its family.
-func (r rule) apply(text string) string {
+// redact replaces the secrets the rule finds in text by the markers of their families.
+func (r rule) redact(text string) string {
 	matches := r.re.FindAllStringSubmatchIndex(text, -1)
 	if matches == nil {
 		return text
@@ -59,9 +59,9 @@ func (r rule) apply(text string) string {
 	return b.String()
 }
 
-// format is a rule whose group of re is a secret of family whenever accept, when given, takes the
-// submatches of the candidate.
-func format(family, re string, group int, accept func(submatches []string) bool) rule {
+// format redacts with a rule whose group of re is a secret of family whenever accept, when given,
+// takes the submatches of the candidate.
+func format(family, re string, group int, accept func(submatches []string) bool) func(text string) string {
 	return rule{
 		re: regexp.MustCompile(re),
 		secret: func(text string, m []int) (int, int, string, bool) {
@@ -70,7 +70,7 @@ func format(family, re string, group int, accept func(submatches []string) bool)
 			}
 			return m[2*group], m[2*group+1], family, true
 		},
-	}
+	}.redact
 }
 
 // submatches are the texts of the groups of the match m in text, empty for a group that matched
@@ -89,7 +89,8 @@ func submatches(text string, m []int) []string {
 // encrypted or not, and PGP.
 const pemHeader = `[A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----`
 
-var rules = []rule{
+// redactors replace the secrets of their families in a text by their markers, in order.
+var redactors = []func(text string) string{
 	// A whole block, from its first line to its last, whatever it holds: its headers, its lines
 	// of base64, the escaped newlines of a key inside a JSON string. A block whose end was cut
 	// away is redacted as far as its lines of base64 go, by a pass of its own: in one expression,
@@ -136,6 +137,8 @@ var rules = []rule{
 	// a variable holds.
 	format("url credentials", "\\b[A-Za-z][A-Za-z0-9+.-]*://([^\\s/?#@:\"'`<>\\[\\]]*:([^\\s/?#\"'`<>\\[\\]]+))@", 1,
 		func(subs []string) bool { return !reference(subs[2]) }),
+	// Last, what only a name says is a secret, wherever no rule above recognized it.
+	redactAssignments,
 }
 
 // reference reports whether value names a secret kept elsewhere rather than holds one: a variable

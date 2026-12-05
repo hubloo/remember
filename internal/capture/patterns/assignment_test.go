@@ -1,0 +1,118 @@
+package patterns_test
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestRedactSecretAssignments(t *testing.T) {
+	opaque := strings.Repeat("f4k3", 6)
+	runRedacts(t, []redacts{
+		{
+			"an environment file", "DB_HOST=localhost\nDB_PASSWORD=hunter\nSESSION_SECRET=keyboardcat\n",
+			"DB_HOST=localhost\nDB_PASSWORD=[redacted password]\nSESSION_SECRET=[redacted secret]\n",
+		},
+		{"an export", `export NPM_TOKEN="npm-fake-value"`, `export NPM_TOKEN="[redacted token]"`},
+		{"a variable of a command", "API_KEY=letmein ./deploy.sh", "API_KEY=[redacted key] ./deploy.sh"},
+		{"a flag", "psql --password=hunter --host=db", "psql --password=[redacted password] --host=db"},
+		{
+			"yaml", "database:\n  user: app\n  password: hunter # dev only\n",
+			"database:\n  user: app\n  password: [redacted password] # dev only\n",
+		},
+		{"a yaml list", "env:\n  - POSTGRES_PASSWORD=postgres\n", "env:\n  - POSTGRES_PASSWORD=[redacted password]\n"},
+		{"a kubernetes secret", "data:\n  password: cGFzc3dvcmQ=\n", "data:\n  password: [redacted password]\n"},
+		{
+			"json", `{"user": "app", "password": "hunter", "clientSecret": "f4k3"}`,
+			`{"user": "app", "password": "[redacted password]", "clientSecret": "[redacted secret]"}`,
+		},
+		{"an ini file", "[auth]\npassword = letmein\n", "[auth]\npassword = [redacted password]\n"},
+		{"java properties", "spring.datasource.password=hunter", "spring.datasource.password=[redacted password]"},
+		{"a connection string", "Server=db;User Id=app;Password=hunter;", "Server=db;User Id=app;Password=[redacted password]"},
+		{"a query string", "/login?user=app&passwd=hunter&next=/ 302", "/login?user=app&passwd=[redacted password] 302"},
+		{"a variable with symbols", "DB_PASSWORD=xK9&mP2q ./migrate", "DB_PASSWORD=[redacted password] ./migrate"},
+		{"a variable with parentheses", "export PASSWORD=Tr0ub4dor(3)x", "export PASSWORD=[redacted password]"},
+		{"a variable inside a string", `run("DB_PASSWORD=xK9&mP2q")`, `run("DB_PASSWORD=[redacted password]")`},
+		{"a short name of a password", "SMTP_PASS=hunter2\nDB_PWD=hunter3", "SMTP_PASS=[redacted password]\nDB_PWD=[redacted password]"},
+		{"credentials", "GIT_CREDENTIALS=someone:hunter2", "GIT_CREDENTIALS=[redacted credentials]"},
+		{"the auth of npm", "//registry.npmjs.org/:_auth=ZmFrZTpodW50ZXI=", "//registry.npmjs.org/:_auth=[redacted credentials]"},
+		{"the secret of rails", "SECRET_KEY_BASE=" + opaque, "SECRET_KEY_BASE=[redacted key]"},
+		{"a hash of ruby", "{ 'password' => 'hunter', :token => 'f4k3' }", "{ 'password' => '[redacted password]', :token => '[redacted token]' }"},
+		{"a literal in code", `const apiKey = "f4k3-v4lue";`, `const apiKey = "[redacted key]";`},
+		{"a literal in go", `token := "f4k3"`, `token := "[redacted token]"`},
+		{"a word with a digit", "the password: hunter2 works", "the password: [redacted password] works"},
+		{"a header of a key", "X-Api-Key: " + opaque, "X-Api-Key: [redacted key]"},
+		{"an opaque value of a key", "MAPBOX_KEY=" + opaque, "MAPBOX_KEY=[redacted key]"},
+		{"an assignment in the value of another", "url: token=f4k3", "url: token=[redacted token]"},
+		{"a key of one word", "apikey: f4k3", "apikey: [redacted key]"},
+		{"a signing key", "SIGNING_KEY=letmein", "SIGNING_KEY=[redacted key]"},
+		{"two on a line", "user=app password=hunter token=f4k3", "user=app password=[redacted password] token=[redacted token]"},
+	})
+}
+
+func TestRedactKeepsAssignmentsThatHoldNoSecret(t *testing.T) {
+	keeps := []string{
+		"password := os.Getenv(\"DB_PASSWORD\")",
+		"token, err := source.Token()",
+		"Password: cfg.Password,",
+		"Token: token,",
+		"if password == \"\" {",
+		"self.token = token",
+		"connect(host=host, password=password)",
+		"TOKEN = os.environ[\"TOKEN\"]",
+		"const API_KEY = process.env.API_KEY;",
+		"apiKey: import.meta.env.VITE_API_KEY,",
+		"  password: string;",
+		"  token?: string",
+		"api_key: str = Field(default=None)",
+		"secret: SecretStr",
+		"let token = String::new();",
+		"password: z.string().min(8),",
+		"export GITHUB_TOKEN=$(gh auth token)",
+		"export GITHUB_TOKEN=\"$(gh auth token)\"",
+		"token: ${{ secrets.GITHUB_TOKEN }}",
+		"password: \"{{ .Values.db.password }}\"",
+		"log.Printf(\"refreshed the token: %s\", id)",
+		"return fmt.Errorf(\"read the token: %w\", err)",
+		"secret: false",
+		"\"password\": null,",
+		"\"password\": \"Password\",",
+		"\"newPassword\": \"New password\",",
+		"max_tokens: 4096",
+		"input_tokens=120",
+		"token_count: 12",
+		"password_hash: ${HASH}",
+		"secretName: database-credentials",
+		"cache_key: user-profile",
+		"sort_key = \"created_at\"",
+		"primary_key: true",
+		"_ = token",
+		"PUBLIC_KEY=" + strings.Repeat("Zm4k", 8),
+		"credentials: 'include',",
+		"private_key: |",
+		"type Config struct {\n\tToken string `env:\"REMEMBER_TOKEN\"`\n}",
+		"passwd:         files systemd",
+		"WHERE token = $1",
+		"UPDATE users SET password = ? WHERE id = ?",
+		"<input type=\"password\" name=\"password\">",
+		"Set GITHUB_TOKEN=<your token> first.",
+		": \"${GITHUB_TOKEN:?set GITHUB_TOKEN}\"",
+		"token=${API_TOKEN:-fallback}",
+		"permissions:\n  id-token: write\n",
+		"PWD=/home/someone/app\nOLDPWD=/home/someone",
+		"credentials: 'same-origin',",
+		"credentials: \"omit\"",
+		"withCredentials: true,",
+		"basic_auth: false",
+		"'password' => env('DB_PASSWORD'),",
+		"tokens.map(token => token.trim())",
+		"token=getToken();",
+		"password=os.getenv(\"DB_PASSWORD\")",
+		"token=e.token,n=1;",
+		"first_pass = compute()",
+	}
+	cases := make([]redacts, len(keeps))
+	for i, text := range keeps {
+		cases[i] = redacts{name: text, text: text, want: text}
+	}
+	runRedacts(t, cases)
+}
