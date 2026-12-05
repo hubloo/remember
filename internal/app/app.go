@@ -16,6 +16,7 @@ import (
 	"github.com/hubloo/remember/internal/api"
 	apiadmin "github.com/hubloo/remember/internal/api/admin"
 	apipairing "github.com/hubloo/remember/internal/api/pairing"
+	apirecall "github.com/hubloo/remember/internal/api/recall"
 	"github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/internal/database/sqlite"
 	"github.com/hubloo/remember/internal/download"
@@ -29,7 +30,9 @@ import (
 	"github.com/hubloo/remember/internal/model/claudecode"
 	"github.com/hubloo/remember/internal/person"
 	personsqlite "github.com/hubloo/remember/internal/person/sqlite"
+	"github.com/hubloo/remember/internal/recall"
 	"github.com/hubloo/remember/internal/records"
+	searchsqlite "github.com/hubloo/remember/internal/search/sqlite"
 	"github.com/hubloo/remember/internal/secret/sealed"
 	storesqlite "github.com/hubloo/remember/internal/store/sqlite"
 	"github.com/hubloo/remember/internal/transport"
@@ -76,6 +79,8 @@ func Modules(cfg config.Server, log zerolog.Logger) fx.Option {
 		records.Module,
 		jobs.Module,
 		jobssqlite.Module,
+		searchsqlite.Module,
+		recall.Module,
 		model.Module,
 		claudecode.Module,
 		embedding.Module,
@@ -87,6 +92,7 @@ func Modules(cfg config.Server, log zerolog.Logger) fx.Option {
 		api.Module,
 		apiadmin.Module,
 		apipairing.Module,
+		apirecall.Module,
 		unixsocket.Module,
 		network(cfg.Network),
 		transport.Module,
