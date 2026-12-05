@@ -85,6 +85,7 @@ their comments are its documentation; how it changes without breaking an older p
 | `POST /v1/join`          | 64 KiB, and 10 a minute per client address (`RATE_LIMITED`)             |
 | `POST /v1/turns`         | 4 MiB and 100 turns per request, 1 MiB per turn                         |
 | `POST /v1/recalls`       | 256 KiB; `session_so_far` holds the last 5 messages of the user at most |
+| `POST /v1/search`        | answers the best 10 records                                             |
 | `POST /v1/get`           | 50 ids                                                                  |
 | `POST /v1/admin/restore` | 500 records or 8 MiB per request                                        |
 | Any other request        | 64 KiB                                                                  |
