@@ -11,7 +11,8 @@
   its shell into the job of the server, since launchd starts a job with
   `/usr/bin:/bin:/usr/sbin:/sbin` alone and the server runs `claude` for its models. The `claude` of
   a model call and the one of `remember doctor` are the other places: Remember sets and removes the
-  variables of Claude Code below for them.
+  variables of Claude Code below for them. Setup writes one in the settings of Claude Code too: the
+  variable that turns off its memory (the memory of setup, below).
 - `CLAUDE_CONFIG_DIR` is the one exception Remember reads: the folder Claude Code keeps its
   settings in when the user moved it from `~/.claude`. Only the commands that change those settings
   read it, `remember setup`, its removal and the doctor, and give it to the `claude` they run; the
@@ -177,6 +178,23 @@ Claude Code exits. Setup run again brings the hooks an older one installed up to
 `remember doctor` asks for until then. The setup of an older remember does not know these hooks for
 Remember's, and would add its own beside them: to go back to an older remember, run
 `remember setup claude-code --remove` with this one first.
+
+## The memory of setup
+
+`remember setup` turns off the memory Claude Code keeps on its own, which Remember replaces, in the
+settings of the user: `autoMemoryEnabled` is `false`, and their `env` sets
+`CLAUDE_CODE_DISABLE_AUTO_MEMORY` to `1`, beside the variables the user keeps there. Claude Code
+decides from that variable first, `1` turning its memory off and `0` on, and reads
+`autoMemoryEnabled` only when the variable is unset. It lays the `env` of the settings over the
+environment a session starts with, where a program that starts its sessions may set the variable to
+`0`: the `env` keeps the memory off in every session.
+
+Setup keeps what each value was, for `--remove` to put it back: the variable as it was, or its
+absence, and the absence of the `env` that holds it; a value the user changed since setup is theirs,
+and stays. Setup run again turns the memory off in full where an older setup set
+`autoMemoryEnabled` alone, which `remember doctor` asks for until then. The doctor counts the memory
+off only with the variable at `1`: setup sets a variable of another value to `1`, keeping the value
+of the user for `--remove`.
 
 ## The file of the server
 
