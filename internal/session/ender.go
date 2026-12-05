@@ -36,7 +36,8 @@ type EnderParams struct {
 	Drafts    store.Repository[knowledge.Drafts]
 	Documents store.Repository[search.Documents]
 	Models    model.Registry
-	// Waker wakes the work of the ends once an end is asked, which runs it at once.
+	// Waker wakes the work of the ends once an end is asked, and the merge of the facts once an
+	// end keeps some as drafts: each runs at once.
 	Waker jobs.Waker
 }
 
@@ -108,11 +109,17 @@ func (e *ender) End(ctx context.Context, person, id int64) error {
 	if err != nil {
 		return err
 	}
+	var written bool
 	err = e.p.Store.WithTx(ctx, func(ctx context.Context, tx store.Tx) error {
-		return e.write(ctx, tx, person, r, out)
+		var err error
+		written, err = e.write(ctx, tx, person, r, out)
+		return err
 	})
 	if err != nil {
 		return fmt.Errorf("write the end of a session: %w", err)
+	}
+	if written && len(out.facts) > 0 {
+		e.p.Waker.Wake(knowledge.MergeWorkName)
 	}
 	return nil
 }
@@ -199,39 +206,40 @@ func (e *ender) latest(ctx context.Context, tx store.Tx, person int64, key recor
 	return latest, nil
 }
 
-// write writes out, the end r read, in the unit of work tx, unless the session changed since r.
-func (e *ender) write(ctx context.Context, tx store.Tx, person int64, r reading, out ending) error {
+// write writes out, the end r read, in the unit of work tx, unless the session changed since r:
+// false when it wrote nothing.
+func (e *ender) write(ctx context.Context, tx store.Tx, person int64, r reading, out ending) (bool, error) {
 	s, err := e.p.Sessions(tx).Get(ctx, person, r.session.ID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if s.TurnsEnded != r.session.TurnsEnded {
-		return nil
+		return false, nil
 	}
 	held, err := e.heldBack(ctx, tx, person, r, s)
 	if err != nil || held {
-		return err
+		return false, err
 	}
 	entries, err := e.p.Entries(tx).OfTurns(ctx, person, s.Key, r.session.TurnsEnded, r.covers)
 	if err != nil || !sameEntries(entries, r.entries) {
-		return err
+		return false, err
 	}
 	if len(r.entries) > 0 {
 		if r.session.TurnsEnded > 0 {
 			earlier, err := e.latest(ctx, tx, person, s.Key)
 			if err != nil || earlier.ID != r.earlier.ID || earlier.Text != r.earlier.Text {
-				return err
+				return false, err
 			}
 		}
 		shown, same, err := e.reread(ctx, tx, person, r.threads)
 		if err != nil || !same {
-			return err
+			return false, err
 		}
 		if err := e.writeEnding(ctx, tx, person, s, out, shown); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return e.p.Sessions(tx).Ended(ctx, person, s.ID, r.covers)
+	return true, e.p.Sessions(tx).Ended(ctx, person, s.ID, r.covers)
 }
 
 // heldBack tells whether a trace of a turn the end r covers came while the model answered, and
