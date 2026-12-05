@@ -134,6 +134,31 @@ removed:
 Setup refuses a Claude Code older than 2.1.118, the first with `PostToolBatch` (`AGENT_TOO_OLD`),
 and one it does not find (`AGENT_NOT_FOUND`).
 
+## The hooks of setup
+
+`remember setup` installs `remember hook <moment>` at `SessionStart`, `UserPromptSubmit`,
+`PostToolBatch`, `Stop` and `StopFailure`, and `SessionEnd`. Claude Code waits for each hook up to
+its timeout, 10 s, 30 at the end of a turn, but for the recall of a message and the end of a
+session, which it runs without waiting for them (`"async": true`, and `--async` on their command
+line): all they do is send to the server, which a server far away takes seconds to answer over a
+new connection. Told so by `--async`, they take 5 s for it, rather than the 300 ms of a recall and
+the second of an end that the agent waits for.
+
+A message has two hooks, which Claude Code runs side by side. The one it waits for, `--local`, keeps
+the turn on the machine, and queues the turn before when the user interrupted it, without the
+server: it ends before the end of the turn can run, so that the queue keeps the turns in their
+order. The one it does not wait for, `--async`, starts the recall. The hook of a message without
+either flag, as an older setup installed it, does both, and waits for the server no longer than a
+recall; a remember that does not know the flags ignores them, and does both in each hook.
+
+A `claude -p` that ends before the recall of its message started cancels its hook, as Claude Code
+does every async hook of a headless session that ends: that turn goes without its recall, and its
+trace is queued at its end all the same. The hook of the end of a session goes on after Claude Code
+exits. Setup run again brings the hooks an older one installed up to date, which `remember doctor`
+asks for until then. The setup of an older remember does not know these hooks for Remember's, and
+would add its own beside them: to go back to an older remember, run
+`remember setup claude-code --remove` with this one first.
+
 ## The file of the server
 
 `config.yaml` sits in the home folder. Absent or empty, the server runs with the values below,
