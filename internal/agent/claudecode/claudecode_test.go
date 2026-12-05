@@ -2,6 +2,8 @@ package claudecode_test
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -100,4 +102,17 @@ func input(t *testing.T, moment agent.Moment, transcript string, more map[string
 	data, err := json.Marshal(fields)
 	require.NoError(t, err)
 	return string(data)
+}
+
+func read(t *testing.T, file string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Clean(file))
+	require.NoError(t, err)
+	return string(data)
+}
+
+func write(t *testing.T, file, content string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Dir(file), 0o700))
+	require.NoError(t, os.WriteFile(file, []byte(content), 0o600))
 }
