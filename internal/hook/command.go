@@ -40,7 +40,7 @@ type environment struct {
 // its event on the standard input. It exits 0 whatever happens, and writes nothing but the answer
 // of the hook.
 func Command() *cobra.Command {
-	agentName := defaultAgent
+	f := flags{agent: defaultAgent}
 	cmd := &cobra.Command{
 		Use:   "hook <moment>",
 		Short: "Run the hook of a moment of a session, as the agent does",
@@ -54,17 +54,27 @@ func Command() *cobra.Command {
 			if len(args) > 0 {
 				moment = args[0]
 			}
-			execute(cmd.Context(), agentName, agent.Moment(moment), cmd.InOrStdin(), cmd.OutOrStdout())
+			execute(cmd.Context(), f, agent.Moment(moment), cmd.InOrStdin(), cmd.OutOrStdout())
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&agentName, "agent", defaultAgent, "the agent that runs the hook")
+	cmd.Flags().StringVar(&f.agent, "agent", defaultAgent, "the agent that runs the hook")
+	cmd.Flags().BoolVar(&f.async, "async", false, "the agent runs the hook without waiting for it")
+	// A flag of a value the command does not take fails no more than an unknown one: the hook does
+	// nothing.
+	cmd.SetFlagErrorFunc(func(*cobra.Command, error) error { return nil })
 	return cmd
 }
 
-// execute runs the hook of moment for the agent of agentName: nothing at all in the Claude Code of
-// the server, else the hook, logged to the log of the hooks.
-func execute(ctx context.Context, agentName string, moment agent.Moment, in io.Reader, out io.Writer) {
+// flags are the flags of the command: the agent that runs the hook, and how.
+type flags struct {
+	agent string
+	async bool
+}
+
+// execute runs the hook of moment as f says: nothing at all in the Claude Code of the server, else
+// the hook, logged to the log of the hooks.
+func execute(ctx context.Context, f flags, moment agent.Moment, in io.Reader, out io.Writer) {
 	// A panic would end the process with a code the agent reads as a hook that failed: before the
 	// log is open, there is nowhere to tell it.
 	defer func() { _ = recover() }()
@@ -83,7 +93,7 @@ func execute(ctx context.Context, agentName string, moment agent.Moment, in io.R
 			log.Error().Str("moment", string(moment)).Str("panic", fmt.Sprint(recovered)).Msg("hook failed")
 		}
 	}()
-	hooks, err := wireHooks(cfg, agentName, log)
+	hooks, err := wireHooks(cfg, f, log)
 	if err != nil {
 		log.Warn().Err(err).Str("moment", string(moment)).Msg("hook")
 		return
@@ -119,17 +129,16 @@ func openLog(cfg config.Client) (zerolog.Logger, func()) {
 // wireHooks is wire, which a test replaces.
 var wireHooks = wire
 
-// wire makes the hooks of the agent of agentName on this machine. A client that cannot be made,
-// such as one whose pairing does not read, leaves the hooks without a server, still queuing the
-// turns. The client checks the version of the API of the server on the answer of its first call,
-// at no cost of a request.
-func wire(cfg config.Client, agentName string, log zerolog.Logger) (*Hooks, error) {
+// wire makes the hooks of the agent f names on this machine, run as f says. A client that cannot be made, such as one whose pairing does not read, leaves the hooks without a
+// server, still queuing the turns. The client checks the version of the API of the server on the
+// answer of its first call, at no cost of a request.
+func wire(cfg config.Client, f flags, log zerolog.Logger) (*Hooks, error) {
 	userHome, err := kitconfig.Home()
 	if err != nil {
 		return nil, fmt.Errorf("find the home folder: %w", err)
 	}
 	agents := agent.NewRegistry([]agent.Agent{claudecode.New(agent.Folders{Home: userHome})})
-	a, err := agents.Get(agentName)
+	a, err := agents.Get(f.agent)
 	if err != nil {
 		return nil, err
 	}
@@ -148,6 +157,7 @@ func wire(cfg config.Client, agentName string, log zerolog.Logger) (*Hooks, erro
 		Projects: project.NewIdentifier(gitcli.New(), userHome),
 		Home:     cfg.Home,
 		UserHome: userHome,
+		Async:    f.async,
 		Log:      log,
 	}), nil
 }
