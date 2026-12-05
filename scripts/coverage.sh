@@ -8,6 +8,7 @@ threshold=90
 # or a helper beside them counts. A new suite is added here and in docs/conventions/testing.md.
 suites=(
   autostart/autostarttest/autostarttest.go
+  mcp/mcptest/mcptest.go
   project/projecttest/projecttest.go
   secret/secrettest/secrettest.go
   store/storetest/storetest.go
