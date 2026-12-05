@@ -7,6 +7,7 @@
 package rememberv1
 
 import (
+	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -20,6 +21,89 @@ const (
 	// Verify that runtime/protoimpl is sufficiently up-to-date.
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
+
+// ListProjectsRequest asks for the projects of the person.
+type ListProjectsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListProjectsRequest) Reset() {
+	*x = ListProjectsRequest{}
+	mi := &file_remember_v1_project_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListProjectsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListProjectsRequest) ProtoMessage() {}
+
+func (x *ListProjectsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_remember_v1_project_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListProjectsRequest.ProtoReflect.Descriptor instead.
+func (*ListProjectsRequest) Descriptor() ([]byte, []int) {
+	return file_remember_v1_project_proto_rawDescGZIP(), []int{0}
+}
+
+// ListProjectsResponse is the projects of the person.
+type ListProjectsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The projects, by key; empty while the memory holds no record written in a project.
+	Projects      []*ProjectRef `protobuf:"bytes,1,rep,name=projects,proto3" json:"projects,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListProjectsResponse) Reset() {
+	*x = ListProjectsResponse{}
+	mi := &file_remember_v1_project_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListProjectsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListProjectsResponse) ProtoMessage() {}
+
+func (x *ListProjectsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_remember_v1_project_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListProjectsResponse.ProtoReflect.Descriptor instead.
+func (*ListProjectsResponse) Descriptor() ([]byte, []int) {
+	return file_remember_v1_project_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ListProjectsResponse) GetProjects() []*ProjectRef {
+	if x != nil {
+		return x.Projects
+	}
+	return nil
+}
 
 // ProjectRef names the project a session works in, the same on every machine and in every checkout
 // of it, as the machine computes it. An empty ref is no project: a session outside any project
@@ -42,7 +126,7 @@ type ProjectRef struct {
 
 func (x *ProjectRef) Reset() {
 	*x = ProjectRef{}
-	mi := &file_remember_v1_project_proto_msgTypes[0]
+	mi := &file_remember_v1_project_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -54,7 +138,7 @@ func (x *ProjectRef) String() string {
 func (*ProjectRef) ProtoMessage() {}
 
 func (x *ProjectRef) ProtoReflect() protoreflect.Message {
-	mi := &file_remember_v1_project_proto_msgTypes[0]
+	mi := &file_remember_v1_project_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -67,7 +151,7 @@ func (x *ProjectRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectRef.ProtoReflect.Descriptor instead.
 func (*ProjectRef) Descriptor() ([]byte, []int) {
-	return file_remember_v1_project_proto_rawDescGZIP(), []int{0}
+	return file_remember_v1_project_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ProjectRef) GetKey() string {
@@ -95,12 +179,17 @@ var File_remember_v1_project_proto protoreflect.FileDescriptor
 
 const file_remember_v1_project_proto_rawDesc = "" +
 	"\n" +
-	"\x19remember/v1/project.proto\x12\vremember.v1\"V\n" +
+	"\x19remember/v1/project.proto\x12\vremember.v1\x1a\x1cgoogle/api/annotations.proto\"\x15\n" +
+	"\x13ListProjectsRequest\"K\n" +
+	"\x14ListProjectsResponse\x123\n" +
+	"\bprojects\x18\x01 \x03(\v2\x17.remember.v1.ProjectRefR\bprojects\"V\n" +
 	"\n" +
 	"ProjectRef\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\"\n" +
 	"\forganization\x18\x02 \x01(\tR\forganization\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04nameB\xa7\x01\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name2{\n" +
+	"\x0eProjectService\x12i\n" +
+	"\fListProjects\x12 .remember.v1.ListProjectsRequest\x1a!.remember.v1.ListProjectsResponse\"\x14\x82\xd3\xe4\x93\x02\x0e\x12\f/v1/projectsB\xa7\x01\n" +
 	"\x0fcom.remember.v1B\fProjectProtoP\x01Z9github.com/hubloo/remember/pkg/gen/remember/v1;rememberv1\xa2\x02\x03RXX\xaa\x02\vRemember.V1\xca\x02\vRemember\\V1\xe2\x02\x17Remember\\V1\\GPBMetadata\xea\x02\fRemember::V1b\x06proto3"
 
 var (
@@ -115,16 +204,21 @@ func file_remember_v1_project_proto_rawDescGZIP() []byte {
 	return file_remember_v1_project_proto_rawDescData
 }
 
-var file_remember_v1_project_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
+var file_remember_v1_project_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
 var file_remember_v1_project_proto_goTypes = []any{
-	(*ProjectRef)(nil), // 0: remember.v1.ProjectRef
+	(*ListProjectsRequest)(nil),  // 0: remember.v1.ListProjectsRequest
+	(*ListProjectsResponse)(nil), // 1: remember.v1.ListProjectsResponse
+	(*ProjectRef)(nil),           // 2: remember.v1.ProjectRef
 }
 var file_remember_v1_project_proto_depIdxs = []int32{
-	0, // [0:0] is the sub-list for method output_type
-	0, // [0:0] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	2, // 0: remember.v1.ListProjectsResponse.projects:type_name -> remember.v1.ProjectRef
+	0, // 1: remember.v1.ProjectService.ListProjects:input_type -> remember.v1.ListProjectsRequest
+	1, // 2: remember.v1.ProjectService.ListProjects:output_type -> remember.v1.ListProjectsResponse
+	2, // [2:3] is the sub-list for method output_type
+	1, // [1:2] is the sub-list for method input_type
+	1, // [1:1] is the sub-list for extension type_name
+	1, // [1:1] is the sub-list for extension extendee
+	0, // [0:1] is the sub-list for field type_name
 }
 
 func init() { file_remember_v1_project_proto_init() }
@@ -138,9 +232,9 @@ func file_remember_v1_project_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_remember_v1_project_proto_rawDesc), len(file_remember_v1_project_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   1,
+			NumMessages:   3,
 			NumExtensions: 0,
-			NumServices:   0,
+			NumServices:   1,
 		},
 		GoTypes:           file_remember_v1_project_proto_goTypes,
 		DependencyIndexes: file_remember_v1_project_proto_depIdxs,
