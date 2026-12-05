@@ -42,10 +42,11 @@
   until it is emptied: the server empties it every 30 seconds, when something was written to it
   since the last time (`wal_checkpoint(TRUNCATE)`), so that what a deletion frees lives in it at
   most that long while no reader holds it. A reader of the WAL holds a checkpoint back: the
-  checkpoint waits a fraction of a second for each lock, holding the writes back while it waits for
-  the readers, then gives up, logged at debug level, and the next tick tries again; the server warns
-  once of a WAL left written ten ticks in a row, and of any other failure. The copy into the
-  database holds the writes back as well, for as long as it takes, which nothing cuts short.
+  checkpoint waits a fraction of a second for the locks it needs, together, holding the writes back
+  while it waits for the readers, then gives up, logged at debug level, and the next tick tries
+  again; the server warns once of a WAL left written ten ticks in a row, and of any other failure.
+  The copy into the database holds the writes back as well, for as long as it takes, which nothing
+  cuts short.
   `journal_size_limit = 0` cuts the log, each time it starts over, to what it then holds, so that no
   page from before a deletion lives on past its end.
 - SQLite has one write lock, which a transaction takes when it begins (`_txlock=immediate`). A write

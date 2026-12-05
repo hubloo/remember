@@ -76,8 +76,8 @@ func (c *fakeClock) tick(t *testing.T) {
 }
 
 // startDatabase starts the database at path until the test ends, on the time of clock, each
-// checkpoint waiting wait for a lock, logging to logs, and waits until its checkpoints begin their
-// first wait.
+// checkpoint waiting wait for its locks, logging to logs, and waits until its checkpoints begin
+// their first wait.
 func startDatabase(t *testing.T, path string, clock *fakeClock, wait time.Duration, logs *bytes.Buffer) *sql.DB {
 	t.Helper()
 	lc := fxtest.NewLifecycle(t)
@@ -156,7 +156,7 @@ func TestACheckpointLongerThanItsWaitForALockEmptiesTheWAL(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "remember.db")
 	clock := newFakeClock()
 	var logs bytes.Buffer
-	// The wait bounds the waits for a lock alone, which no one holds here: not the copy, nor the
+	// The wait bounds the waits for the locks alone, which no one holds here: not the copy, nor the
 	// syncs, which take longer than a nanosecond.
 	db := startDatabase(t, path, clock, time.Nanosecond, &logs)
 	write(t, db)

@@ -33,7 +33,7 @@ func NewDatabase(lc fx.Lifecycle, path Path, log zerolog.Logger) (*sql.DB, error
 	return newDatabase(lc, path, realClock{}, checkpointWait, log)
 }
 
-// newDatabase is NewDatabase on the time of c, each checkpoint waiting wait for a lock.
+// newDatabase is NewDatabase on the time of c, each checkpoint waiting wait for its locks.
 func newDatabase(lc fx.Lifecycle, path Path, c clock, wait time.Duration, log zerolog.Logger) (*sql.DB, error) {
 	db, err := connect(string(path))
 	if err != nil {
