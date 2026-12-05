@@ -10,12 +10,13 @@ import (
 // assignmentPattern finds a name given a value, in the forms of an environment, a shell, a YAML,
 // JSON, INI or properties file, a command line and code: NAME=value, name: value, "name": "value",
 // name = 'value', name := "value", 'name' => 'value', --name=value. The value is quoted, or runs to
-// the first blank or delimiter. Text encoded in a JSON string reads the same: a quote may follow a
-// backslash (\"password\": \"x\"), and the escape of a line break (\n) is one.
+// the first blank or delimiter, or is empty where a delimiter starts it. Text encoded in a JSON
+// string reads the same: a quote may follow a backslash (\"password\": \"x\"), and the escape of a
+// line break (\n) is one.
 var assignmentPattern = regexp.MustCompile(`(?m)(?:^|\\[nrt]|[^A-Za-z0-9_])` + quote +
 	`(?P<name>[A-Za-z_][A-Za-z0-9_.-]*)` + quote + `(?P<before>[ \t]*)(?P<sep>:=|=>|=|:)(?P<after>[ \t]*)` +
 	`(?:\\"(?P<escaped>(?:[^"\\\r\n]|\\[^"])*)\\"|"(?P<double>(?:[^"\\\r\n]|\\.)*)"|'(?P<single>[^'\r\n]*)'|` +
-	"`(?P<back>[^`\\r\\n]*)`" + `|(?P<bare>` + bareStart + bareChar + `*))`)
+	"`(?P<back>[^`\\r\\n]*)`" + `|(?P<bare>(?:` + bareStart + bareChar + `*)?))`)
 
 const (
 	// quote is the quote that may open or close a name, escaped in a JSON string or not.
@@ -90,10 +91,20 @@ func assigned(text string, m []int) (start, end int, family string, ok bool) {
 			start, end, quoted = m[2*g], m[2*g+1], true
 		}
 	}
+	// A placeholder of documentation stands for a value: TOKEN=<your token>.
+	if !quoted && placeholder.MatchString(text[start:]) {
+		return 0, 0, "", false
+	}
 	if !quoted && variable(text, m) {
 		end = variableEnd(text, start)
 		value := text[start:end]
 		ok = variableSecret(text[start:m[2*bareGroup+1]], value, name) && (strong || opaque(value))
+		return start, end, family, ok
+	}
+	if closer, opens := opensValue(text, m); !quoted && opens {
+		end = valueEnd(text, start, closer)
+		value := text[start:end]
+		ok = holdsSecret(value, name) && !codeValue(value) && (strong || opaque(value))
 		return start, end, family, ok
 	}
 	value := text[start:end]
@@ -108,7 +119,7 @@ func assigned(text string, m []int) (start, end int, family string, ok bool) {
 	if quoted {
 		return start, end, family, true
 	}
-	return start, end, family, bareSecret(text, m, start, end)
+	return start, end, family, bareSecret(text, start, end)
 }
 
 // variable reports whether the candidate m sets a variable of an environment or a flag, NAME=value
@@ -273,45 +284,97 @@ func holdsSecret(value, name string) bool {
 	return label != squash(name) && label != last
 }
 
-// bareSecret reports whether an unquoted value is a secret rather than code: a type, a call, a
-// field of an object or a variable is not. A plain word stays unless it holds a digit or fills its
-// line: password=password in the arguments of a call, password: hash, in an object, but not
-// password: hunter alone on its line.
-func bareSecret(text string, m []int, start, end int) bool {
+// bareSecret reports whether an unquoted value, inside a line, is a secret rather than code: a
+// type, a call, a field of an object or a variable is not. A plain word stays unless it holds a
+// digit: password=password in the arguments of a call, password: hash, in an object.
+func bareSecret(text string, start, end int) bool {
 	value := text[start:end]
-	if end < len(text) && strings.IndexByte("([{<", text[end]) >= 0 {
+	if value == "" || end < len(text) && strings.IndexByte("([{<", text[end]) >= 0 {
 		return false
 	}
 	if dottedPath.MatchString(value) {
 		return false
 	}
-	if !identifier.MatchString(value) || strings.ContainsFunc(value, func(c rune) bool { return '0' <= c && c <= '9' }) {
+	return !identifier.MatchString(value) || strings.ContainsFunc(value, func(c rune) bool { return '0' <= c && c <= '9' })
+}
+
+// opensValue reports whether the name of the candidate m starts its line or a string, so that its
+// value is the rest of the line or of the string, whatever symbols it holds: password: Xy7(abc)!,
+// "password: xK9&mP2q". It returns what closes the string the value sits in: the quote that opens
+// a string the name starts, the quote of a JSON string the line sits in, or nothing for a line of
+// its own. Only blanks, the dash of a YAML list and the quotes of the name come before it.
+func opensValue(text string, m []int) (closer string, ok bool) {
+	nameStart, nameEnd := m[2*nameGroup], m[2*nameGroup+1]
+	lineStart, inString := lineOf(text, nameStart)
+	before := text[lineStart:nameStart]
+	q := ""
+	switch {
+	case strings.HasSuffix(before, `\"`):
+		q = `\"`
+	case before != "" && strings.IndexByte("\"'`", before[len(before)-1]) >= 0:
+		q = before[len(before)-1:]
+	}
+	if q != "" && !strings.HasPrefix(text[nameEnd:], q) {
+		return q, true
+	}
+	prefix := strings.TrimLeft(strings.TrimSuffix(before, q), " \t")
+	prefix = strings.TrimLeft(strings.TrimPrefix(prefix, "- "), " \t")
+	if prefix != "" {
+		return "", false
+	}
+	if inString {
+		return `"`, true
+	}
+	return "", true
+}
+
+// lineOf returns where the line of pos starts, after a newline or after the escape of one, which
+// says the line sits in a JSON string.
+func lineOf(text string, pos int) (start int, inString bool) {
+	newline := strings.LastIndexByte(text[:pos], '\n') + 1
+	if escaped := strings.LastIndex(text[:pos], `\n`); escaped >= newline {
+		return escaped + 2, true
+	}
+	return newline, false
+}
+
+// valueEnd returns where the value that starts at start ends: at the end of its line, or of its
+// string, which closer closes, before a comment and the blanks that precede it. A line ends at a
+// newline or at its escape.
+func valueEnd(text string, start int, closer string) int {
+	end := len(text)
+	for i := start; i < len(text); i++ {
+		c := text[i]
+		escapes := c == '\\' && i+1 < len(text)
+		if c == '\n' || c == '\r' || escapes && (text[i+1] == 'n' || text[i+1] == 'r') ||
+			closer == `\"` && escapes && text[i+1] == '"' ||
+			len(closer) == 1 && c == closer[0] && (i == start || text[i-1] != '\\') ||
+			c == '#' && (i == start || text[i-1] == ' ' || text[i-1] == '\t') {
+			end = i
+			break
+		}
+	}
+	for end > start && (text[end-1] == ' ' || text[end-1] == '\t') {
+		end--
+	}
+	return end
+}
+
+// codeValue reports whether value, the rest of a line or of a string after a name that says
+// secret, has the shape of code rather than of a secret: a call of a function whose name holds no
+// digit, a path to a field or an element, a word of a type or a constant, a type then a default
+// that is code, or a type of words that a comma or a semicolon ends.
+func codeValue(value string) bool {
+	v := strings.TrimRight(value, ",;")
+	terminated := len(v) < len(value)
+	v = strings.TrimPrefix(strings.TrimPrefix(v, "await "), "new ")
+	if plainWords[strings.ToLower(v)] || call.MatchString(v) || expression.MatchString(v) {
 		return true
 	}
-	return startsLine(text, m[2*nameGroup]) && endsLine(text, end)
-}
-
-// startsLine reports whether only blanks, an opening quote or the dash of a YAML list come before
-// pos on its line, which a newline or its escape in a JSON string starts.
-func startsLine(text string, pos int) bool {
-	line := text[:pos]
-	if i := strings.LastIndexByte(line, '\n'); i >= 0 {
-		line = line[i+1:]
+	if d := typedDefault.FindStringSubmatch(v); d != nil {
+		return d[1] == `""` || d[1] == "''" || codeValue(d[1])
 	}
-	if i := strings.LastIndex(line, `\n`); i >= 0 {
-		line = line[i+2:]
-	}
-	line = strings.TrimLeft(line, " \t")
-	line = strings.TrimPrefix(line, "- ")
-	return strings.TrimLeft(line, " \t\"'`") == ""
-}
-
-// endsLine reports whether only blanks or a comment come after pos on its line, which a newline or
-// its escape in a JSON string ends.
-func endsLine(text string, pos int) bool {
-	rest := strings.TrimLeft(text[pos:], " \t")
-	return rest == "" || strings.IndexByte("\n\r#", rest[0]) >= 0 ||
-		strings.HasPrefix(rest, `\n`) || strings.HasPrefix(rest, `\r`)
+	return terminated && typeWords.MatchString(v)
 }
 
 // opaque reports whether value reads as a generated secret rather than words: long, without
@@ -346,6 +409,17 @@ var (
 	dottedPath = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+$`)
 	// call is a call of a function whose name holds no digit, whole or up to its quoted argument.
 	call = regexp.MustCompile(`^[A-Za-z_$][A-Za-z_$.]*\((?:.*\)[;,]?)?$`)
+	// placeholder starts with a placeholder of documentation: <your token>, <password>.
+	placeholder = regexp.MustCompile(`^<[^<>\n]*>`)
+	// expression is a path to a field or an element whose first name holds no digit:
+	// request.form['password'], ENV['TOKEN'], self.token.
+	expression = regexp.MustCompile(`^[A-Za-z_$][A-Za-z_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*|\[[^\]\n]*\])+$`)
+	// typeWords is a type of words without digits: String, Option<String>, string | null, []byte.
+	typeWords = regexp.MustCompile(`^[\[\]*&]*[A-Za-z_][A-Za-z_.]*(?:<[A-Za-z_., <>\[\]|*&?]*>|\[[A-Za-z_., \[\]|]*\])?` +
+		`(?:\[\])*\??(?:[ \t]*\|[ \t]*[A-Za-z_][A-Za-z_.<>\[\]]*)*$`)
+	// typedDefault is a type of a field then its default: str = Field(default=None).
+	typedDefault = regexp.MustCompile(`^[A-Za-z_][A-Za-z_.]*(?:\[[A-Za-z_., \[\]|]*\])?` +
+		`(?:[ \t]*\|[ \t]*[A-Za-z_][A-Za-z_.]*(?:\[[A-Za-z_., \[\]|]*\])?)*[ \t]*=[ \t]*(.+)$`)
 	// plainWords are the values code and configuration give a name that are types, constants or
 	// modes, never secrets: password: string, secret: false, id-token: write, the credentials of
 	// fetch, the schemes of an authentication.
