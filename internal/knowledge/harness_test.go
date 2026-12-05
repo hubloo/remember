@@ -52,6 +52,7 @@ type harness struct {
 	searcher  *fakeSearcher
 	dropper   *fakeDropper
 	waker     *fakeWaker
+	mem       *knowledge.Memory
 	owner     int64
 	other     int64
 }
@@ -90,7 +91,26 @@ func newHarness(t *testing.T) *harness {
 	}
 	h.searcher = &fakeSearcher{h: h}
 	h.keeper = knowledge.NewKeeper(h.facts, h.documents)
+	var err error
+	h.mem, err = knowledge.NewMemory(h.params(), func() time.Time { return now })
+	require.NoError(t, err)
 	return h
+}
+
+// params are what the knowledge of h reads and writes through.
+func (h *harness) params() knowledge.Params {
+	return knowledge.Params{
+		Store:     h.store,
+		Facts:     h.facts,
+		Drafts:    h.drafts,
+		Rewrites:  h.rewrites,
+		Documents: h.documents,
+		Searcher:  h.searcher,
+		Keepers:   keepers{h: h},
+		Models:    registry{model: h.model},
+		Droppers:  []knowledge.Dropper{h.dropper},
+		Waker:     h.waker,
+	}
 }
 
 // write runs fn in a unit of work that must be kept.
