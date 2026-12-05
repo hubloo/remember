@@ -111,6 +111,7 @@ How the domains of the memory work together, from a turn trace to a recall, is i
 | `internal/keystore`  | the key of a machine, or of the server, and its certificate                 |
 | `internal/client`    | the client of the server the commands use                                   |
 | `internal/machine`   | the commands of a machine where one codes: join, setup, status, mcp, tools  |
+| `internal/hook`      | the hooks of the agent: what each moment of a session does on the machine   |
 | `internal/project`   | the identity of a project, computed on the machine                          |
 | `internal/capture`   | the turn trace, the secret filter, the queue of a session                   |
 | `internal/agent`     | the agents Remember plugs into: hooks, settings, transcripts                |
