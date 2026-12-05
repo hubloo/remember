@@ -2,7 +2,9 @@ package knowledge_test
 
 import (
 	"context"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -13,12 +15,13 @@ import (
 )
 
 // memoryOfTwoSessions is the memory of the owner after two sessions: the entries, the summary and
-// the thread of each, and the facts and a draft that came from their entries.
+// the thread of each, and the facts and the drafts that came from their entries.
 type memoryOfTwoSessions struct {
 	firstEntry, secondEntry, firstSummary, thread int64
 	otherEntry, otherSummary                      int64
 	bothSources, secondSource, noSource, replaced int64
-	draft                                         int64
+	// draft came from the second entry and the other one, secondDraft from the second alone.
+	draft, secondDraft int64
 }
 
 func twoSessions(h *harness) memoryOfTwoSessions {
@@ -44,7 +47,8 @@ func twoSessions(h *harness) memoryOfTwoSessions {
 	old := projectFact("The socket lived in /tmp.")
 	old.State, old.ReplacedBy = records.StateReplaced, m.bothSources
 	m.replaced = h.addFact(h.owner, old)
-	m.draft = h.addDraft(h.owner, draftOf("The socket must not be in /tmp.", records.OriginObserved, m.firstEntry, m.otherEntry))
+	m.draft = h.addDraft(h.owner, draftOf("The recap lists the open threads.", records.OriginObserved, m.secondEntry, m.otherEntry))
+	m.secondDraft = h.addDraft(h.owner, draftOf("The recap is cached.", records.OriginObserved, m.secondEntry))
 	return m
 }
 
@@ -59,9 +63,7 @@ func TestForgettingAnEntryRewritesItsFactsAndTheSummariesOfItsSession(t *testing
 	_, _, ok := h.record(h.owner, m.firstEntry)
 	assert.False(t, ok)
 	assert.Equal(t, []int64{m.otherEntry}, h.mustFact(h.owner, m.bothSources).Sources)
-	d, err := h.draft(h.owner, m.draft)
-	require.NoError(t, err)
-	assert.Equal(t, []int64{m.otherEntry}, d.Sources)
+	assert.Len(t, h.draftsDue(), 2, "the drafts came from other entries")
 	assert.Equal(t, []int64{m.firstEntry}, h.dropper.dropped)
 	assert.Equal(t, []string{knowledge.RewriteWorkName}, h.waker.woken)
 	jobs := h.rewritesDue()
@@ -76,6 +78,57 @@ func TestForgettingAnEntryRewritesItsFactsAndTheSummariesOfItsSession(t *testing
 		},
 		Records: []int64{m.firstSummary, m.bothSources},
 	}, w)
+}
+
+func TestForgettingAnEntryDeletesTheDraftsItAloneCameFromAndHoldsTheOthers(t *testing.T) {
+	h := newHarness(t)
+	m := twoSessions(h)
+
+	got, err := h.mem.Forget(t.Context(), h.owner, m.secondEntry)
+
+	require.NoError(t, err)
+	assert.Equal(t, []int64{m.firstSummary, m.secondSource}, got.Rewritten, "a draft is no record of the agent")
+	_, err = h.draft(h.owner, m.secondDraft)
+	require.ErrorIs(t, err, knowledge.ErrDraftNotFound)
+	d, err := h.draft(h.owner, m.draft)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{m.otherEntry}, d.Sources)
+	jobs := h.rewritesDue()
+	require.Len(t, jobs, 1)
+	w, err := h.rewrite(h.owner, jobs[0].ID)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{m.draft}, w.Drafts)
+	assert.Empty(t, h.draftsDue(), "a draft waits for the rewrite that holds it")
+
+	require.NoError(t, h.mem.Merge(t.Context(), h.owner, m.draft))
+
+	assert.Empty(t, h.model.asked(), "a draft held is not merged")
+	_, err = h.draft(h.owner, m.draft)
+	require.NoError(t, err)
+}
+
+func TestForgetWaitsForTheMergeUnderWay(t *testing.T) {
+	h := newHarness(t)
+	m := twoSessions(h)
+	h.addFact(h.owner, projectFact("The recap shows the open threads."))
+	forgotten := make(chan knowledge.Forgotten, 1)
+	h.model.add(answer{text: `{"outcome":"new","id":""}`, before: func(context.Context) {
+		go func() {
+			got, err := h.mem.Forget(t.Context(), h.owner, m.secondEntry)
+			assert.NoError(t, err)
+			forgotten <- got
+		}()
+		require.Eventually(t, func() bool { return h.mem.MergesWaiting(h.owner) == 2 }, 5*time.Second, time.Millisecond)
+	}})
+
+	require.NoError(t, h.mem.Merge(t.Context(), h.owner, m.draft))
+
+	got := <-forgotten
+	merged := h.active(h.owner, records.PlaceIn(records.LevelProject, goProject))
+	require.Len(t, merged, 5)
+	fact := slices.Max(merged)
+	assert.Contains(t, got.Rewritten, fact, "the fact of the draft merged first is rewritten")
+	assert.Equal(t, []int64{m.otherEntry}, h.mustFact(h.owner, fact).Sources)
 }
 
 func TestForgettingASummaryRewritesTheEntriesOfItsSession(t *testing.T) {

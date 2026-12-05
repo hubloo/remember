@@ -10,6 +10,7 @@ import (
 
 	"github.com/hubloo/remember/internal/knowledge"
 	"github.com/hubloo/remember/internal/model"
+	"github.com/hubloo/remember/internal/records"
 )
 
 // forgetFirstEntry forgets the first entry of m, and returns the row of its rewrite: the summary of
@@ -24,6 +25,17 @@ func forgetFirstEntry(t *testing.T, h *harness, m memoryOfTwoSessions) int64 {
 }
 
 func id(n int64) string { return strconv.FormatInt(n, 10) }
+
+// forgetSecondEntry forgets the second entry of m, and returns the row of its rewrite: the summary of
+// its session and the fact it is a source of are to rewrite, and the draft of m, which it holds.
+func forgetSecondEntry(t *testing.T, h *harness, m memoryOfTwoSessions) int64 {
+	t.Helper()
+	_, err := h.mem.Forget(t.Context(), h.owner, m.secondEntry)
+	require.NoError(t, err)
+	jobs := h.rewritesDue()
+	require.Len(t, jobs, 1)
+	return jobs[0].ID
+}
 
 func TestARewriteTakesTheForgottenRecordOutOfTheRecordsItCameFrom(t *testing.T) {
 	h := newHarness(t)
@@ -63,6 +75,51 @@ func TestARewriteTakesTheForgottenRecordOutOfTheRecordsItCameFrom(t *testing.T) 
 	assert.Equal(t, 2, doc.Puts)
 	_, err := h.rewrite(h.owner, row)
 	require.ErrorIs(t, err, knowledge.ErrRewriteNotFound, "the text of the forgotten record goes with its rewrite")
+}
+
+func TestARewriteRewritesTheDraftsItHoldsAndLetsThemGo(t *testing.T) {
+	h := newHarness(t)
+	m := twoSessions(h)
+	row := forgetSecondEntry(t, h, m)
+	h.model.answer(map[string]any{"records": []map[string]string{
+		{"id": id(m.firstSummary), "text": "Moved the socket."},
+		{"id": id(m.secondSource), "statement": "The recap is built.", "why": "A session saw it."},
+		{"id": "#draft-" + id(m.draft), "statement": "The recap lists the threads.", "why": "A session met it."},
+		{"id": id(m.draft), "statement": "Not given.", "why": ""},
+	}})
+
+	require.NoError(t, h.mem.Rewrite(t.Context(), h.owner, row))
+
+	given, _ := input(t, h.model.asked()[0])["records"].([]any)
+	require.Len(t, given, 3)
+	assert.Equal(t, map[string]any{
+		"id": "draft-" + id(m.draft), "kind": "fact", "statement": "The recap lists the open threads.",
+		"why": "A session met it.",
+	}, given[2])
+	d, err := h.draft(h.owner, m.draft)
+	require.NoError(t, err)
+	assert.Equal(t, "The recap lists the threads.", d.Statement)
+	assert.Equal(t, []int64{m.otherEntry}, d.Sources)
+	assert.Equal(t, []records.Job{{Person: h.owner, ID: m.draft}}, h.draftsDue(), "the draft goes back to its merge")
+	assert.Equal(t, []string{knowledge.RewriteWorkName, knowledge.MergeWorkName}, h.waker.woken)
+	assert.Equal(t, "The recap is built.", h.mustFact(h.owner, m.secondSource).Statement)
+}
+
+func TestARewriteLeavesOutTheDraftsDeletedSince(t *testing.T) {
+	h := newHarness(t)
+	m := twoSessions(h)
+	row := forgetSecondEntry(t, h, m)
+	_, err := h.mem.Forget(t.Context(), h.owner, m.otherEntry)
+	require.NoError(t, err)
+	h.model.answer(map[string]any{"records": []map[string]string{
+		{"id": id(m.firstSummary), "text": "Worked."},
+		{"id": id(m.secondSource), "statement": "The recap is built.", "why": ""},
+	}})
+
+	require.NoError(t, h.mem.Rewrite(t.Context(), h.owner, row))
+
+	given, _ := input(t, h.model.asked()[0])["records"].([]any)
+	assert.Len(t, given, 2, "the draft went with its last source")
 }
 
 func TestARewriteLeavesARecordItDoesNotChangeAsItWas(t *testing.T) {

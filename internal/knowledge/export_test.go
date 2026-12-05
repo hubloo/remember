@@ -21,6 +21,16 @@ func NewMemory(p Params, now func() time.Time) (*Memory, error) {
 	return m, nil
 }
 
+// MergesWaiting returns how many hold the turn of the merges of person or wait for it.
+func (m *Memory) MergesWaiting(person int64) int {
+	m.mergeTurns.mu.Lock()
+	defer m.mergeTurns.mu.Unlock()
+	if t, ok := m.mergeTurns.of[person]; ok {
+		return t.users
+	}
+	return 0
+}
+
 // NewKeeper returns the records.KindKeeper of the facts.
 func NewKeeper(facts store.Repository[Facts], documents store.Repository[search.Documents]) records.KindKeeper {
 	return newKeeper(facts, documents)

@@ -203,27 +203,25 @@ type mergingAnswer struct {
 }
 
 // rewritingInput is what the rewrite reads: each record as a JSON object of its id, its kind and
-// its fields of text.
+// its fields of text, a draft as a fact.
 type rewritingInput struct {
 	Forgotten map[string]string   `json:"forgotten"`
 	Records   []map[string]string `json:"records"`
 }
 
-func newRewritingInput(forgotten records.Text, texts []records.Text) rewritingInput {
-	in := rewritingInput{Forgotten: textInput(forgotten, false)}
-	for _, t := range texts {
-		in.Records = append(in.Records, textInput(t, true))
+func newRewritingInput(forgotten records.Text, items []item) rewritingInput {
+	in := rewritingInput{Forgotten: textInput(forgotten)}
+	for _, it := range items {
+		r := textInput(it.text)
+		r["id"] = it.key
+		in.Records = append(in.Records, r)
 	}
 	return in
 }
 
-// textInput returns t as the rewrite reads it: its kind and its fields of text, and its id when
-// withID.
-func textInput(t records.Text, withID bool) map[string]string {
+// textInput returns t as the rewrite reads it: its kind and its fields of text.
+func textInput(t records.Text) map[string]string {
 	in := map[string]string{"kind": kindWords(t.Kind)}
-	if withID {
-		in["id"] = formatID(t.ID)
-	}
 	for _, field := range records.TextFields(t.Kind) {
 		in[field] = t.Fields[field]
 	}
@@ -259,6 +257,12 @@ func formatID(id int64) string {
 
 // parseID reads an id a model answered; false for words that name no id.
 func parseID(s string) (int64, bool) {
-	id, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(s), "#"), 10, 64)
+	id, err := strconv.ParseInt(answeredID(s), 10, 64)
 	return id, err == nil && id > 0
+}
+
+// answeredID returns the id a model answered as its prompt gave it: without the space around it,
+// nor the hash a model may write before it.
+func answeredID(s string) string {
+	return strings.TrimPrefix(strings.TrimSpace(s), "#")
 }

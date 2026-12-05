@@ -234,6 +234,18 @@ func (h *harness) rewritesDue() []records.Job {
 	return jobs
 }
 
+// draftsDue returns the drafts waiting.
+func (h *harness) draftsDue() []records.Job {
+	h.t.Helper()
+	var jobs []records.Job
+	h.read(func(ctx context.Context, tx store.Tx) {
+		var err error
+		jobs, err = h.drafts(tx).Due(ctx, 100)
+		require.NoError(h.t, err)
+	})
+	return jobs
+}
+
 // projectFact returns a fact of the project level of goProject, observed, active.
 func projectFact(statement string) knowledge.Fact {
 	return knowledge.Fact{

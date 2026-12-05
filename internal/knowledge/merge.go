@@ -17,12 +17,20 @@ func (m *memory) Merge(ctx context.Context, person, id int64) error {
 	}
 	defer done()
 	var d Draft
+	var held bool
 	if err := m.store.Read(ctx, func(ctx context.Context, tx store.Tx) error {
 		var err error
-		d, err = m.drafts(tx).Get(ctx, person, id)
+		if d, err = m.drafts(tx).Get(ctx, person, id); err != nil {
+			return err
+		}
+		held, err = m.rewrites(tx).Holds(ctx, person, id)
 		return err
 	}); err != nil {
 		return fmt.Errorf("merge a draft: %w", err)
+	}
+	if held {
+		// It may still say what a forgotten entry said: the rewrite wakes the merges once done.
+		return nil
 	}
 	if _, err := m.merge(ctx, person, d); err != nil {
 		return fmt.Errorf("merge a draft: %w", err)
