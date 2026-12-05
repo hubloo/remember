@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -30,7 +31,8 @@ import (
 var errMissing = errors.New("MISSING")
 
 // apiServer is the API of the server on its socket and its network, through their transports: its
-// routes answer what a test sets, and keep the request each read and who it came from.
+// routes answer what a test sets, and keep the request each read and who it came from; it keeps
+// every request it was sent.
 type apiServer struct {
 	network *network
 
@@ -39,6 +41,7 @@ type apiServer struct {
 	err    error
 	read   proto.Message
 	id     transport.Identity
+	sent   []string
 }
 
 // newAPI serves the API on the socket of home and on a network of its own.
@@ -56,10 +59,27 @@ func newAPI(t *testing.T, home config.Home) *apiServer {
 	require.Len(t, out.Listeners, 2)
 	ln, err := socket.Listen(t.Context())
 	require.NoError(t, err)
-	serve(t, ln, transport.Handler(out.Listeners[0], zerolog.Nop()))
+	serve(t, ln, s.keep(transport.Handler(out.Listeners[0], zerolog.Nop())))
 	l := out.Listeners[1]
-	s.network = listen(t, transport.Listener{Handler: l.Handler, Join: l.Join, Refuse: l.Refuse})
+	s.network = listen(t, transport.Listener{Handler: s.keep(l.Handler), Join: l.Join, Refuse: l.Refuse})
 	return s
+}
+
+// keep returns next, which keeps the method and the path of each request.
+func (s *apiServer) keep(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		s.sent = append(s.sent, r.Method+" "+r.URL.Path)
+		s.mu.Unlock()
+		next.ServeHTTP(w, r)
+	})
+}
+
+// requests returns the method and the path of each request the API was sent, in turn.
+func (s *apiServer) requests() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.sent)
 }
 
 // routes are the routes of the schema, the version answering the versions of the API.

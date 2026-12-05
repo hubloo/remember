@@ -35,6 +35,10 @@ const idleTimeout = time.Minute
 // code is the form of the code of an Error: anything else from the server is left out.
 var code = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 
+// versionsHeader names, in each answer of the server, the versions of the API it serves
+// (docs/api.md).
+const versionsHeader = "Remember-Api-Versions"
+
 // route is a route of the API: its method and its pattern, which names it in the errors, never
 // its path, which may hold the identifier of a session.
 type route struct {
@@ -52,9 +56,11 @@ type client struct {
 	base  string
 	http  *http.Client
 	codec codec
-	// turn holds one token: the call that takes it reads the version of the server while the
-	// others wait.
-	turn    chan struct{}
+	// turn holds one token: the call that takes it reads the version of the server, for a failure
+	// whose answer does not name the versions of the API, while the others wait.
+	turn chan struct{}
+	// checked is set once the server is known to serve APIVersion, for the rest of the client's
+	// life.
 	checked atomic.Bool
 }
 
@@ -77,21 +83,36 @@ func newClient(base string, rt *http.Transport, o options) *client {
 	return c
 }
 
-// call sends in to the route r at path with query, and reads the answer into out, once the version
-// of the server is checked.
+// call sends in to the route r at path with query, and reads the answer into out. Until the server
+// is known to serve APIVersion, the answer tells whether it does by the versions it names. A server
+// that does not serve APIVersion turns a failure into ErrIncompatibleAPI, but never a success: the
+// server did what it was asked. A failure whose answer names no versions, such as one of a proxy or
+// of an older server, is judged by the version of the server, read with a request of its own; a
+// success that names none is kept as it is, since the version could change nothing of it.
 func (c *client) call(ctx context.Context, r route, path string, query url.Values, in, out proto.Message) error {
-	if err := c.check(ctx); err != nil {
+	header, err := c.send(ctx, r, path, query, in, out)
+	if header == nil || c.checked.Load() {
 		return err
 	}
-	return c.send(ctx, r, path, query, in, out)
+	values := header.Values(versionsHeader)
+	var verdict error
+	switch {
+	case len(values) > 0:
+		verdict = c.accept("", versionsOf(values))
+	case err == nil:
+		return nil
+	default:
+		verdict = c.check(ctx)
+	}
+	if err != nil && errors.Is(verdict, ErrIncompatibleAPI) {
+		return verdict
+	}
+	return err
 }
 
-// check reads the version of the server before the first call of the client, and refuses a server
-// that does not serve APIVersion. The next call checks again after a check that failed.
+// check reads the version of the server, and accepts it. A check that fails leaves the next call to
+// check again.
 func (c *client) check(ctx context.Context) error {
-	if c.checked.Load() {
-		return nil
-	}
 	select {
 	case <-c.turn:
 	case <-ctx.Done():
@@ -102,19 +123,43 @@ func (c *client) check(ctx context.Context) error {
 		return nil
 	}
 	version := &rememberv1.GetVersionResponse{}
-	if err := c.send(ctx, versionRoute, versionRoute.pattern, nil, nil, version); err != nil {
+	if _, err := c.send(ctx, versionRoute, versionRoute.pattern, nil, nil, version); err != nil {
 		return err
 	}
-	if !slices.Contains(version.GetApiVersions(), APIVersion) {
-		return fmt.Errorf("%w: the server, remember %s, serves the api %s, and this remember speaks %s: update the older one",
-			ErrIncompatibleAPI, clip(version.GetVersion()), cmp.Or(clip(strings.Join(version.GetApiVersions(), ", ")), "none"), APIVersion)
-	}
-	c.checked.Store(true)
-	return nil
+	return c.accept(version.GetVersion(), version.GetApiVersions())
 }
 
-// send sends in to the route r at path with query, and reads the answer into out.
-func (c *client) send(ctx context.Context, r route, path string, query url.Values, in, out proto.Message) error {
+// accept takes the server for one that serves APIVersion when versions holds it, and returns
+// ErrIncompatibleAPI otherwise, naming the remember the server runs when its version is known.
+func (c *client) accept(version string, versions []string) error {
+	if slices.Contains(versions, APIVersion) {
+		c.checked.Store(true)
+		return nil
+	}
+	server := "the server"
+	if version != "" {
+		server = "the server, remember " + clip(version) + ","
+	}
+	return fmt.Errorf("%w: %s serves the api %s, and this remember speaks %s: update the older one",
+		ErrIncompatibleAPI, server, cmp.Or(clip(strings.Join(versions, ", ")), "none"), APIVersion)
+}
+
+// versionsOf returns the versions of the API the values of versionsHeader of an answer name.
+func versionsOf(values []string) []string {
+	var versions []string
+	for _, value := range values {
+		for version := range strings.SplitSeq(value, ",") {
+			if version = strings.TrimSpace(version); version != "" {
+				versions = append(versions, version)
+			}
+		}
+	}
+	return versions
+}
+
+// send sends in to the route r at path with query, and reads the answer into out. It returns the
+// header of the answer, nil when none came.
+func (c *client) send(ctx context.Context, r route, path string, query url.Values, in, out proto.Message) (http.Header, error) {
 	var wrote atomic.Bool
 	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
 		WroteRequest: func(info httptrace.WroteRequestInfo) {
@@ -125,17 +170,17 @@ func (c *client) send(ctx context.Context, r route, path string, query url.Value
 	})
 	req, err := c.request(ctx, r, path, query, in)
 	if err != nil {
-		return fmt.Errorf("%s: %w", r, err)
+		return nil, fmt.Errorf("%s: %w", r, err)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("%s: %w", r, failure(err, wrote.Load()))
+		return nil, fmt.Errorf("%s: %w", r, failure(err, wrote.Load()))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if err := c.read(resp, out); err != nil {
-		return fmt.Errorf("%s: %w", r, err)
+		return resp.Header, fmt.Errorf("%s: %w", r, err)
 	}
-	return nil
+	return resp.Header, nil
 }
 
 // request returns the request of in to the route r at path with query: in the body of a POST, in

@@ -56,7 +56,7 @@ func Enroll(ctx context.Context, keys keystore.KeyStore, code, machine string, o
 	c := paired(parsed.GetAddress(), pin, keys, optionsOf(opts))
 	defer c.http.CloseIdleConnections()
 	joined := &rememberv1.JoinResponse{}
-	err = c.send(ctx, joinRoute, joinRoute.pattern, nil, &rememberv1.JoinRequest{
+	_, err = c.send(ctx, joinRoute, joinRoute.pattern, nil, &rememberv1.JoinRequest{
 		CodeId:      parsed.GetCodeId(),
 		Secret:      parsed.GetSecret(),
 		MachineName: machine,
