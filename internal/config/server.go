@@ -155,7 +155,12 @@ func LoadServer() (Server, error) {
 	if err != nil {
 		return Server{}, err
 	}
-	client, err := env.client()
+	return env.server()
+}
+
+// server is the configuration of the server the environment e gives, over the file of its home.
+func (e environment) server() (Server, error) {
+	client, err := e.client()
 	if err != nil {
 		return Server{}, err
 	}
@@ -170,9 +175,9 @@ func LoadServer() (Server, error) {
 	}
 	s.Home, s.Log = client.Home, client.Log
 	s.Network = Network{
-		Mode:      cmp.Or(NetworkMode(env.Network), s.Network.Mode),
-		Address:   cmp.Or(env.Address, s.Network.Address),
-		PublicURL: cmp.Or(env.PublicURL, s.Network.PublicURL),
+		Mode:      cmp.Or(NetworkMode(e.Network), s.Network.Mode),
+		Address:   cmp.Or(e.Address, s.Network.Address),
+		PublicURL: cmp.Or(e.PublicURL, s.Network.PublicURL),
 	}
 	if err := s.Validate(); err != nil {
 		return Server{}, err

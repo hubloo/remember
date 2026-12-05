@@ -30,6 +30,8 @@ type environment struct {
 	Network   string `env:"REMEMBER_NETWORK"`
 	Address   string `env:"REMEMBER_ADDRESS"`
 	PublicURL string `env:"REMEMBER_PUBLIC_URL"`
+	// Path is read by the install alone, for the server it installs.
+	Path string `env:"PATH"`
 }
 
 // LoadClient reads the configuration of a command from the environment, and refuses a home folder
