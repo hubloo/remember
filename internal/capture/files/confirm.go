@@ -18,7 +18,7 @@ func (f *files) Confirm(ctx context.Context, batch capture.Batch, n int) error {
 	if err := check(ctx, batch.Session); err != nil {
 		return err
 	}
-	if n < 0 || n > len(batch.Records) || len(batch.Positions) != len(batch.Records) {
+	if n < 0 || n > len(batch.Records) || len(batch.Positions) != len(batch.Records) || !increasing(batch.Positions) {
 		return fmt.Errorf("confirm %d records of %s: %w", n, batch.Session, capture.ErrNotPending)
 	}
 	if n == 0 {
@@ -42,6 +42,19 @@ func (f *files) Confirm(ctx context.Context, batch capture.Batch, n int) error {
 		return f.remove(batch.Session)
 	}
 	return f.write(f.path(batch.Session), header(q.generation, upTo), rest)
+}
+
+// increasing reports whether positions are positions Pending gives: each past the one before, the
+// first past zero. Others would drop records the batch does not hold.
+func increasing(positions []int64) bool {
+	last := int64(0)
+	for _, p := range positions {
+		if p <= last {
+			return false
+		}
+		last = p
+	}
+	return true
 }
 
 // anyRecord reports whether one of lines is a record.
