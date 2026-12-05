@@ -11,3 +11,9 @@ func (r registration) Workers() int { return r.workers }
 
 // Works is the group of Fx the works join.
 const Works = works
+
+// NewWaker returns a Waker whose signals the tests read.
+func NewWaker() *waker { return newWaker() }
+
+// Signal returns the signal the runner reads to know the work name was woken.
+func (w *waker) Signal(name string) <-chan struct{} { return w.signal(name) }
