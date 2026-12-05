@@ -139,6 +139,10 @@ var redactors = []func(text string) string{
 	format("npm token", `\bnpm_[A-Za-z0-9]{36}\b`, 0, nil),
 	// The tokens of a person, of a deployment and of a runner of GitLab.
 	format("gitlab token", `\bgl(?:pat|dt|rt)-[A-Za-z0-9_-]{20,}`, 0, nil),
+	// The access tokens of Hugging Face. Its prefix also starts names of code (hf_hub_download):
+	// only a long run of letters of both cases is a token.
+	format("hugging face token", `\bhf_([A-Za-z0-9]{30,})`, 0,
+		func(subs []string) bool { return mixedCase(subs[1]) }),
 	// A JSON Web Token: its header and its claims are JSON objects in base64url, which starts
 	// with eyJ; its signature, empty when it is unsigned.
 	format("jwt", `\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*`, 0, nil),
@@ -177,6 +181,13 @@ const authorization = "(?i)\\b(?:proxy-)?authorization[\"'`]?[ \\t]*[:=][ \\t]*[
 
 // base64Chars are the characters of a token in base64, base64url or hexadecimal.
 const base64Chars = `[A-Za-z0-9._~+/=-]+`
+
+// mixedCase reports whether s mixes upper and lower case letters, as a random string of letters of
+// some length does and a name in snake case does not.
+func mixedCase(s string) bool {
+	return strings.ContainsFunc(s, func(c rune) bool { return 'A' <= c && c <= 'Z' }) &&
+		strings.ContainsFunc(s, func(c rune) bool { return 'a' <= c && c <= 'z' })
+}
 
 // random reports whether s mixes digits, upper and lower case letters, as a random string of some
 // length does and the words of a name do not.
