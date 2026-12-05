@@ -1,6 +1,7 @@
 package patterns_test
 
 import (
+	"encoding/base64"
 	"strings"
 	"testing"
 
@@ -392,4 +393,28 @@ func runLeaks(t *testing.T, leaks []leak) {
 			assert.NotContains(t, redacted, l.secret[len(l.secret)/2:])
 		})
 	}
+}
+
+func TestRedactPrivateKeysCutIndentedOrEncoded(t *testing.T) {
+	begin, end := "-----BEGIN "+"RSA PRIVATE KEY-----", "-----END "+"RSA PRIVATE KEY-----"
+	first, second, last := strings.Repeat("Mk3y", 16), strings.Repeat("Bod7", 16), strings.Repeat("T4il", 8)+"=="
+	runLeaks(t, []leak{
+		{"a lone escaped newline", `{"private_key": "` + begin + `\n` + first + `\n` + second, second},
+		{"an indented key cut", "tls:\n  key: |\n    " + begin + "\n    " + first + "\n    " + second + "\n", second},
+		{"the numbered lines of cat -n", "     1\t" + begin + "\n     2\t" + first + "\n     3\t" + second + "\n", second},
+		{"the numbered lines of a read", "     1\u2192" + begin + "\n     2\u2192" + first + "\n     3\u2192" + second, second},
+		{"the lines of a search", "key.pem:1:" + begin + "\nkey.pem:2:" + first + "\nkey.pem:3:" + second, second},
+		{"the tail of a key", "$ tail -n 3 key.pem\n" + first + "\n" + last + "\n" + end + "\n", first},
+		{"the end of a key read from an offset", "    27\u2192" + second + "\n    28\u2192" + last + "\n    29\u2192" + end, last},
+		{"a key whose start was cut", "[... 812 bytes cut ...]\n" + second + "\n" + last + "\n" + end, second},
+		{"the end of a key inside a json string", `{"private_key": "` + first + `\n` + last + `\n` + end + `\n"}`, first},
+		{"a key in base64", "users:\n- name: admin\n  user:\n    client-key-data: " + base64.StdEncoding.EncodeToString([]byte(rsaKey)), base64.StdEncoding.EncodeToString([]byte(rsaKey))},
+	})
+	runRedacts(t, []redacts{
+		{
+			"the lines before the tail of a key", "notes\n" + first + "\n" + end + "\ndone",
+			"notes\n[redacted private key]\ndone",
+		},
+		{"an end alone", end, end},
+	})
 }

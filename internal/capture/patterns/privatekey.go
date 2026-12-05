@@ -1,0 +1,101 @@
+package patterns
+
+import (
+	"regexp"
+	"strings"
+
+	"github.com/hubloo/remember/internal/capture"
+)
+
+// pemLinePrefix is what may come before a line of a private key in PEM: the blanks of an indented
+// block (key: |), the number of the line as cat -n, a read or a search prints it (2\t, 2→, 2:,
+// key.pem:2:).
+const pemLinePrefix = `[ \t]*(?:(?:[^\s:]+[:-])?[0-9]+[\t:→-])?[ \t]*`
+
+var (
+	// pemLast is the last line of a private key in PEM.
+	pemLast = regexp.MustCompile(`-----END ` + pemHeader)
+	// pemLine is a line of a private key in PEM before its last, after the prefix a line may have:
+	// a line of base64 (16 characters at least, or ended by its padding), a header, or an empty
+	// line.
+	pemLine = regexp.MustCompile(`^(` + pemLinePrefix + `)(?:[A-Za-z0-9+/]{16,}=*|[A-Za-z0-9+/]*={1,2}|` +
+		`(?:Proc-Type|DEK-Info|Comment): .*|)\\?\r?$`)
+	// pemTail is the base64 that ends a line, which may be the part of a line of a key a cut left.
+	pemTail = regexp.MustCompile(`[A-Za-z0-9+/=]{16,}$`)
+)
+
+// redactKeyTails redacts the lines of a private key in PEM before each last line left without its
+// first, as the tail of a file, a read from an offset or an output whose start was cut print it:
+// back from the last line, as far as its lines of base64 go, and the part of a line of base64
+// that ends the line before them.
+func redactKeyTails(text string) string {
+	matches := pemLast.FindAllStringIndex(text, -1)
+	var b strings.Builder
+	last := 0
+	for _, m := range matches {
+		start := keyStart(text, lineStart(text, m[0]))
+		if start >= lineStart(text, m[0]) || start < last {
+			continue
+		}
+		b.WriteString(text[last:start])
+		b.WriteString(capture.Marker("private key"))
+		last = m[1]
+	}
+	if last == 0 {
+		return text
+	}
+	b.WriteString(text[last:])
+	return b.String()
+}
+
+// keyStart returns where the lines of a key that end at the line starting at end start, going
+// back line by line while they read as lines of a key.
+func keyStart(text string, end int) int {
+	start := end
+	for {
+		lineEnd, ok := separatorBefore(text, start)
+		if !ok {
+			return start
+		}
+		from := lineStart(text, lineEnd)
+		line := text[from:lineEnd]
+		m := pemLine.FindStringSubmatchIndex(line)
+		if m == nil {
+			if tail := pemTail.FindStringIndex(line); tail != nil {
+				return from + tail[0]
+			}
+			return start
+		}
+		start = from + m[3]
+	}
+}
+
+// lineStart returns where the line of pos starts: after a newline, or after the escape of one in
+// a JSON string.
+func lineStart(text string, pos int) int {
+	start := strings.LastIndexByte(text[:pos], '\n') + 1
+	if escaped := strings.LastIndex(text[:pos], `\n`); escaped >= 0 && escaped+2 > start {
+		start = escaped + 2
+	}
+	return start
+}
+
+// separatorBefore returns where the line before the one starting at pos ends, before the newline,
+// or its escape, that separates them, a carriage return included; false when pos starts the text.
+func separatorBefore(text string, pos int) (int, bool) {
+	switch {
+	case pos > 0 && text[pos-1] == '\n':
+		pos--
+		if pos > 0 && text[pos-1] == '\r' {
+			pos--
+		}
+		return pos, true
+	case pos > 1 && text[pos-2:pos] == `\n`:
+		pos -= 2
+		if pos > 1 && text[pos-2:pos] == `\r` {
+			pos -= 2
+		}
+		return pos, true
+	}
+	return 0, false
+}
