@@ -62,3 +62,10 @@ func TestHomeFailsWithoutOne(t *testing.T) {
 
 	require.Error(t, err)
 }
+
+func TestTempDirReadsTheFolderOfTemporaryFiles(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+
+	assert.Equal(t, dir, config.TempDir())
+}
