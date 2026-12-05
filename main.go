@@ -1,6 +1,6 @@
-// Command remember is a shared memory for coding agents, on every machine: `remember version`
-// prints its version, its commit and the Go that built it, and `remember setup` plugs it into a
-// coding agent.
+// Command remember is a shared memory for coding agents, on every machine: `remember join` pairs
+// this machine with a server, `remember setup` plugs Remember into a coding agent, and
+// `remember version` prints its version, its commit and the Go that built it.
 // `remember doctor` says what is wrong with Remember on this machine, and how to fix it.
 // `remember serve` is the server, which `remember install` starts with the session of its account.
 package main

@@ -39,6 +39,7 @@ func (d Deps) program() (string, error) {
 // Commands returns the commands of a machine.
 func Commands(deps Deps) []*cobra.Command {
 	return []*cobra.Command{
+		joinCommand(agentNames(deps.Agents)),
 		setupCommand(deps),
 	}
 }
