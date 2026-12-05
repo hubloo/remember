@@ -13,9 +13,13 @@ service PairingService {
   // route is rate-limited (RATE_LIMITED). A request that is not valid as it is, such as one whose
   // public key is not the SubjectPublicKeyInfo of a P-256 key, is refused (INVALID_ARGUMENT)
   // before the code is looked at. The server then compares the SHA-256 of the secret with the hash
-  // it keeps, in constant time. A code unknown, used or expired, a wrong secret, and in mtls a
-  // public key that is not the key of the client certificate, are refused alike (PAIRING_REFUSED),
-  // so that nobody learns which; a code is consumed only by a join that succeeds.
+  // it keeps, in constant time, and the public key with the key the transport proved the machine
+  // holds, in mtls the key of the client certificate. A code unknown, used, expired, or burnt by
+  // its fifth wrong secret, a wrong secret, and a public key the transport did not prove are
+  // refused alike (PAIRING_REFUSED), so that nobody learns which. A public key registered already,
+  // or removed, is refused too (PAIRING_REFUSED), with a message that says so: only the holder of
+  // the right secret, whose transport proved the key, learns it, and joins again with a new key.
+  // A code is consumed only by a join that succeeds.
   rpc Join(JoinRequest) returns (JoinResponse) {
     option (google.api.http) = {
       post: "/v1/join"
