@@ -1,7 +1,6 @@
 package hook
 
 import (
-	"encoding/json"
 	"fmt"
 	"math/rand/v2"
 	"strconv"
@@ -130,102 +129,6 @@ func TestBoundLeavesASecretWithinItsHeadToTheCleaner(t *testing.T) {
 	assert.True(t, strings.HasPrefix(bounded, text[:keep]), "a secret wholly within the head is the cleaner's")
 }
 
-func TestBoundJSONCutsTheStringsOfAJSONAsJSON(t *testing.T) {
-	t.Parallel()
-	stdout := logLines()
-	output, err := json.Marshal(map[string]any{"stdout": stdout, "stderr": "", "interrupted": false, "error": nil})
-	require.NoError(t, err)
-
-	bounded := boundJSON(cleaned{}, string(output), capture.DefaultOutputBudget)
-
-	var got map[string]any
-	require.NoError(t, json.Unmarshal([]byte(bounded), &got), "the output stays JSON")
-	assert.Empty(t, got["stderr"])
-	assert.Equal(t, false, got["interrupted"])
-	assert.Contains(t, got, "error")
-	text, ok := got["stdout"].(string)
-	require.True(t, ok)
-	assert.Contains(t, text, " bytes cut ...]\n")
-	assert.Less(t, len(bounded), 2*boundKeep(capture.DefaultOutputBudget)+2*boundReach+64)
-}
-
-func TestBoundJSONDropsTheMiddleOfAHugeArray(t *testing.T) {
-	t.Parallel()
-	names := make([]string, 100_000)
-	for i := range names {
-		names[i] = fmt.Sprintf("src/file%06d.go", i)
-	}
-	output, err := json.Marshal(map[string]any{"filenames": names, "numFiles": len(names)})
-	require.NoError(t, err)
-
-	bounded := boundJSON(cleaned{}, string(output), capture.DefaultOutputBudget)
-
-	var got struct {
-		Filenames []string `json:"filenames"`
-		NumFiles  int      `json:"numFiles"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(bounded), &got))
-	assert.Equal(t, 100_000, got.NumFiles)
-	require.Greater(t, len(got.Filenames), 2)
-	assert.Equal(t, names[0], got.Filenames[0])
-	assert.Equal(t, names[len(names)-1], got.Filenames[len(got.Filenames)-1])
-	assert.Contains(t, bounded, ` bytes cut ...]"`)
-	assert.Less(t, len(bounded), 2*boundKeep(capture.DefaultOutputBudget)+2*boundReach)
-}
-
-func TestBoundJSONDropsTheMiddleOfAHugeObjectAndCutsItsLongNames(t *testing.T) {
-	t.Parallel()
-	// The names sort before the long one, which ends the object.
-	fields := map[string]int{"z " + strings.Repeat("long name ", 1<<17): 1}
-	for i := range 50_000 {
-		fields[fmt.Sprintf("field%06d", i)] = i
-	}
-	output, err := json.Marshal(fields)
-	require.NoError(t, err)
-
-	bounded := boundJSON(cleaned{}, string(output), capture.DefaultOutputBudget)
-
-	var got map[string]any
-	require.NoError(t, json.Unmarshal([]byte(bounded), &got))
-	assert.Contains(t, got, "field000000")
-	assert.NotContains(t, got, "field049999")
-	assert.Less(t, len(bounded), 2*boundKeep(capture.DefaultOutputBudget)+4*boundReach+2*keyReach)
-	for name := range got {
-		if strings.HasPrefix(name, "z long name") {
-			assert.Contains(t, name, " bytes cut ...]")
-			return
-		}
-	}
-	t.Error("the long name is left out")
-}
-
-func TestBoundJSONCutsTheJSONAStringHoldsAsJSON(t *testing.T) {
-	t.Parallel()
-	printed, err := json.Marshal(map[string]any{"items": strings.Split(logLines(), "\n")})
-	require.NoError(t, err)
-	output, err := json.Marshal(map[string]any{"stdout": string(printed)})
-	require.NoError(t, err)
-
-	bounded := boundJSON(cleaned{}, string(output), capture.DefaultOutputBudget)
-
-	var got struct{ Stdout string }
-	require.NoError(t, json.Unmarshal([]byte(bounded), &got))
-	assert.True(t, json.Valid([]byte(got.Stdout)), "the JSON a command printed stays JSON for the cleaner")
-}
-
-func TestBoundJSONCutsATextThatIsNotJSONAsAText(t *testing.T) {
-	t.Parallel()
-	output, err := json.Marshal(map[string]any{"stdout": logLines()})
-	require.NoError(t, err)
-	for name, text := range map[string]string{
-		"not json":       "{not json\n" + logLines(),
-		"an array of it": "[not json\n" + logLines(),
-		"json then more": string(output) + "\nmore",
-	} {
-		assert.Equal(t, bound(cleaned{}, text, capture.DefaultOutputBudget), boundJSON(cleaned{}, text, capture.DefaultOutputBudget), name)
-	}
-}
-
 // pemKey is a private key in PEM of random lines of base64.
 func pemKey() string {
 	const base64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
@@ -264,7 +167,7 @@ func TestBoundLeavesNoPartOfASecretAcrossItsCuts(t *testing.T) {
 				t.Parallel()
 				filter := patterns.New()
 				// The cleaner keeps the whole of what bound kept, around its cuts too.
-				cleaner := capture.NewCleaner(filter, capture.Budgets{Input: 1 << 30, Output: 1 << 30})
+				cleaner := capture.NewCleaner(filter, capture.Budgets{Message: 1 << 30})
 				inserted := len(secret) + 2*len(filler.separator)
 				for _, cut := range []string{"head", "tail"} {
 					for _, before := range []int{len(secret) / 2, 1, len(secret) - 1} {
@@ -274,16 +177,12 @@ func TestBoundLeavesNoPartOfASecretAcrossItsCuts(t *testing.T) {
 							at = len(filler.text) + inserted - keep - before - len(filler.separator)
 						}
 						text := filler.text[:at] + filler.separator + secret + filler.separator + filler.text[at:]
-						output, err := json.Marshal(map[string]string{"stdout": text})
-						require.NoError(t, err)
-						for form, output := range map[string]string{"text": text, "json": string(output)} {
-							_, cleaned := cleaner.Action(`{"command":"cat log"}`, boundJSON(filter, output, capture.DefaultOutputBudget))
+						cleaned := cleaner.Message(bound(filter, text, capture.DefaultOutputBudget))
 
-							for i := 0; i+8 <= len(secret); i++ {
-								if fragment := secret[i : i+8]; !strings.Contains(fragment, "\n") && strings.Contains(cleaned, fragment) {
-									t.Errorf("across the %s, %d bytes before, as %s: %q is left", cut, before, form, fragment)
-									break
-								}
+						for i := 0; i+8 <= len(secret); i++ {
+							if fragment := secret[i : i+8]; !strings.Contains(fragment, "\n") && strings.Contains(cleaned, fragment) {
+								t.Errorf("across the %s, %d bytes before: %q is left", cut, before, fragment)
+								break
 							}
 						}
 					}

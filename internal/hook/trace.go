@@ -70,11 +70,14 @@ func (h *Hooks) trace(ctx context.Context, event agent.Event, turn agent.Turn, p
 	}
 }
 
-// clean passes every text of turn, bound first, through the cleaner of capture, and keeps its files
-// under root, relative to it, without the secrets the filter recognizes. It cleans the texts one
-// after the other within ctx, the budget of the hook, which the agent kills past its time: once
-// ctx is done, the text being cleaned and those after it are dropped (droppedText), so that the
-// turn is queued without them rather than lost, and never with a text the filter did not see.
+// clean passes every text of turn through the cleaner of capture, and keeps its files under root,
+// relative to it, without the secrets the filter recognizes. The cleaner reads each text whole
+// before it cuts it: what tells a secret may lie anywhere in a text, as the kind of a Secret after
+// its data, or a command that prints secrets amid a long input, and a cut made before would hide
+// it. It cleans the texts one after the other within ctx, the budget of the hook, which the agent
+// kills past its time: once ctx is done, the text being cleaned and those after it are dropped
+// (droppedText), so that the turn is queued without them rather than lost, and never with a text
+// the filter did not see.
 func (h *Hooks) clean(ctx context.Context, turn agent.Turn, folder, root string) cleanTurn {
 	cleaner := capture.NewCleaner(h.filter, capture.Budgets{})
 	var c cleanTurn
@@ -85,21 +88,19 @@ func (h *Hooks) clean(ctx context.Context, turn agent.Turn, folder, root string)
 		c.dropped++
 		return droppedText
 	}
-	text := func(clean func(string) string, text string, budget int) string {
-		cleaned, ok := within(ctx, func() string { return clean(bound(h.filter, text, budget)) })
+	text := func(clean func(string) string, text string) string {
+		cleaned, ok := within(ctx, func() string { return clean(valid(text)) })
 		if !ok {
 			return drop(text)
 		}
 		return cleaned
 	}
-	c.message = text(cleaner.Message, turn.Message, capture.DefaultMessageBudget)
-	c.previous = text(cleaner.Answer, turn.PreviousAnswer, capture.DefaultAnswerBudget)
-	c.answer = text(cleaner.Answer, turn.Answer, capture.DefaultAnswerBudget)
+	c.message = text(cleaner.Message, turn.Message)
+	c.previous = text(cleaner.Answer, turn.PreviousAnswer)
+	c.answer = text(cleaner.Answer, turn.Answer)
 	for _, a := range turn.Actions {
 		action, ok := within(ctx, func() agent.Action {
-			input := boundJSON(h.filter, a.Input, capture.DefaultInputBudget)
-			output := boundJSON(h.filter, a.Output, capture.DefaultOutputBudget)
-			input, output = cleaner.Action(input, output)
+			input, output := cleaner.Action(valid(a.Input), valid(a.Output))
 			return agent.Action{Input: input, Output: output}
 		})
 		if !ok {

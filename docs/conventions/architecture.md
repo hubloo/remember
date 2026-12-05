@@ -45,9 +45,11 @@ before any route.
    keeps it on the machine; the hook of an action gives it to the agent as added context, asking the
    server itself only when the server is near enough. A recall not delivered by the end of the turn
    waits for the next one.
-4. **The end of the turn**: the hook builds the turn trace (the message, the actions trimmed, the
-   answer), removes the secrets it recognizes, queues it and sends the queue. The server writes one
-   journal entry with the strong model, or none for a trivial turn, then deletes the raw trace.
+4. **The end of the turn**: the hook builds the turn trace (the message, the actions, the answer),
+   removes the secrets it recognizes from each text whole, then trims it; a text it has no time to
+   clean within the budget of the hook is dropped, never sent as it was. It queues the trace and
+   sends the queue. The server writes one journal entry with the strong model, or none for a
+   trivial turn, then deletes the raw trace.
 5. **The end of the session** (its hook, which the agent does not wait for, or a long silence): the
    server writes the summary, the threads left undone, and the facts the session taught, each
    compared with what is known.
