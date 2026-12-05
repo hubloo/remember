@@ -31,7 +31,8 @@
   against a local mock of the Messages API through the base URL of its provider, or a fake of the
   interface. The embedder is tested against a fake; the binding of ONNX Runtime runs a tiny model kept
   in its testdata, on the runtime the cache of the downloads holds, and skips, saying so, when the
-  cache has none: a test never downloads it.
+  cache has none: a test never downloads it. The tokenizer matches, the same way, the ids
+  transformers gives to the texts of its testdata with the pinned `tokenizer.json`.
 - The cache of the downloads is the folder `REMEMBER_TEST_DOWNLOADS` names, laid out as
   `server/downloads/`; Colony passes the variable to the tests. Go does not see the variable in its
   cache of results: after setting it, run the tests with `-count=1`.
