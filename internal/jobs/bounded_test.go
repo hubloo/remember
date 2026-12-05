@@ -400,7 +400,9 @@ func (s *scripted) Complete(ctx context.Context, req model.Request) (model.Respo
 	call, cancel := context.WithTimeout(ctx, req.CallTimeout())
 	defer cancel()
 	s.mu.Lock()
-	s.last = &modeltest.Received{System: req.System, Prompt: req.Prompt, MaxOutputTokens: req.MaxOutputTokens, Schema: req.Schema}
+	s.last = &modeltest.Received{
+		System: req.System, Prompt: req.Prompt, MaxOutputTokens: req.MaxOutputTokens, Schema: req.Schema, Effort: req.Effort,
+	}
 	answer := s.answer
 	s.mu.Unlock()
 	resp, err := answer(call)

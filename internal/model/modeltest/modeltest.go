@@ -19,6 +19,9 @@ import (
 type Subject struct {
 	// Model is the model under test, whose provider has received nothing yet.
 	Model model.Model
+	// DefaultEffort is the effort the model gives a request that names none: the effort of its
+	// spec, or empty for a model that passes each request on as it came.
+	DefaultEffort model.Effort
 	// Answer has the provider answer text, with usage. A text that is a JSON object answers a
 	// request with a schema too, as the value that follows it.
 	Answer func(text string, usage model.Usage)
@@ -46,6 +49,8 @@ type Received struct {
 	MaxOutputTokens int
 	// Schema is nil when the request asked for free text.
 	Schema json.RawMessage
+	// Effort is the effort the provider was asked to think at.
+	Effort model.Effort
 }
 
 // schema is the schema of the requests that ask for one.
@@ -105,6 +110,32 @@ func Run(t *testing.T, open func(t *testing.T) Subject) {
 		got, ok := s.Received()
 		require.True(t, ok, "the provider received the request")
 		assert.Zero(t, got.MaxOutputTokens)
+	})
+
+	t.Run("sends the effort of the request", func(t *testing.T) {
+		for _, effort := range model.Efforts() {
+			s := open(t)
+			s.Answer("pong", model.Usage{})
+
+			_, err := s.Model.Complete(t.Context(), model.Request{Prompt: "ping", Effort: effort})
+
+			require.NoError(t, err)
+			got, ok := s.Received()
+			require.True(t, ok, "the provider received the request")
+			assert.Equal(t, effort, got.Effort)
+		}
+	})
+
+	t.Run("sends a request that names no effort at the default effort", func(t *testing.T) {
+		s := open(t)
+		s.Answer("pong", model.Usage{})
+
+		_, err := s.Model.Complete(t.Context(), model.Request{Prompt: "ping"})
+
+		require.NoError(t, err)
+		got, ok := s.Received()
+		require.True(t, ok, "the provider received the request")
+		assert.Equal(t, s.DefaultEffort, got.Effort)
 	})
 
 	t.Run("sends the schema and answers the value that follows it", func(t *testing.T) {
@@ -201,14 +232,19 @@ func Run(t *testing.T, open func(t *testing.T) Subject) {
 	})
 
 	t.Run("a request it cannot send reaches nothing", func(t *testing.T) {
-		s := open(t)
-		s.Answer("pong", model.Usage{})
+		for _, req := range []model.Request{
+			{Prompt: " ", MaxOutputTokens: -1},
+			{Prompt: "ping", Effort: "xhigh"},
+		} {
+			s := open(t)
+			s.Answer("pong", model.Usage{})
 
-		_, err := s.Model.Complete(t.Context(), model.Request{Prompt: " ", MaxOutputTokens: -1})
+			_, err := s.Model.Complete(t.Context(), req)
 
-		require.ErrorIs(t, err, model.ErrInvalidRequest)
-		_, received := s.Received()
-		assert.False(t, received, "the provider received nothing")
+			require.ErrorIs(t, err, model.ErrInvalidRequest)
+			_, received := s.Received()
+			assert.False(t, received, "the provider received nothing")
+		}
 	})
 
 	t.Run("answers calls at once", func(t *testing.T) {
