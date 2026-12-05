@@ -92,8 +92,8 @@ their comments are its documentation; how it changes without breaking an older p
 A body over the bytes of its route is refused before it is read when its length says so, and as
 soon as it passes them otherwise. A request over a limit of its route is refused whole
 (`PAYLOAD_TOO_LARGE`), but for the turns and their count on `POST /v1/turns`, so that the queue of
-a machine never stays blocked: a turn over 1 MiB is refused alone, in `refused`, and the turns past
-the first 100 of a request are in neither list, sent again with the next batch.
+a machine never stays blocked: a turn over 1 MiB in protobuf is refused alone, in `refused`, and the
+turns past the first 100 of a request are in neither list, sent again with the next batch.
 
 ## Who calls what
 
@@ -115,7 +115,9 @@ the first 100 of a request are in neither list, sent again with the next batch.
 - `accepted` holds the turns the server committed before it answered; `refused`, the turns no
   version of the server would take as they are, each with its code. A turn the server could take
   later, such as one of an agent it does not know, is never refused. The machine removes both from
-  its queue, and sends the others again.
+  its queue, and sends the others again. A failure of the server stops a batch at the turn it failed
+  to keep: that turn and those after it are in neither list, so that no turn of a session is kept
+  after one of its turns that was not.
 - A turn sent twice and a recall started twice change nothing, so that a machine sends again
   whatever it is unsure the server got. A session ended again changes nothing when no turn arrived
   since its last end; a session resumed since gets its end written again for its new turns.
