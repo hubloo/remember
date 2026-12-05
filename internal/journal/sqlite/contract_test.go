@@ -1,6 +1,7 @@
 package sqlite_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/rs/zerolog"
@@ -24,6 +25,10 @@ func open[R any](t *testing.T, repo store.Repository[R]) journaltest.Subject[R] 
 		Owner:      sqlitetest.AddPerson(t, db, "owner"),
 		Other:      sqlitetest.AddPerson(t, db, "other"),
 		Ledger:     jobsqlite.NewLedger(db),
+		RemovePerson: func(ctx context.Context, person int64) error {
+			_, err := db.ExecContext(ctx, "DELETE FROM people WHERE id = ?", person)
+			return err
+		},
 	}
 }
 
