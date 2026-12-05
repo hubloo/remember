@@ -2,6 +2,26 @@ syntax = "proto3";
 
 package remember.v1;
 
+import "google/api/annotations.proto";
+
+// ProjectService tells the projects the memory of a person knows.
+service ProjectService {
+  // ListProjects returns the projects the records of the person were written in, by key: the
+  // names a search in a project NAMED takes.
+  rpc ListProjects(ListProjectsRequest) returns (ListProjectsResponse) {
+    option (google.api.http) = {get: "/v1/projects"};
+  }
+}
+
+// ListProjectsRequest asks for the projects of the person.
+message ListProjectsRequest {}
+
+// ListProjectsResponse is the projects of the person.
+message ListProjectsResponse {
+  // The projects, by key; empty while the memory holds no record written in a project.
+  repeated ProjectRef projects = 1;
+}
+
 // ProjectRef names the project a session works in, the same on every machine and in every checkout
 // of it, as the machine computes it. An empty ref is no project: a session outside any project
 // reads and writes what the memory holds for the person alone (LEVEL_USER).
