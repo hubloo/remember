@@ -112,13 +112,19 @@ func (r *traces) Pending(ctx context.Context, person int64, session records.Sess
 		return 0, err
 	}
 	var n int
-	if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM traces
-		WHERE person_id = ? AND agent = ? AND session_id = ?`,
-		person, session.Agent, session.ID).Scan(&n); err != nil {
+	if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM traces AS t
+		WHERE t.person_id = ? AND t.agent = ? AND t.session_id = ? AND NOT `+setAside,
+		person, session.Agent, session.ID, journal.WorkName).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count the pending traces of a session: %w", err)
 	}
 	return n, nil
 }
+
+// setAside is the condition of a trace t set aside: the runner of the work in the background keeps
+// its attempts in job_attempts, under the name of the work, the parameter, and the key of its
+// records.Job.
+const setAside = `EXISTS (SELECT 1 FROM job_attempts AS a
+	WHERE a.work = ? AND a.item_key = t.person_id || '/' || t.id AND a.set_aside_at IS NOT NULL)`
 
 // Due reads the rows in the order of their ids, which AUTOINCREMENT gives in the order the traces
 // were kept.
@@ -129,7 +135,8 @@ func (r *traces) Due(ctx context.Context, limit int) ([]records.Job, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
-	rows, err := r.conn.QueryContext(ctx, "SELECT person_id, id FROM traces ORDER BY id LIMIT ?", limit)
+	rows, err := r.conn.QueryContext(ctx, `SELECT t.person_id, t.id FROM traces AS t
+		WHERE NOT `+setAside+` ORDER BY t.id LIMIT ?`, journal.WorkName, limit)
 	if err != nil {
 		return nil, fmt.Errorf("find the pending traces: %w", err)
 	}
