@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"sync"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -29,18 +28,9 @@ const (
 // maxGet is the most ids one get of the API reads.
 const maxGet = 50
 
-// noProject is a project name no project bears, folder or repository: a search in it finds
-// nothing, and answers the projects of the person instead.
-const noProject = "/"
-
 // memory is the Memory of the tools over the client of the server.
 type memory struct {
 	client Client
-
-	// mu guards known, the projects the last search in a project name the person has none of, or
-	// several of, answered: what Projects returns next, rather than ask again.
-	mu    sync.Mutex
-	known []*rememberv1.ProjectRef
 }
 
 // NewMemory returns the Memory of the person c acts for, which the tools of a session read and
@@ -67,7 +57,6 @@ func (m *memory) Search(ctx context.Context, query mcp.Query) ([]mcp.Hit, error)
 	// The server answers the projects of the person in place of the records when the name names
 	// none of them, or several.
 	if req.GetScope() == rememberv1.SearchScope_SEARCH_SCOPE_NAMED && len(found.GetKnownProjects()) > 0 {
-		m.keep(found.GetKnownProjects())
 		return nil, fmt.Errorf("%w: the project names none of the person, or several", mcp.ErrUnknownProject)
 	}
 	results := found.GetResults()
@@ -84,38 +73,14 @@ func (m *memory) Search(ctx context.Context, query mcp.Query) ([]mcp.Hit, error)
 	return hits, nil
 }
 
-// Projects returns the projects the last search in an unknown project answered, or asks the server
-// for them with a search in a name no project bears.
 func (m *memory) Projects(ctx context.Context) ([]string, error) {
-	known, ok := m.take()
-	if !ok {
-		ctx, cancel := context.WithTimeout(ctx, readBound)
-		defer cancel()
-		found, err := m.client.Search(ctx, &rememberv1.SearchRequest{
-			Query: "projects", Scope: rememberv1.SearchScope_SEARCH_SCOPE_NAMED, ProjectName: noProject,
-		})
-		if err != nil {
-			return nil, memoryError(err, false)
-		}
-		known = found.GetKnownProjects()
+	ctx, cancel := context.WithTimeout(ctx, readBound)
+	defer cancel()
+	found, err := m.client.ListProjects(ctx, &rememberv1.ListProjectsRequest{})
+	if err != nil {
+		return nil, memoryError(err, false)
 	}
-	return names(known), nil
-}
-
-// keep keeps the projects a search answered for the next call of Projects.
-func (m *memory) keep(known []*rememberv1.ProjectRef) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.known = known
-}
-
-// take returns the projects a search answered last, once.
-func (m *memory) take() ([]*rememberv1.ProjectRef, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	known := m.known
-	m.known = nil
-	return known, known != nil
+	return names(found.GetProjects()), nil
 }
 
 // names returns the name of each project, in order, or its key when another project of the

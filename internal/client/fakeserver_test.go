@@ -38,6 +38,7 @@ func (s *memoryServer) handler() http.Handler {
 	mux.HandleFunc("POST /v1/get", s.get)
 	mux.HandleFunc("POST /v1/remember", s.remember)
 	mux.HandleFunc("POST /v1/forget", s.forget)
+	mux.HandleFunc("GET /v1/projects", s.listProjects)
 	return mux
 }
 
@@ -186,6 +187,13 @@ func (s *memoryServer) search(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeMessage(w, r, http.StatusOK, answer)
+}
+
+// listProjects answers the projects the facts were written in.
+func (s *memoryServer) listProjects(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	writeMessage(w, r, http.StatusOK, &rememberv1.ListProjectsResponse{Projects: s.projects()})
 }
 
 // projects returns the projects the facts were written in, by key.

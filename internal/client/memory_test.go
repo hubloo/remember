@@ -113,46 +113,66 @@ func TestSearchAnswersAtMostTheLimit(t *testing.T) {
 	assert.Len(t, unlimited, 3)
 }
 
-func TestSearchInANameOfNoneOrSeveralProjectsKnowsTheProjects(t *testing.T) {
+func TestSearchInANameOfNoneOrSeveralProjectsIsUnknown(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		answer *rememberv1.SearchResponse
+	}{
+		{name: "told, with the projects of the person", answer: &rememberv1.SearchResponse{UnknownProject: true, KnownProjects: []*rememberv1.ProjectRef{hereRef}}},
+		{name: "untold, by a server answering the projects alone", answer: &rememberv1.SearchResponse{KnownProjects: []*rememberv1.ProjectRef{hereRef}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := mocks.NewClient(t)
+			c.EXPECT().Search(mock.Anything, mock.Anything).Return(tc.answer, nil).Once()
+
+			hits, err := client.NewMemory(c).Search(t.Context(), mcp.Query{Text: "queue", Project: here, In: "nothing"})
+
+			require.ErrorIs(t, err, mcp.ErrUnknownProject)
+			assert.Empty(t, hits)
+		})
+	}
+}
+
+func TestSearchInAKnownProjectThatFindsNothingIsNoUnknownProject(t *testing.T) {
+	c := mocks.NewClient(t)
+	c.EXPECT().Search(mock.Anything, mock.Anything).Return(&rememberv1.SearchResponse{}, nil).Once()
+
+	hits, err := client.NewMemory(c).Search(t.Context(), mcp.Query{Text: "queue", Project: here, In: "remember"})
+
+	require.NoError(t, err)
+	assert.Empty(t, hits)
+}
+
+func TestProjectsListsTheProjectsOfThePersonFromTheirRoute(t *testing.T) {
 	known := []*rememberv1.ProjectRef{
 		otherRef, hereRef, {Key: "gitlab.com/golang/go", Organization: "gitlab.com/golang", Name: "go"}, folderRef, {Key: "folder:"},
 	}
 	c := mocks.NewClient(t)
-	c.EXPECT().Search(mock.Anything, mock.Anything).Return(&rememberv1.SearchResponse{KnownProjects: known}, nil).Once()
-	memory := client.NewMemory(c)
+	c.EXPECT().ListProjects(bounded(15*time.Second), matching(&rememberv1.ListProjectsRequest{})).
+		Return(&rememberv1.ListProjectsResponse{Projects: known}, nil).Once()
 
-	_, err := memory.Search(t.Context(), mcp.Query{Text: "queue", Project: here, In: "go"})
-	require.ErrorIs(t, err, mcp.ErrUnknownProject)
-	names, err := memory.Projects(t.Context())
+	names, err := client.NewMemory(c).Projects(t.Context())
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"folder:", "github.com/golang/go", "gitlab.com/golang/go", "notes", "remember"}, names,
 		"a name two projects share names neither: their keys do")
 }
 
-func TestProjectsAsksTheServerOnceASearchToldThem(t *testing.T) {
+func TestProjectsListsNoneForAPersonWithoutProjects(t *testing.T) {
 	c := mocks.NewClient(t)
-	c.EXPECT().Search(mock.Anything, matching(&rememberv1.SearchRequest{Query: "queue", Scope: rememberv1.SearchScope_SEARCH_SCOPE_NAMED, ProjectName: "nothing"})).
-		Return(&rememberv1.SearchResponse{KnownProjects: []*rememberv1.ProjectRef{hereRef}}, nil).Once()
-	c.EXPECT().Search(bounded(15*time.Second), matching(&rememberv1.SearchRequest{Query: "projects", Scope: rememberv1.SearchScope_SEARCH_SCOPE_NAMED, ProjectName: "/"})).
-		Return(&rememberv1.SearchResponse{KnownProjects: []*rememberv1.ProjectRef{hereRef, otherRef}}, nil).Once()
-	memory := client.NewMemory(c)
-	_, err := memory.Search(t.Context(), mcp.Query{Text: "queue", In: "nothing"})
-	require.ErrorIs(t, err, mcp.ErrUnknownProject)
+	c.EXPECT().ListProjects(mock.Anything, mock.Anything).Return(&rememberv1.ListProjectsResponse{}, nil).Once()
 
-	first, err := memory.Projects(t.Context())
-	require.NoError(t, err)
-	second, err := memory.Projects(t.Context())
-	require.NoError(t, err)
+	names, err := client.NewMemory(c).Projects(t.Context())
 
-	assert.Equal(t, []string{"go"}, first)
-	assert.Equal(t, []string{"go", "remember"}, second)
+	require.NoError(t, err)
+	assert.Empty(t, names)
 }
 
 func TestTheMemoryTellsTheToolsWhenNothingReachedTheServer(t *testing.T) {
 	unreachable := fmt.Errorf("POST /v1/search: %w: dial", client.ErrUnreachable)
 	c := mocks.NewClient(t)
 	c.EXPECT().Search(mock.Anything, mock.Anything).Return(nil, unreachable)
+	c.EXPECT().ListProjects(mock.Anything, mock.Anything).Return(nil, unreachable)
 	c.EXPECT().Get(mock.Anything, mock.Anything).Return(nil, unreachable)
 	c.EXPECT().Remember(mock.Anything, mock.Anything).Return(nil, unreachable)
 	c.EXPECT().Forget(mock.Anything, mock.Anything).Return(nil, unreachable)
