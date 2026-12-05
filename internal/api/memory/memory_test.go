@@ -280,6 +280,7 @@ func TestRememberAnswersTheCodesOfTheKnowledge(t *testing.T) {
 	for err, want := range map[error]api.Code{
 		knowledge.ErrEmptyStatement: api.InvalidArgument,
 		knowledge.ErrFactNotFound:   api.NotFound,
+		knowledge.ErrFactReplaced:   api.InvalidArgument,
 		assert.AnError:              api.Internal,
 	} {
 		f := newFixture(t)

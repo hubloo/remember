@@ -20,5 +20,9 @@ var Module = fx.Module("api.memory",
 		api.ErrorCode{Err: records.ErrNotFound, Code: api.NotFound, Message: "the memory holds no record of this id"},
 		api.ErrorCode{Err: knowledge.ErrEmptyStatement, Code: api.InvalidArgument, Message: "the statement is empty"},
 		api.ErrorCode{Err: knowledge.ErrFactNotFound, Code: api.NotFound, Message: "the memory holds no fact of this id"},
+		api.ErrorCode{
+			Err: knowledge.ErrFactReplaced, Code: api.InvalidArgument,
+			Message: "the fact it replaces is replaced already: name the fact that replaced it",
+		},
 	),
 )
