@@ -172,17 +172,26 @@ fact that replaced it is the one to name), and nothing is written.
   or produced (the rewrite prompt). Each keeps its id; its document is rewritten in the same unit of
   work, and its vector made again.
 
-| Forgotten       | Rewritten without it                                      |
-| --------------- | --------------------------------------------------------- |
-| journal entry   | the facts it is a source of, the summaries of its session |
-| session summary | the entries of its session                                |
-| thread          | the entries and the summaries of the session that left it |
-| fact            | its sources, and the summaries of their sessions          |
+| Forgotten       | Rewritten without it                                                               |
+| --------------- | ---------------------------------------------------------------------------------- |
+| journal entry   | the facts it is a source of, the summaries of its session                          |
+| journal entry   | the drafts it is a source of with other sources; one it alone came from is deleted |
+| session summary | the entries of its session                                                         |
+| thread          | the entries and the summaries of the session that left it                          |
+| fact            | its sources, and the summaries of their sessions                                   |
 
 - `Forget` answers the id deleted and the ids of the records it rewrites. The work of the rewrite
   keeps the text of the forgotten record until its last rewrite is done, and no read reaches it.
-- A forgotten entry leaves the sources of the facts. A fact a forgotten fact replaced stays
-  replaced, its `replaced_by` 0. A recall the server keeps drops a forgotten record.
+- A forgotten entry leaves the sources of the facts and of the drafts. A draft that waits for its
+  rewrite is not merged until it is done; `Forget` waits for the merge of the person under way, so
+  that no draft is merged as it is forgotten. A fact a forgotten fact replaced stays replaced, its
+  `replaced_by` 0. A recall the server keeps drops a forgotten record.
+- The forgotten text never stays because the model misbehaves. Each run the model fails is a miss:
+  an answer outside its schema, one that leaves out a record or a field of one, a failure of the
+  model other than an outage. At the third miss, below the five failures that set a piece of work
+  aside, the rewrite writes what the last answer rewrote whole, empties the fields of text of the
+  other records, which keep their ids, and drops their documents and vectors, deletes the other
+  drafts, and lets the forgotten text go; it logs their ids alone. _Builder's call_: 3 misses.
 
 ## The index
 
