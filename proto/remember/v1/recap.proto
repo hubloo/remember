@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package remember.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "remember/v1/project.proto";
+
+// RecapService gives a session the recap of its project as it starts.
+service RecapService {
+  // GetRecap returns the recap of a project: what a session that starts in it should know, within
+  // the budget of a recap. The project is in the query (project.key, project.organization,
+  // project.name).
+  rpc GetRecap(GetRecapRequest) returns (GetRecapResponse) {
+    option (google.api.http) = {get: "/v1/recap"};
+  }
+}
+
+// GetRecapRequest asks for the recap of a project.
+message GetRecapRequest {
+  // The project; empty for a session in none, whose recap holds what the memory knows of the
+  // person alone.
+  ProjectRef project = 1;
+}
+
+// GetRecapResponse is the recap of a project.
+message GetRecapResponse {
+  // The recap in Markdown, as the agent reads it; empty while the memory holds nothing for it.
+  string text = 1;
+  // When the server built it: a machine that serves it from its cache when the server does not
+  // answer in time says its age.
+  google.protobuf.Timestamp built_at = 2;
+}
