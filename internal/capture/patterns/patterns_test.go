@@ -127,6 +127,16 @@ func TestRedactOpenAIKeys(t *testing.T) {
 	})
 }
 
+func TestRedactSlackTokens(t *testing.T) {
+	runRedacts(t, []redacts{
+		{"a bot token", "SLACK_BOT_TOKEN=xoxb-" + "1234567890-1234567890123-" + strings.Repeat("a", 24), "SLACK_BOT_TOKEN=[redacted slack token]"},
+		{"a user token", `token: "xoxp-` + strings.Repeat("1", 12) + `-` + strings.Repeat("b", 32) + `"`, `token: "[redacted slack token]"`},
+		{"an app token", "xapp-1-" + strings.Repeat("A1", 20) + " connects", "[redacted slack token] connects"},
+		{"a rotating token", "xoxe.xoxp-1-" + strings.Repeat("c3", 30) + " rotates", "[redacted slack token] rotates"},
+		{"the prefix alone", "tokens start with xoxb-", "tokens start with xoxb-"},
+	})
+}
+
 func TestRedactKeepsTextWithoutSecrets(t *testing.T) {
 	runRedacts(t, []redacts{
 		{"empty", "", ""},
