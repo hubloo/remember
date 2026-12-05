@@ -188,6 +188,13 @@ fact that replaced it is the one to name), and nothing is written.
   rewrite is not merged until it is done; `Forget` waits for the merge of the person under way, so
   that no draft is merged as it is forgotten. A fact a forgotten fact replaced stays replaced, its
   `replaced_by` 0. A recall the server keeps drops a forgotten record.
+- A machine keeps a copy of the answer of a recall in the state of its session, until an action
+  delivers it (the recall, above). Forgetting from that machine, with the tool `remember` or
+  `remember forget`, strikes the record out of every copy the machine keeps, under the lock of the
+  states, whatever the server answered. A copy on another machine can still deliver it: that of a
+  near server only when the server leaves the question of an action without an answer, that of a
+  far one at the next action, and at the latest at the first action of the turn after next. No
+  copy outlives its session.
 - The forgotten text never stays because the model misbehaves. Each run the model fails is a miss:
   an answer outside its schema, one that leaves out a record or a field of one, a failure of the
   model other than an outage. At the third miss, below the five failures that set a piece of work
@@ -326,11 +333,18 @@ it once is the machine's business, which may ask again for an answer it never re
   agent are useful, and none misleads; it helps 20 of the 35 messages a useful entry existed for,
   and stays silent on about 62% of the messages.
 - A model that fails, or answers outside its schema, fails the recall (`FAILED`).
-- The first actions of the agent in the turn ask `GetRecall`, until it is no longer `PENDING`.
-  `READY` is printed as added context, once: the action that takes the recall out of the state of
+- The hook of the message the agent does not wait for asks `GetRecall` until the recall is no
+  longer `PENDING`, and keeps the answer in the state of the session: `READY` with its items, or
+  `EMPTY`, or `FAILED` (config.md, the hooks of setup). A server near enough for the budget of an
+  action is asked by the actions too, whose settled answer counts, the answer kept standing in for
+  a question without one. A server farther is asked by that hook alone: the actions deliver the
+  answer kept, with no call of their own.
+- `READY` is printed as added context, once: the action that takes the recall out of the state of
   its session, under the lock of the states, prints it, whatever the actions the agent runs at
-  once. A recall not delivered by the end of its turn is asked for once more at the first action
-  of the next turn, and printed there under "Memory for the previous message:".
+  once, and the state forgets a recall it delivered. A recall not delivered by the end of its turn
+  is printed at the first action of the next turn that finds it ready, under "Memory for the
+  previous message:": a recall the action asks for itself is asked once more, at the first action
+  of that turn.
 - The machine prints one line per item: its id, its kind (`journal`, `summary`, `thread`, `fact`)
   and its date, with its year when it is not this one, its first line, then its takeaway.
 
