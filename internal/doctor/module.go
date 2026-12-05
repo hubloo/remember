@@ -18,6 +18,7 @@ import (
 const (
 	agentsGroup    = `group:"doctor.agents"`
 	providersGroup = `group:"doctor.providers"`
+	embeddersGroup = `group:"doctor.embedders"`
 )
 
 // AsAgent annotates the constructor of an Agent, for the doctor to check it on the machine.
@@ -29,6 +30,12 @@ func AsAgent(constructor any) any {
 // machine.
 func AsProvider(constructor any) any {
 	return fx.Annotate(constructor, fx.As(new(Provider)), fx.ResultTags(providersGroup))
+}
+
+// AsEmbedder annotates the constructor of an Embedder, for the doctor to check it on the server's
+// machine.
+func AsEmbedder(constructor any) any {
+	return fx.Annotate(constructor, fx.As(new(Embedder)), fx.ResultTags(embeddersGroup))
 }
 
 // Module provides the Checks from the home folder, the Autostart, and the agents and the
