@@ -19,21 +19,19 @@ var reasons = map[agent.EndReason]rememberv1.SessionEndReason{
 }
 
 // sessionEnd queues the end of the session after its turns, then sends the queues: the end reaches
-// the server once every turn before it did, by this hook or a later one. It queues no turn: the end
-// of the last turn did. A session without a turn ends with nothing queued.
+// the server once every turn before it did, by this hook or a later one. The last turn is queued
+// first when no hook queued it, interrupted by the user; a session without a turn ends with
+// nothing queued.
 func (h *Hooks) sessionEnd(ctx context.Context, r *run, _ io.Writer) error {
 	s, err := h.readState(r.event.SessionID)
 	if err != nil {
 		r.warn(err, "read the state")
 	}
 	count := s.Turn
-	if count == 0 {
-		// A session whose hooks kept no state, such as one that began before Remember was set up.
-		if turn, err := h.agent.LastTurn(ctx, r.event); err == nil {
-			count = turn.Index
-		} else if !errors.Is(err, agent.ErrNoTurn) {
-			r.warn(err, "read the turn")
-		}
+	if count == 0 || s.Queued < count {
+		// The transcript tells the last turn of a session whose hooks kept no state, such as one
+		// that began before Remember was set up, or whose last turn ended without its hook.
+		count = h.queueLast(ctx, r, s)
 	}
 	r.note(func(c zerolog.Context) zerolog.Context { return c.Int("turns", count) })
 	if count == 0 {
@@ -63,4 +61,24 @@ func (h *Hooks) sessionEnd(ctx context.Context, r *run, _ io.Writer) error {
 	}
 	h.send(ctx, r, r.event.SessionID)
 	return nil
+}
+
+// queueLast reads the last turn of the session from its transcript, queues it when no hook queued
+// it, and returns its place, the number of turns of the session; s.Turn when the transcript does
+// not tell.
+func (h *Hooks) queueLast(ctx context.Context, r *run, s state) int {
+	turn, err := h.agent.LastTurn(ctx, r.event)
+	if err != nil {
+		if !errors.Is(err, agent.ErrNoTurn) {
+			r.warn(err, "read the turn")
+		}
+		return s.Turn
+	}
+	if turn.Index > s.Queued {
+		r.note(func(c zerolog.Context) zerolog.Context { return c.Int("interrupted", turn.Index) })
+		if err := h.queueTurn(ctx, r, turn); err != nil {
+			r.warn(err, "queue the last turn")
+		}
+	}
+	return turn.Index
 }

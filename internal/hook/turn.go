@@ -33,7 +33,7 @@ func (h *Hooks) turnEnd(ctx context.Context, r *run, _ io.Writer) error {
 	return nil
 }
 
-// queueTurn queues the trace of turn, and keeps its place in the state of the session. A trace
+// queueTurn queues the trace of turn, and keeps in the state of the session that it did. A trace
 // built is queued even once the budget of the hook ran out building it, appendBudget more at most:
 // a turn read is never lost to the time its hook took.
 func (h *Hooks) queueTurn(ctx context.Context, r *run, turn agent.Turn) error {
@@ -49,10 +49,10 @@ func (h *Hooks) queueTurn(ctx context.Context, r *run, turn agent.Turn) error {
 		return fmt.Errorf("queue the turn: %w", err)
 	}
 	err = h.updateState(queue, r.event.SessionID, func(s *state) bool {
-		if s.Turn >= turn.Index {
+		if s.Turn >= turn.Index && s.Queued >= turn.Index {
 			return false
 		}
-		s.Turn = turn.Index
+		s.Turn, s.Queued = max(s.Turn, turn.Index), max(s.Queued, turn.Index)
 		return true
 	})
 	if err != nil {

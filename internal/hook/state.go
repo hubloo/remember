@@ -27,13 +27,15 @@ const lockRetry = 2 * time.Millisecond
 const lockFile = ".lock"
 
 // state is what the hooks of a session leave for its next ones: the project of its folder, the
-// last turn its user started, and the recalls still to deliver.
+// last turn its user started and the last one queued, and the recalls still to deliver.
 type state struct {
 	// Folder is the folder Project was read from.
 	Folder  string           `json:"folder,omitempty"`
 	Project *project.Project `json:"project,omitempty"`
-	// Turn is the index of the last turn of the session a hook saw.
-	Turn int `json:"turn,omitempty"`
+	// Turn is the index of the last turn of the session a hook saw, Queued that of the last one
+	// queued: a turn the user interrupted ends without the hook that queues it.
+	Turn   int `json:"turn,omitempty"`
+	Queued int `json:"queued,omitempty"`
 	// Recalls are the turns whose recall was started and is not delivered yet, oldest first.
 	Recalls []pendingRecall `json:"recalls,omitempty"`
 }

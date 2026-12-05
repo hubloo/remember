@@ -102,8 +102,9 @@ turns past the first 100 of a request are in neither list, sent again with the n
 - **The hooks of the agent** (`remember hook <moment>`): the start of a session reads the recap;
   the message of the user starts its recall; each action of the agent asks for the recall of the
   turn until it is no longer pending; the end of a turn sends the queue of the session to
-  `POST /v1/turns`; the end of a session, once the server accepted all its turns, ends it. A hook
-  also sends the queues other sessions of the machine left, then their end.
+  `POST /v1/turns`; the end of a session, once the server accepted all its turns, ends it. A turn
+  the user interrupted, which ends without its hook, is queued by the next message, or by the end
+  of the session. A hook also sends the queues other sessions of the machine left, then their end.
 - **The MCP server of a session** (`remember mcp`): its tools `search` and `get` call the routes
   of the same names; `remember` calls `POST /v1/remember`, or `POST /v1/forget` to forget. A
   search in a project the memory does not know lists the projects from `GET /v1/projects`.
