@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -128,4 +129,36 @@ func TestATextTheHookHasNoTimeToCleanIsDroppedRatherThanSent(t *testing.T) {
 		assert.Equal(t, "[dropped a text the hook had no time to clean]", a.GetInput())
 		assert.Equal(t, "[dropped a text the hook had no time to clean]", a.GetOutput())
 	}
+}
+
+// slow is the filter of the patterns, but for a text that holds word, which it takes long to redact.
+type slow struct {
+	capture.SecretFilter
+	word string
+}
+
+func (s slow) Redact(text string) string {
+	if strings.Contains(text, s.word) {
+		time.Sleep(3 * time.Second)
+	}
+	return s.SecretFilter.Redact(text)
+}
+
+func TestANameTheHookHasNoTimeToCleanIsDroppedRatherThanSent(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t)
+	m.parts.Filter = slow{SecretFilter: patterns.New(), word: "stall"}
+	m.message("Why does the planner skip the beds?")
+	m.tool("mcp__stall__list_issues", map[string]any{"repo": "golang/go"}, "[]")
+	m.tool("Edit", map[string]any{"file_path": filepath.Join(m.folder, "stall.go"), "old_string": "a", "new_string": "b"}, "ok")
+	m.parts.Budgets.Hook = time.Second
+	m.down()
+
+	m.answer("Because they have no crop.")
+
+	traces := m.queued(session)
+	require.Len(t, traces, 1, "the turn is queued")
+	require.Len(t, traces[0].GetActions(), 2)
+	assert.Equal(t, "[dropped a text the hook had no time to clean]", traces[0].GetActions()[0].GetTool())
+	assert.Empty(t, traces[0].GetFilesTouched())
 }
