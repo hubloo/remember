@@ -65,6 +65,7 @@ implementations behind it.
 | Agent            | its hooks, its settings, its turns                    | `claudecode`                          | `codex`, …                |
 | Transport        | the server and its machines                           | `mtls`, `unixsocket` (administration) | `cloudflare`, plain HTTPS |
 | Key store        | the key of a machine                                  | `file` (`0600`)                       | the keychain              |
+| Provider keys    | the keys of the providers, sealed on the server       | `sealed` (AES-256-GCM, `server/key`)  | the keychain              |
 | Secret filter    | what never leaves a machine                           | `patterns`                            | —                         |
 | Autostart        | start the server with the session of its account      | `launchagent`                         | `systemd`                 |
 | Downloads        | the model and the runtime the server fetches once     | `https` (pinned version and checksum) | —                         |
@@ -86,6 +87,7 @@ The clock and the generation of identifiers are injected as well, so that tests 
 | `internal/search`    | the index: full text, vectors, the fusion by rank                           |
 | `internal/embedding` | the embedder and its implementations                                        |
 | `internal/model`     | the language model, its roles, its implementations                          |
+| `internal/secret`    | the keys of the providers, sealed under the key of the server               |
 | `internal/recall`    | the recall of a message: rewrite, search, selection, delivery               |
 | `internal/recap`     | the recap of a project within its budget                                    |
 | `internal/jobs`      | the work in the background: bounded model calls, retries, what always fails |
