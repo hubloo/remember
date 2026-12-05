@@ -14,10 +14,11 @@ import (
 	"github.com/hubloo/remember/internal/transport"
 )
 
-// People is the people domain as the server assembles it: the pairing of the administration, and
-// the machines of the transports.
+// People is the people domain as the server assembles it: the pairing and the directory of the
+// administration, and the machines of the transports.
 type People interface {
 	Pairing
+	Directory
 	transport.Machines
 	// EnsureOwner makes the owner, a person named after the account of the server, and the server's
 	// own machine, unless the server made them already: the server calls it as it starts, once its
