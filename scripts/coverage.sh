@@ -4,14 +4,14 @@
 set -euo pipefail
 
 threshold=90
-# The contract suites, run by the tests of each implementation, as <domain>/<domain>test under
-# internal/. A new suite is added here and in docs/conventions/testing.md.
-suites=()
+# The files of the contract suites, run by the tests of each implementation, under internal/: a fake
+# or a helper beside them counts. A new suite is added here and in docs/conventions/testing.md.
+suites=(secret/secrettest/secrettest.go)
 
 excluded='^github\.com/hubloo/remember/main\.go:|/mocks/|/gen/'
 # The bash of macOS, 3.2, refuses "${suites[@]}" on an empty list under set -u.
 for suite in ${suites[@]+"${suites[@]}"}; do
-  excluded+="|/internal/${suite}/[^/]+\\.go:"
+  excluded+="|/internal/${suite//./\\.}:"
 done
 
 go test -race -covermode=atomic -coverprofile=coverage.out.raw ./...
