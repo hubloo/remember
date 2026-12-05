@@ -99,6 +99,7 @@ How the domains of the memory work together, from a turn trace to a recall, is i
 | `internal/knowledge` | the facts, their level, merging and contradictions; forgetting any record   |
 | `internal/search`    | the index: full text, vectors, the fusion by rank                           |
 | `internal/embedding` | the embedder and its implementations                                        |
+| `internal/download`  | the files the server fetches once, each checked against its pin             |
 | `internal/model`     | the language model, its roles, its implementations                          |
 | `internal/secret`    | the keys of the providers, sealed under the key of the server               |
 | `internal/recall`    | the recall of a message: rewrite, search, selection, delivery               |
