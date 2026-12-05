@@ -22,6 +22,9 @@ import (
 
 	"go.uber.org/fx"
 
+	"github.com/hubloo/remember/internal/agent"
+	agentclaudecode "github.com/hubloo/remember/internal/agent/claudecode"
+	rememberconfig "github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/internal/doctor"
 	modelclaude "github.com/hubloo/remember/internal/model/claudecode"
 	"github.com/hubloo/remember/pkg/kit/config"
@@ -103,6 +106,21 @@ func (c claudeCode) FindInstalled(ctx context.Context) (doctor.Program, error) {
 		return doctor.Program{}, fmt.Errorf("find %s: %w", command, err)
 	}
 	return readVersion(ctx, program)
+}
+
+// Status reads how Remember stands in the settings of Claude Code the user runs: those of
+// CLAUDE_CONFIG_DIR when it is set, else ~/.claude, as `remember setup` changes them. It reads them
+// alone, without the record of setup, which knows the programs of Remember by their name then.
+func (claudeCode) Status(ctx context.Context) (agent.Status, error) {
+	agents, err := rememberconfig.LoadAgents()
+	if err != nil {
+		return agent.Status{}, err //nolint:wrapcheck // the error names the variable
+	}
+	home, err := config.Home()
+	if err != nil {
+		return agent.Status{}, fmt.Errorf("find the home folder: %w", err)
+	}
+	return agentclaudecode.New(agent.Folders{Home: home, Config: agents.ClaudeCode}).Status(ctx) //nolint:wrapcheck // the status names its files
 }
 
 // readVersion returns program with the version `claude --version` prints.

@@ -15,6 +15,7 @@ import (
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 
+	"github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/internal/doctor"
 	"github.com/hubloo/remember/internal/doctor/claudecode"
 	modelclaude "github.com/hubloo/remember/internal/model/claudecode"
@@ -333,4 +334,44 @@ func TestModuleGivesClaudeCodeToTheDoctor(t *testing.T) {
 	require.Len(t, providers, 1)
 	assert.Equal(t, "claude-code", agents[0].Name())
 	assert.Equal(t, "claude-code", providers[0].Type())
+}
+
+func TestStatusReadsTheSettingsOfTheFolderInUse(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	moved := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", moved)
+	settings := filepath.Join(moved, "settings.json")
+	require.NoError(t, os.WriteFile(settings, []byte(`{"autoMemoryEnabled": false, "hooks": {"Stop": [{"hooks": [`+
+		`{"type": "command", "command": "/opt/remember/bin/remember hook turn-end"}]}]}}`), 0o600))
+
+	status, err := claudecode.NewAgent().Status(t.Context())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"/opt/remember/bin/remember"}, status.Programs)
+	assert.True(t, status.MemoryOff)
+	assert.False(t, status.Server)
+	assert.Equal(t, settings, status.Files[0])
+}
+
+func TestStatusReadsTheSettingsOfTheHomeFolderByDefault(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+
+	status, err := claudecode.NewAgent().Status(t.Context())
+
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(home, ".claude", "settings.json"), status.Files[0])
+	assert.Empty(t, status.Programs)
+	entries, err := os.ReadDir(home)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "nothing made")
+}
+
+func TestStatusRefusesAFolderThatIsNotAbsolute(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", "claude")
+
+	_, err := claudecode.NewAgent().Status(t.Context())
+
+	require.ErrorIs(t, err, config.ErrInvalidAgentFolder)
 }

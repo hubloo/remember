@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/hubloo/remember/internal/agent"
 	"github.com/hubloo/remember/internal/jobs"
 )
 
@@ -96,6 +97,9 @@ type Agent interface {
 	// or in the PATH of the doctor when path is empty, and reads its version: ErrNotInstalled when
 	// none of them holds it.
 	Find(ctx context.Context, path string) (Program, error)
+	// Status tells how Remember stands in the settings of the agent the user runs, as `remember
+	// setup` changes them, reading alone.
+	Status(ctx context.Context) (agent.Status, error)
 }
 
 // Login is how the program of a provider authenticates for the account that runs it.
