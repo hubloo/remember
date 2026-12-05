@@ -260,3 +260,30 @@ func TestTheDataOfASecretALongMessageHoldsNeverReachesTheRecall(t *testing.T) {
 
 	m.recalledNone(dsn)
 }
+
+func TestAKeyALogKeepsLineByLineNeverReachesTheServer(t *testing.T) {
+	t.Parallel()
+	lines := base64Lines(17, 12)
+	key := append(append([]string{"-----BEGIN " + "RSA PRIVATE KEY-----"}, lines...), "-----END "+"RSA PRIVATE KEY-----")
+	var entries, mixed []any
+	for i, l := range key {
+		entries = append(entries, map[string]any{"level": "info", "line": l})
+		mixed = append(mixed, l, i)
+	}
+	for name, value := range map[string]any{"objects": entries, "a list of lines and numbers": mixed} {
+		output, err := json.Marshal(value)
+		require.NoError(t, err)
+		for filter, f := range map[string]capture.SecretFilter{"the patterns": patterns.New(), "a filter that reads no escape": literal{}} {
+			t.Run(name+" through "+filter, func(t *testing.T) {
+				m := newMachine(t)
+				m.parts.Filter = f
+				m.message("What did the deploy log?")
+				m.tool("Bash", map[string]any{"command": "cat deploy.json"}, string(output))
+
+				m.answer("A key.")
+
+				m.sentNone(prefixes(lines)...)
+			})
+		}
+	}
+}
