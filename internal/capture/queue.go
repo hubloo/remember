@@ -11,7 +11,7 @@ var (
 	// ErrInvalidSession is returned for a session whose id cannot name a queue (CheckSession).
 	ErrInvalidSession = errors.New("INVALID_SESSION")
 	// ErrNotPending is returned by Confirm for more records than its batch holds, or for a batch
-	// whose positions do not match its records.
+	// whose positions do not match its records, one each, in the order of the queue.
 	ErrNotPending = errors.New("NOT_PENDING")
 )
 

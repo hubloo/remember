@@ -703,3 +703,20 @@ func TestTheQueueRefusesALinkInPlaceOfTheFolder(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, entries)
 }
+
+func TestConfirmRefusesABatchWhosePositionsDoNotIncrease(t *testing.T) {
+	q := queueIn(queueDir(t))
+	appendAll(t, q, "first", "second", "third")
+	b := batch(t, q)
+	for name, positions := range map[string][]int64{
+		"swapped":  {b.Positions[1], b.Positions[0], b.Positions[2]},
+		"repeated": {b.Positions[0], b.Positions[0], b.Positions[2]},
+		"zero":     {0, b.Positions[1], b.Positions[2]},
+	} {
+		tampered := b
+		tampered.Positions = positions
+
+		require.ErrorIs(t, q.Confirm(t.Context(), tampered, 2), capture.ErrNotPending, name)
+	}
+	assert.Equal(t, []string{"first", "second", "third"}, pending(t, q))
+}
