@@ -458,6 +458,31 @@ func TestRedactArmoredKeysCut(t *testing.T) {
 	})
 }
 
+func TestRedactKeysCutWhoseLastLineIsShort(t *testing.T) {
+	end := "-----END " + "RSA PRIVATE KEY-----"
+	first, second := strings.Repeat("Mk3y", 16), strings.Repeat("Bod7", 16)
+	key := armoredKey()
+	var cases []redacts
+	for _, short := range []string{"Zq9W", "Zq9WvX4u", "Zq9WvX4uR2tP"} {
+		cases = append(cases,
+			redacts{
+				fmt.Sprintf("a tail ended by %d characters", len(short)),
+				"$ tail -n 4 key.pem\n" + first + "\n" + second + "\n" + short + "\n" + end + "\n",
+				"$ tail -n 4 key.pem\n[redacted private key]\n",
+			},
+			redacts{
+				fmt.Sprintf("an armor ended by %d characters", len(short)),
+				"$ tail -n 6 key.asc\n" + strings.Join(key[14:17], "\n") + "\n" + short + "\n" + key[18] + "\n" + key[19] + "\n",
+				"$ tail -n 6 key.asc\n[redacted private key]\n",
+			},
+		)
+	}
+	runRedacts(t, append(cases,
+		redacts{"a word before an end alone", "done\n" + end, "done\n" + end},
+		redacts{"a word and a blank line before an end alone", "notes\n\ndone\n" + end, "notes\n\ndone\n" + end},
+	))
+}
+
 func TestRedactAKeyInBase64OverLines(t *testing.T) {
 	encoded := base64.StdEncoding.EncodeToString([]byte(rsaKey))
 	wrap := func(width int) []string {
@@ -485,6 +510,17 @@ func TestRedactAKeyInBase64OverLines(t *testing.T) {
 		{"the second line of base64 numbered by cat -n", "$ base64 key.pem | cat -n\n" + catN, gnu[1]},
 		{"the third line of base64 numbered by a read", read, gnu[2]},
 		{"the second line of indented base64", "data:\n  tls.key: |\n" + indented, gnu[1]},
+	})
+}
+
+func TestLinesOfKeysAreQuick(t *testing.T) {
+	line, end := strings.Repeat("A", 64), "-----END "+"RSA PRIVATE KEY-----"
+	runQuick(t, []quick{
+		{"short lines before last lines", repeated("Zq9W\n" + end + "\n")},
+		{"short lines before one last line", repeated("Zq9W\n") + end},
+		{"keys ended by a short line", repeated(line + "\nZq9W\n" + end + "\n")},
+		{"one key of numbered lines in base64", "LS0tLS1CRUdJTi" + line + "\n" + repeated("     1\t"+line+"\n")},
+		{"first lines in base64 before numbers", repeated("LS0tLS1CRUdJTi" + line[:16] + "\n     1\t")},
 	})
 }
 
