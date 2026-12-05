@@ -16,6 +16,7 @@ import (
 
 	"github.com/ncruces/go-sqlite3"
 	"github.com/ncruces/go-sqlite3/driver"
+	"github.com/ncruces/go-sqlite3/ext/fts5"
 )
 
 // busyTimeout is how long a write waits for the write lock another one holds, unless its context
@@ -90,7 +91,8 @@ func connect(path string) (*sql.DB, error) {
 	return db, nil
 }
 
-// setUp sets up a new connection to the database at path.
+// setUp sets up a new connection to the database at path, and gives it FTS5, which the full-text
+// index of the memory is made of.
 //
 // synchronous = FULL syncs the WAL on every commit: with NORMAL, a power loss may undo the last
 // commits, and an identifier the server gave would be given again to another record. secure_delete
@@ -109,5 +111,8 @@ func setUp(c *sqlite3.Conn, path string) error {
 	if err := c.Exec("SELECT count(*) FROM sqlite_schema"); err != nil {
 		return fmt.Errorf("open the WAL: %w", err)
 	}
-	return restrict(path)
+	if err := restrict(path); err != nil {
+		return err
+	}
+	return fts5.Register(c) //nolint:wrapcheck // registers a module, which only fails out of memory
 }
