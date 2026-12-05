@@ -1,6 +1,8 @@
 package config
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -28,9 +30,9 @@ func LoadFile[T any](path string) (T, error) {
 	if err != nil {
 		return cfg, fmt.Errorf("read the configuration file: %w", err)
 	}
-	if err := decode(data, &cfg); err != nil {
+	if err := decode(path, data, &cfg); err != nil {
 		var zero T
-		return zero, fmt.Errorf("%w: %s: %w", ErrInvalidFile, path, err)
+		return zero, invalid(path, err)
 	}
 	return cfg, nil
 }
@@ -40,18 +42,18 @@ func LoadFile[T any](path string) (T, error) {
 // and its column. Nothing, or nothing but comments, gives the zero T.
 func Parse[T any](data []byte) (T, error) {
 	var cfg T
-	if err := decode(data, &cfg); err != nil {
+	if err := decode("", data, &cfg); err != nil {
 		var zero T
-		return zero, fmt.Errorf("%w: %w", ErrInvalidFile, err)
+		return zero, invalid("", err)
 	}
 	return cfg, nil
 }
 
-// decode reads one YAML document into v. It refuses tags (!!map), on which the decoder panics
+// decode reads one YAML document of the file at path, empty for none, into v. It refuses tags (!!map), on which the decoder panics
 // where it expects another kind of node, and aliases, which a part of the file kept as written
 // could not resolve once apart from their anchor; a panic of the decoder on any other file is an
 // invalid file too, never a crash.
-func decode(data []byte, v any) (err error) {
+func decode(path string, data []byte, v any) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("the file cannot be read: %v", r)
@@ -82,15 +84,35 @@ func decode(data []byte, v any) (err error) {
 			return fmt.Errorf("[%d:%d] %s: a configuration file takes no %s", at.Position.Line, at.Position.Column, at.Value, kind.name)
 		}
 	}
-	return decodeNode(body, v)
+	return decodeNode(path, body, v)
 }
 
-// decodeNode reads node into v strictly: a key no field of v takes is an error.
-func decodeNode(node ast.Node, v any) error {
-	if err := yaml.NodeToValue(node, v, yaml.DisallowUnknownField()); err != nil {
+// pathKey holds, in the context of the decoder, the path of the file it reads.
+type pathKey struct{}
+
+// decodeNode reads node of the file at path into v strictly: a key no field of v takes is an
+// error. The settings it meets keep path, for their errors to say which file they are written in.
+func decodeNode(path string, node ast.Node, v any) error {
+	ctx := context.WithValue(context.Background(), pathKey{}, path)
+	if err := yaml.NewDecoder(bytes.NewReader(nil), yaml.DisallowUnknownField()).DecodeFromNodeContext(ctx, node, v); err != nil {
 		return formatted(err)
 	}
 	return nil
+}
+
+// pathOf is the path of the file the decoder of ctx reads, empty for none.
+func pathOf(ctx context.Context) string {
+	path, _ := ctx.Value(pathKey{}).(string)
+	return path
+}
+
+// invalid is err, from the file at path, as an ErrInvalidFile that says which file when there is
+// one.
+func invalid(path string, err error) error {
+	if path == "" {
+		return fmt.Errorf("%w: %w", ErrInvalidFile, err)
+	}
+	return fmt.Errorf("%w: %s: %w", ErrInvalidFile, path, err)
 }
 
 // formatted is err as [line:column] and its message, without the lines of the file around it.
