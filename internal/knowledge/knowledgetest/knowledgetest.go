@@ -21,8 +21,8 @@ import (
 var errFailure = errors.New("failure")
 
 // Subject is the repositories under test, each bound to a unit of work of Store, which is new and
-// empty but for two people it knows, Owner and Other. RunFacts reads Facts alone, RunDrafts Drafts
-// and Ledger, RunRewrites Rewrites and Ledger.
+// empty but for two people it knows, Owner and Other. RunFacts reads Facts alone, RunDrafts Drafts,
+// Rewrites and Ledger, RunRewrites Rewrites and Ledger.
 type Subject struct {
 	Store    store.Store
 	Facts    store.Repository[knowledge.Facts]
@@ -484,6 +484,47 @@ func RunDrafts(t *testing.T, open func(t *testing.T) Subject) {
 		require.ErrorIs(t, err, knowledge.ErrDraftNotFound)
 	})
 
+	t.Run("finds the drafts an entry is a source of, those of the person alone", func(t *testing.T) {
+		s := open(t)
+		alone := addDraft(t, s, s.Owner, draft("This source alone."))
+		other := draft("Another source.")
+		other.Sources = []int64{91003}
+		addDraft(t, s, s.Owner, other)
+		both := draft("Both sources.")
+		both.Sources = []int64{91003, 91002}
+		withBoth := addDraft(t, s, s.Owner, both)
+		addDraft(t, s, s.Other, draft("Someone else's."))
+
+		var found []int64
+		require.NoError(t, s.Store.Read(t.Context(), func(ctx context.Context, tx store.Tx) error {
+			var err error
+			found, err = s.Drafts(tx).SourcedBy(ctx, s.Owner, 91002)
+			return err
+		}))
+
+		assert.Equal(t, []int64{alone, withBoth}, found)
+	})
+
+	t.Run("rewrites the statement and the why of a draft, and nothing else", func(t *testing.T) {
+		s := open(t)
+		id := addDraft(t, s, s.Owner, draft("Every repository signs its commits with a key of the laptop."))
+
+		var others error
+		write(t, s, func(ctx context.Context, tx store.Tx) {
+			require.NoError(t, s.Drafts(tx).Update(ctx, s.Owner, knowledge.Draft{
+				ID: id, Statement: "Every repository signs its commits.", Nature: records.NaturePointer,
+			}))
+			others = s.Drafts(tx).Update(ctx, s.Other, knowledge.Draft{ID: id, Statement: "Theirs."})
+		})
+
+		require.ErrorIs(t, others, knowledge.ErrDraftNotFound)
+		want := draft("Every repository signs its commits.")
+		want.ID, want.Why = id, ""
+		got, err := getDraft(t, s, s.Owner, id)
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
+	})
+
 	t.Run("drops a forgotten entry from the sources of the drafts of the person", func(t *testing.T) {
 		s := open(t)
 		mine := addDraft(t, s, s.Owner, draft("Every repository signs its commits."))
@@ -559,6 +600,32 @@ func RunDrafts(t *testing.T, open func(t *testing.T) Subject) {
 		assert.Equal(t, []records.Job{retried}, due)
 	})
 
+	t.Run("leaves out the drafts a rewrite of their person holds", func(t *testing.T) {
+		s := open(t)
+		held := addDraft(t, s, s.Owner, draft("Held."))
+		free := addDraft(t, s, s.Owner, draft("Free."))
+		theirs := addDraft(t, s, s.Other, draft("Theirs."))
+		write(t, s, func(ctx context.Context, tx store.Tx) {
+			for person, drafts := range map[int64][]int64{s.Owner: {held}, s.Other: {free}} {
+				_, err := s.Rewrites(tx).Add(ctx, person, knowledge.Rewrite{
+					Forgotten: records.Text{ID: 91002, Kind: store.KindJournalEntry, Fields: map[string]string{}},
+					Drafts:    drafts,
+				})
+				require.NoError(t, err)
+			}
+		})
+
+		var due []records.Job
+		require.NoError(t, s.Store.Read(t.Context(), func(ctx context.Context, tx store.Tx) error {
+			var err error
+			due, err = s.Drafts(tx).Due(ctx, 10)
+			return err
+		}))
+
+		assert.Equal(t, []records.Job{{Person: s.Owner, ID: free}, {Person: s.Other, ID: theirs}}, due,
+			"a rewrite holds the drafts of its person alone")
+	})
+
 	t.Run("gives a new row to each draft, never that of a draft merged", func(t *testing.T) {
 		s := open(t)
 		merged := addDraft(t, s, s.Owner, draft("Merged."))
@@ -604,7 +671,18 @@ func RunRewrites(t *testing.T, open func(t *testing.T) Subject) {
 				Fields:  map[string]string{records.FieldLine: "Moved the socket.", records.FieldWhy: "It was in /tmp."},
 			},
 			Records: []int64{88123, 91010},
+			Drafts:  []int64{3, 7},
 		}
+	}
+	holds := func(t *testing.T, s Subject, person, draft int64) bool {
+		t.Helper()
+		var held bool
+		require.NoError(t, s.Store.Read(t.Context(), func(ctx context.Context, tx store.Tx) error {
+			var err error
+			held, err = s.Rewrites(tx).Holds(ctx, person, draft)
+			return err
+		}))
+		return held
 	}
 
 	t.Run("keeps a rewrite and the text of its forgotten record, and reads them back", func(t *testing.T) {
@@ -632,6 +710,43 @@ func RunRewrites(t *testing.T, open func(t *testing.T) Subject) {
 		got, err := getRewrite(t, s, s.Owner, w.ID)
 		require.NoError(t, err)
 		assert.Equal(t, w, got)
+	})
+
+	t.Run("tells the drafts a rewrite of the person holds, until it is done", func(t *testing.T) {
+		s := open(t)
+		id := addRewrite(t, s, s.Owner, rewrite())
+
+		assert.True(t, holds(t, s, s.Owner, 3))
+		assert.True(t, holds(t, s, s.Owner, 7))
+		assert.False(t, holds(t, s, s.Owner, 5))
+		assert.False(t, holds(t, s, s.Other, 3), "a rewrite holds the drafts of its person alone")
+		write(t, s, func(ctx context.Context, tx store.Tx) {
+			require.NoError(t, s.Rewrites(tx).Delete(ctx, s.Owner, id))
+		})
+		assert.False(t, holds(t, s, s.Owner, 3))
+	})
+
+	t.Run("counts the misses of a rewrite, which it reads back", func(t *testing.T) {
+		s := open(t)
+		id := addRewrite(t, s, s.Owner, rewrite())
+
+		var first, second int
+		var others error
+		write(t, s, func(ctx context.Context, tx store.Tx) {
+			var err error
+			first, err = s.Rewrites(tx).Miss(ctx, s.Owner, id)
+			require.NoError(t, err)
+			second, err = s.Rewrites(tx).Miss(ctx, s.Owner, id)
+			require.NoError(t, err)
+			_, others = s.Rewrites(tx).Miss(ctx, s.Other, id)
+		})
+
+		assert.Equal(t, 1, first)
+		assert.Equal(t, 2, second)
+		require.ErrorIs(t, others, knowledge.ErrRewriteNotFound)
+		got, err := getRewrite(t, s, s.Owner, id)
+		require.NoError(t, err)
+		assert.Equal(t, 2, got.Misses)
 	})
 
 	t.Run("gives no rewrite of another person", func(t *testing.T) {
