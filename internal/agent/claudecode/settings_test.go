@@ -557,10 +557,51 @@ func TestRemovingWithoutTheRecordRemovesWhatIsRemembers(t *testing.T) {
 
 	change := h.remove(t)
 
-	assert.Equal(t, agent.Change{Files: []string{h.settings, h.config}}, change)
+	assert.Equal(t, agent.Change{
+		Files: []string{h.settings, h.config},
+		Left:  []string{"autoMemoryEnabled", "env.CLAUDE_CODE_DISABLE_AUTO_MEMORY"},
+	}, change)
 	assert.JSONEq(t, `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}, "autoMemoryEnabled": false, `+
 		`"env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}}`, read(t, h.settings))
 	assert.Empty(t, servers(t, h.config))
+}
+
+func TestRemovingWithoutTheRecordNamesOnlyTheMemoryOffItLeaves(t *testing.T) {
+	h := newHome(t)
+	h.setup(t, program)
+	require.NoError(t, os.RemoveAll(h.folders.State))
+	write(t, h.settings, strings.Replace(read(t, h.settings), `"autoMemoryEnabled": false`, `"autoMemoryEnabled": true`, 1))
+
+	change := h.remove(t)
+
+	assert.Equal(t, []string{"env.CLAUDE_CODE_DISABLE_AUTO_MEMORY"}, change.Left)
+}
+
+func TestRemovingWithoutTheRecordRefusesAnEnvThatIsNotAnObject(t *testing.T) {
+	h := newHome(t)
+	h.setup(t, program)
+	require.NoError(t, os.RemoveAll(h.folders.State))
+	settings := strings.Replace(read(t, h.settings), `{
+    "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"
+  }`, `"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1"`, 1)
+	write(t, h.settings, settings)
+
+	_, err := h.agent.Remove(t.Context())
+
+	require.ErrorIs(t, err, agent.ErrInvalidSettings)
+	assert.Equal(t, settings, read(t, h.settings)) //nolint:testifylint // the bytes: nothing moved
+}
+
+func TestRemovingWhereRememberIsNotNamesNoMemory(t *testing.T) {
+	h := newHome(t)
+	const settings = `{"autoMemoryEnabled": false, "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}}`
+	write(t, h.settings, settings)
+
+	change := h.remove(t)
+
+	assert.False(t, change.Changed())
+	assert.Empty(t, change.Left, "the memory off is the user's")
+	assert.Equal(t, settings, read(t, h.settings)) //nolint:testifylint // the bytes: nothing moved
 }
 
 func TestRemovingForgetsWhatSetupChanged(t *testing.T) {

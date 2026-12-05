@@ -181,8 +181,14 @@ func (c *claudeCode) Remove(ctx context.Context) (agent.Change, error) {
 	if !found {
 		// Without the record of Setup, what Remember made is what held its own and holds nothing
 		// more once they are gone: its hooks and their lists. The memory is left as it is, since
-		// nothing says what it was.
+		// nothing says what it was, and named when Remember was there.
 		rec.Created = touched
+	}
+	var left []string
+	if !found && (f.settings.dirty || unregister) {
+		if left, err = memoryLeft(f.settings); err != nil {
+			return agent.Change{}, err
+		}
 	}
 	for _, s := range rec.Keys {
 		if err := s.restore(f.settings); err != nil {
@@ -210,7 +216,7 @@ func (c *claudeCode) Remove(ctx context.Context) (agent.Change, error) {
 		}
 		written = append(written, f.config.name)
 	}
-	return agent.Change{Files: written}, c.deleteRecord()
+	return agent.Change{Files: written, Left: left}, c.deleteRecord()
 }
 
 // server is the MCP server of Remember: the program, which serves the tools of the session on its

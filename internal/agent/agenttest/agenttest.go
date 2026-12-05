@@ -244,6 +244,7 @@ func Run(t *testing.T, newAgent agent.New, samples Samples) {
 		require.NoError(t, err)
 
 		assert.True(t, first.Changed())
+		assert.Empty(t, first.Left, "the record says what the memory was")
 		assert.False(t, second.Changed(), "it wrote %v again", second.Files)
 		assert.Equal(t, before, snapshot(t, folders.Home))
 	})
