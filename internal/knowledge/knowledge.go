@@ -48,6 +48,16 @@ var (
 // Candidates is how many facts of its place the merging of a new fact compares it with, at most.
 const Candidates = 5
 
+const (
+	// MergeWorkName names the work in the background that merges the drafts, and the attempts of
+	// its items, which Drafts.Due reads: the end of a session wakes it once its drafts are kept.
+	MergeWorkName = "knowledge.merge"
+	// RewriteWorkName names the work in the background that rewrites the records a forgotten
+	// record came from or produced, and the attempts of its items, which Rewrites.Due reads:
+	// Forget wakes it.
+	RewriteWorkName = "knowledge.rewrite"
+)
+
 // Fact is something worth knowing in later sessions.
 type Fact struct {
 	// ID is its id in the sequence of the records; 0 for a fact not written yet.
