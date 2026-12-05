@@ -160,3 +160,18 @@ func TestRedactThePasswordsOfArgumentArrays(t *testing.T) {
 	}
 	runRedacts(t, cases)
 }
+
+func TestRedactTheBodyOfASecretOfGitHub(t *testing.T) {
+	runLeaks(t, []leak{
+		{"a quoted body", `gh secret set API_TOKEN --body "t0ken-fake-value"`, "t0ken-fake-value"},
+		{"a short flag", "gh secret set API_TOKEN -b t0ken-fake-value", "t0ken-fake-value"},
+		{"a tab after gh", "gh\tsecret set API_TOKEN --body t0ken-fake-value", "t0ken-fake-value"},
+		{"an equal sign", `gh secret set DEPLOY_KEY --body="k3y-fake-value"`, "k3y-fake-value"},
+		{"a name that says nothing", "gh secret set DATABASE_URL --repo someone/app --body 'p0stgres-fake-url'", "p0stgres-fake-url"},
+		{"a repository before the command", "gh --repo cli/cli secret set DATABASE_URL --body p0stgresFakeUrl", "p0stgresFakeUrl"},
+		{"a short repository before the command", "gh -R cli/cli secret set API_TOKEN -b t0kenFakeValue", "t0kenFakeValue"},
+	})
+	runRedacts(t, []redacts{
+		{"a variable", "gh variable set REGION --body eu-west-3", "gh variable set REGION --body eu-west-3"},
+	})
+}
