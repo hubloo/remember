@@ -35,6 +35,7 @@ func secrets() []secret {
 	urlPassword := "Fake-pass-1"
 	rawURLPassword := "Fake@pass2"
 	password := "hunter-fake"
+	jsonFake := "f4k3-json-token"
 	slackWebhook := "https://hooks.slack.com/services/T0FAKE000/B0FAKE000/" + strings.Repeat("F4ke", 6)
 	discordWebhook := "https://discord.com/api/webhooks/123456789012345678/" + strings.Repeat("F4ke-Hook_", 6)
 	googleOAuth := "GOCSPX-" + strings.Repeat("F4ke-", 5) + "abc"
@@ -72,6 +73,12 @@ func secrets() []secret {
 		},
 		{"slack webhook", slackWebhook, "SLACK_WEBHOOK_URL=" + slackWebhook},
 		{"discord webhook", discordWebhook, `requests.post("` + discordWebhook + `", json={"content": "done"})`},
+		{"password", password, `"{\"user\": \"app\", \"password\": \"` + password + `\"}"`},
+		{"token", jsonFake, `{"command":"export API_TOKEN=\"` + jsonFake + `\" && ./deploy.sh"}`},
+		{"aws secret key", awsSecret, `"{\"SecretAccessKey\": \"` + awsSecret + `\"}"`},
+		{"bearer token", bearer, `"{\"Authorization\": \"Bearer ` + bearer + `\"}"`},
+		{"password", password, `{"content":"database:\n  user: app\n  password: ` + password + `\n"}`},
+		{"password", symbols, `{"content":"DB_PASSWORD=` + symbols + `\nDEBUG=1\n"}`},
 	}
 }
 

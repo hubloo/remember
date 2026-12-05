@@ -114,7 +114,7 @@ var redactors = []func(text string) string{
 	// A secret key has no prefix of its own: 40 characters of base64 that only the name before
 	// them tells from a commit hash, in a credentials file, a variable or a JSON answer of the
 	// AWS command line.
-	format("aws secret key", `(?i)(?:aws_?secret_?(?:access_?)?key|secret_?access_?key)["']?[ \t]*[:=][ \t]*["']?`+
+	format("aws secret key", `(?i)(?:aws_?secret_?(?:access_?)?key|secret_?access_?key)`+quote+`[ \t]*[:=][ \t]*`+quote+
 		`([A-Za-z0-9/+]{40})(?:[^A-Za-z0-9/+=]|$)`, 1, nil),
 	// The tokens of a person, of OAuth, of a user to server or server to server App, refresh
 	// tokens, and the fine-grained tokens of a person.
@@ -185,8 +185,8 @@ func isLetter(c byte) bool {
 }
 
 // authorization is the name of an Authorization header, or of a proxy, and what separates it from
-// its value, quotes included.
-const authorization = "(?i)\\b(?:proxy-)?authorization[\"'`]?[ \\t]*[:=][ \\t]*[\"'`]?"
+// its value, quotes included, escaped in a JSON string or not.
+const authorization = `(?i)\b(?:proxy-)?authorization` + quote + `[ \t]*[:=][ \t]*` + quote
 
 // base64Chars are the characters of a token in base64, base64url or hexadecimal.
 const base64Chars = `[A-Za-z0-9._~+/=-]+`

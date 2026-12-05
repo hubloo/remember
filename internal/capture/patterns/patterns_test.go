@@ -344,3 +344,30 @@ func TestRedactWebhookURLs(t *testing.T) {
 		{"the documentation of slack", "see https://api.slack.com/messaging/webhooks", "see https://api.slack.com/messaging/webhooks"},
 	})
 }
+
+func TestRedactJSONEncodedText(t *testing.T) {
+	secret := strings.Repeat("Fake/Secret+Key0", 3)[:40]
+	token := strings.Repeat("Fake0Token", 3)
+	runRedacts(t, []redacts{
+		{"an object in a string", `"{\"user\": \"app\", \"password\": \"hunter\"}"`, `"{\"user\": \"app\", \"password\": \"[redacted password]\"}"`},
+		{
+			"a command in a string", `{"command":"export API_TOKEN=\"f4k3\" && ./deploy.sh"}`,
+			`{"command":"export API_TOKEN=\"[redacted token]\" && ./deploy.sh"}`,
+		},
+		{"an aws answer in a string", `"{\"SecretAccessKey\": \"` + secret + `\"}"`, `"{\"SecretAccessKey\": \"[redacted aws secret key]\"}"`},
+		{
+			"a header in a string", `"{\"Authorization\": \"Bearer ` + token + `\"}"`,
+			`"{\"Authorization\": \"Bearer [redacted bearer token]\"}"`,
+		},
+		{
+			"yaml in a string", `{"content":"database:\n  user: app\n  password: hunter\n"}`,
+			`{"content":"database:\n  user: app\n  password: [redacted password]\n"}`,
+		},
+		{
+			"an environment file in a string", `{"content":"DB_PASSWORD=xK9&mP2q\ntoken: f4k3\nDEBUG=1\n"}`,
+			`{"content":"DB_PASSWORD=[redacted password]\ntoken: [redacted token]\nDEBUG=1\n"}`,
+		},
+		{"a type in a string", `{"content":"type User = {\n  password: string\n}"}`, `{"content":"type User = {\n  password: string\n}"}`},
+		{"no value in a string", `"{\"password\": \"\", \"token\": null}"`, `"{\"password\": \"\", \"token\": null}"`},
+	})
+}
