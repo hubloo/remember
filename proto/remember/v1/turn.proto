@@ -1,0 +1,144 @@
+syntax = "proto3";
+
+package remember.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "remember/v1/project.proto";
+
+// TurnService receives the work of the agents: the turns the machines queued, and the end of their
+// sessions. The server writes the journal and the end of a session later, in the background.
+service TurnService {
+  // SubmitTurns takes a batch of the turns a machine queued, and answers which of them the machine
+  // removes from its queue: those the server committed, and those it refuses for good. A request
+  // holds at most 100 turns and 4 MiB (PAYLOAD_TOO_LARGE beyond), a turn at most 1 MiB. The server
+  // takes the first 100 turns of a longer batch and leaves the others in neither list. A turn over
+  // its limit is refused, alone, and never fails the request. A turn the server holds already, or
+  // wrote the journal entry of already, is accepted again and changes nothing, so that a batch sent
+  // twice is harmless.
+  rpc SubmitTurns(SubmitTurnsRequest) returns (SubmitTurnsResponse) {
+    option (google.api.http) = {
+      post: "/v1/turns"
+      body: "*"
+    };
+  }
+  // EndSession tells the server that a session ended: it writes its summary, the threads it left
+  // undone, and the facts it taught. The machine sends it once the server accepted every turn of
+  // the session; a hook also sends the queues other sessions of the machine left, then their end.
+  // Ending a session again changes nothing when no turn arrived since its last end; a session
+  // resumed since, with new turns, gets its end written again for them.
+  rpc EndSession(EndSessionRequest) returns (EndSessionResponse) {
+    option (google.api.http) = {
+      post: "/v1/sessions/{session_id}/end"
+      body: "*"
+    };
+  }
+}
+
+// SubmitTurnsRequest carries turns a machine queued.
+message SubmitTurnsRequest {
+  // The turns, oldest first, of one session or several.
+  repeated TurnTrace turns = 1;
+}
+
+// SubmitTurnsResponse says what becomes of each turn of the request. A turn in neither list is
+// sent again later.
+message SubmitTurnsResponse {
+  // The turns the server committed before it answered, new or held already: the machine removes
+  // them from its queue.
+  repeated TurnKey accepted = 1;
+  // The turns no version of the server would take as they are, which sending again would not
+  // change: the machine drops them. A turn the server could take later, such as one of an agent it
+  // does not know, is never refused.
+  repeated RefusedTurn refused = 2;
+}
+
+// TurnKey names a turn: its session and its place in it.
+message TurnKey {
+  // The identifier the agent gives the session.
+  string session_id = 1;
+  // The place of the turn in its session, 1 for the first, counting every turn since the session
+  // began, across its resumes.
+  uint32 turn_index = 2;
+}
+
+// RefusedTurn is a turn the server refuses for good, and why.
+message RefusedTurn {
+  // The turn refused.
+  TurnKey turn = 1;
+  // Why, as a stable code: INVALID_ARGUMENT for a turn that is not valid as it is,
+  // PAYLOAD_TOO_LARGE for one over 1 MiB.
+  string code = 2;
+}
+
+// TurnTrace is one turn of a session as its machine saw it: the message of the user, what the
+// agent did, and what it answered. The machine trims the actions and removes the secrets it
+// recognizes before it queues the trace; the server keeps it only until it wrote its journal entry.
+message TurnTrace {
+  // The agent the session runs in, as Remember names it: claude-code.
+  string agent = 1;
+  // The identifier the agent gives the session.
+  string session_id = 2;
+  // The place of the turn in its session, 1 for the first, counting every turn since the session
+  // began, across its resumes: the machine counts them from the transcript of the agent.
+  uint32 turn_index = 3;
+  // The project the session works in; empty for none.
+  ProjectRef project = 4;
+  // When the user sent the message.
+  google.protobuf.Timestamp started_at = 5;
+  // When the agent answered last.
+  google.protobuf.Timestamp ended_at = 6;
+  // The message of the user that opened the turn.
+  string user_message = 7;
+  // The last answer of the agent before the message, which a short message ("yes, do it")
+  // answers; empty for the first turn of a session.
+  string previous_message = 8;
+  // What the agent did, in order.
+  repeated Action actions = 9;
+  // The last answer of the agent, which ended the turn.
+  string answer = 10;
+  // The files the agent wrote or deleted during the turn, relative to the root of the checkout or
+  // of the folder of the project, so that they read the same on every machine; the files outside
+  // it are left out.
+  repeated string files_touched = 11;
+}
+
+// Action is one call of a tool by the agent, trimmed by the machine to what the journal needs.
+message Action {
+  // The tool, as the agent names it: Bash, Edit, Read.
+  string tool = 1;
+  // What the agent gave the tool, as text: a command, a path and its change.
+  string input = 2;
+  // What the tool answered, as text.
+  string output = 3;
+  // Whether the tool failed or was refused.
+  bool failed = 4;
+}
+
+// EndSessionRequest tells the end of a session.
+message EndSessionRequest {
+  // The identifier the agent gives the session. The one of the path wins over the one of the body.
+  string session_id = 1;
+  // The agent the session ran in: claude-code.
+  string agent = 2;
+  // The project the session worked in; empty for none.
+  ProjectRef project = 3;
+  // Why the session ended.
+  SessionEndReason reason = 4;
+  // How many turns the session had when it ended, every turn since it began, across its resumes:
+  // the last turn_index of the session.
+  uint32 turn_count = 5;
+}
+
+// SessionEndReason is why a session ended, in the words of Remember rather than of its agent.
+enum SessionEndReason {
+  // Another reason, or one the agent did not give.
+  SESSION_END_REASON_UNSPECIFIED = 0;
+  // The user left the agent.
+  SESSION_END_REASON_EXITED = 1;
+  // The user cleared the conversation: what follows is a new session.
+  SESSION_END_REASON_CLEARED = 2;
+}
+
+// EndSessionResponse tells that the server took the end of the session.
+message EndSessionResponse {}
