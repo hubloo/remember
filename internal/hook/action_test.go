@@ -26,7 +26,7 @@ func TestUserMessageReturnsWithinTheBudgetOfTheRecall(t *testing.T) {
 	began := time.Now()
 	m.message("Why does the planner skip the beds?")
 
-	assert.Less(t, time.Since(began), 5*time.Second)
+	assert.Less(t, time.Since(began), m.parts.Budgets.Hook, "the message waits for the budget of the recall, not of the hook")
 	m.server.holdRoute("start", false)
 	m.server.answerRecall(1, ready)
 	assert.Equal(t, readyBlock, m.action(), "a recall the server may have started is asked for")
@@ -177,7 +177,7 @@ func TestActionGivesUpAfterTheServerMissedTheRecallThreeTimes(t *testing.T) {
 	for range 3 {
 		began := time.Now()
 		assert.Empty(t, m.action())
-		assert.Less(t, time.Since(began), 5*time.Second, "an action waits for the budget of a recall alone")
+		assert.Less(t, time.Since(began), m.parts.Budgets.Hook, "an action waits for the budget of a recall alone, not of the hook")
 	}
 	m.server.holdRoute("recall", false)
 	m.server.answerRecall(1, ready)

@@ -83,3 +83,17 @@ func BenchmarkRecallFromAFarServer(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkTurnEndOfHugeOutputs measures the end of a turn of 12 actions that each printed 2 MiB,
+// the secrets of which the hook redacts once it bound them:
+//
+//	colony run test:package -- ./internal/hook -run '^$' -bench HugeOutputs
+func BenchmarkTurnEndOfHugeOutputs(b *testing.B) {
+	m := newMachine(b)
+	m.dumpLogs()
+	m.answer("Dumped.")
+	input := m.event("Stop", map[string]any{"last_assistant_message": "Dumped."})
+	for b.Loop() {
+		m.run(agent.MomentTurnEnd, input)
+	}
+}

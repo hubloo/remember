@@ -43,4 +43,8 @@
 - A domain is tested against the mocks of its interfaces (`make generate`) or a fake of its own; an
   implementation is tested against the real thing it drives (git, SQLite) in a temporary directory.
 - CI runs the tests on macOS, each job within two minutes.
+- A test never bounds the time the machine takes to do work, which a busy runner exceeds: it proves
+  what makes the work fast (what a filter reads, how many calls are made), and a benchmark measures
+  it. A bound on time is the budget the code under test holds, against the next budget it would
+  otherwise reach.
 - Before pushing: `make lint` and `make test`.
