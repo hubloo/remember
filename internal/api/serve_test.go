@@ -227,6 +227,26 @@ func TestTheNetworkServesNoJoinWithoutItsRoute(t *testing.T) {
 	assert.Nil(t, out.Listeners[1].Join, "a machine joining is refused by its transport")
 }
 
+func TestBothListenersTellTheSightingsTheMachineOfTheirRequests(t *testing.T) {
+	spies, all := newRoutes()
+	spies.recall.answer = &rememberv1.GetRecallResponse{}
+	socket, network := mocks.NewTransport(t), mocks.NewNetwork(t)
+	socket.EXPECT().Identify(mock.Anything).Return(local, nil)
+	network.EXPECT().Identify(mock.Anything).Return(laptop, nil)
+	sightings := mocks.NewSightings(t)
+	sightings.EXPECT().Seen(local.Machine).Once()
+	sightings.EXPECT().Seen(laptop.Machine).Once()
+	out, err := api.NewListeners(api.Params{Routes: all, Socket: socket, Network: network, Sightings: sightings, Log: zerolog.Nop()})
+	require.NoError(t, err)
+	require.Len(t, out.Listeners, 2)
+
+	for _, l := range out.Listeners {
+		rec := httptest.NewRecorder()
+		transport.Handler(l, zerolog.Nop()).ServeHTTP(rec, request(http.MethodGet, "/v1/recalls/s1/3", ""))
+		assert.Equal(t, http.StatusOK, rec.Code, l.Name)
+	}
+}
+
 func TestTheWildcardsOfThePathAreFieldsOfTheRequest(t *testing.T) {
 	spy, route := recall()
 	s := newServer(t, []api.Route{route})

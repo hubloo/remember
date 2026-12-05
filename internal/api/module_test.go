@@ -35,6 +35,7 @@ func app(t *testing.T, network transport.Network, options ...fx.Option) []transp
 		api.Module,
 		fx.Supply(zerolog.Nop()),
 		fx.Provide(fx.Annotate(func() transport.Transport { return mocks.NewTransport(t) }, fx.ResultTags(`name:"socket"`))),
+		fx.Provide(func() transport.Sightings { return mocks.NewSightings(t) }),
 		fx.Populate(&got),
 	}
 	if network != nil {
@@ -100,6 +101,7 @@ func TestModuleRefusesToStartWithARouteItCannotServe(t *testing.T) {
 		api.Module,
 		fx.Supply(zerolog.Nop()),
 		fx.Provide(fx.Annotate(func() transport.Transport { return mocks.NewTransport(t) }, fx.ResultTags(`name:"socket"`))),
+		fx.Provide(func() transport.Sightings { return mocks.NewSightings(t) }),
 		api.Routes(func() []api.Route { return []api.Route{api.Handle(http.MethodGet, "/v1/recaps", recap)} }),
 		fx.Invoke(func(listeners) {}),
 		fx.NopLogger,

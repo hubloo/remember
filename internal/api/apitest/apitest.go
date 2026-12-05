@@ -71,6 +71,9 @@ func New(t *testing.T, options ...fx.Option) *Server {
 		fx.Supply(zerolog.New(s.logs).Level(zerolog.DebugLevel)),
 		fx.Provide(fx.Annotate(func() transport.Transport { return mocks.NewTransport(t) }, fx.ResultTags(`name:"socket"`))),
 		fx.Provide(func() transport.Network { return mocks.NewNetwork(t) }),
+		// The tests hand their requests to the handlers of the listeners, past the transports
+		// that tell the sightings.
+		fx.Provide(func() transport.Sightings { return mocks.NewSightings(t) }),
 		fx.Populate(&got),
 	}, options...)...)
 	app.RequireStart()
