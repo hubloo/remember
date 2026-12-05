@@ -157,6 +157,39 @@ func rememberCommand() *cobra.Command {
 	return cmd
 }
 
+func forgetCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "forget <id>",
+		Short: "Delete for real what the memory holds under an id, as the tool remember of an agent does",
+		Long: "Delete for real what the memory holds under an id, #1204 or 1204, as the tool remember of an " +
+			"agent does when it is given forget: nothing of it is kept, not even why. A fact that is wrong " +
+			"with something to replace it is corrected with `remember remember --replaces` instead.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := parseID("the argument", args[0])
+			if err != nil {
+				return err
+			}
+			cfg, err := loadConfig()
+			if err != nil {
+				return err
+			}
+			memory, server, err := openMemory(cfg.Home)
+			if err != nil {
+				return err
+			}
+			err = memory.Forget(cmd.Context(), id)
+			if errors.Is(err, mcp.ErrNotFound) {
+				return refuse(mcp.Ref(id) + " is not in the memory; nothing was forgotten")
+			}
+			if err != nil {
+				return memoryError(err, server, mcp.Forgetting)
+			}
+			return say(cmd.OutOrStdout(), "%s\n", mcp.Forgotten(id))
+		},
+	}
+}
+
 // noneFound refuses a get the memory found none of the ids of: a mistaken id, or one forgotten.
 func noneFound(ids []mcp.ID) string {
 	if len(ids) == 1 {
