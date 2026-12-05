@@ -3,7 +3,6 @@ package patterns
 import (
 	"regexp"
 	"strings"
-	"unicode"
 
 	"github.com/hubloo/remember/internal/capture"
 )
@@ -11,11 +10,21 @@ import (
 // assignmentPattern finds a name given a value, in the forms of an environment, a shell, a YAML,
 // JSON, INI or properties file, a command line and code: NAME=value, name: value, "name": "value",
 // name = 'value', name := "value", 'name' => 'value', --name=value. The value is quoted, or runs to
-// the first blank or delimiter.
-var assignmentPattern = regexp.MustCompile("(?m)(?:^|[^A-Za-z0-9_])[\"'`]?" +
-	`(?P<name>[A-Za-z_][A-Za-z0-9_.-]*)["'` + "`" + `]?(?P<before>[ \t]*)(?P<sep>:=|=>|=|:)(?P<after>[ \t]*)` +
-	`(?:"(?P<double>(?:[^"\\\r\n]|\\.)*)"|'(?P<single>[^'\r\n]*)'|` + "`(?P<back>[^`\\r\\n]*)`" + `|` +
-	"(?P<bare>[^\\s\"'`,;&(){}\\[\\]<>=:][^\\s\"'`,;&(){}\\[\\]<>]*))")
+// the first blank or delimiter. Text encoded in a JSON string reads the same: a quote may follow a
+// backslash (\"password\": \"x\"), and the escape of a line break (\n) is one.
+var assignmentPattern = regexp.MustCompile(`(?m)(?:^|\\[nrt]|[^A-Za-z0-9_])` + quote +
+	`(?P<name>[A-Za-z_][A-Za-z0-9_.-]*)` + quote + `(?P<before>[ \t]*)(?P<sep>:=|=>|=|:)(?P<after>[ \t]*)` +
+	`(?:\\"(?P<escaped>(?:[^"\\\r\n]|\\[^"])*)\\"|"(?P<double>(?:[^"\\\r\n]|\\.)*)"|'(?P<single>[^'\r\n]*)'|` +
+	"`(?P<back>[^`\\r\\n]*)`" + `|(?P<bare>` + bareStart + bareChar + `*))`)
+
+const (
+	// quote is the quote that may open or close a name, escaped in a JSON string or not.
+	quote = `(?:\\?["'` + "`" + `])?`
+	// bareStart and bareChar are the first and the next characters of a value that is not quoted:
+	// not a blank, a quote, a delimiter, nor the escape of a quote or of a line break.
+	bareStart = `(?:[^\s"'` + "`" + `,;&(){}\[\]<>=:\\]|\\[^\s"'` + "`" + `nrt])`
+	bareChar  = `(?:[^\s"'` + "`" + `,;&(){}\[\]<>\\]|\\[^\s"'` + "`" + `nrt])`
+)
 
 var (
 	nameGroup   = assignmentPattern.SubexpIndex("name")
@@ -24,6 +33,7 @@ var (
 	afterGroup  = assignmentPattern.SubexpIndex("after")
 	bareGroup   = assignmentPattern.SubexpIndex("bare")
 	quoteGroups = []int{
+		assignmentPattern.SubexpIndex("escaped"),
 		assignmentPattern.SubexpIndex("double"),
 		assignmentPattern.SubexpIndex("single"),
 		assignmentPattern.SubexpIndex("back"),
@@ -81,10 +91,7 @@ func assigned(text string, m []int) (start, end int, family string, ok bool) {
 		}
 	}
 	if !quoted && variable(text, m) {
-		end = len(text)
-		if i := strings.IndexFunc(text[start:], endsVariable); i >= 0 {
-			end = start + i
-		}
+		end = variableEnd(text, start)
 		value := text[start:end]
 		ok = variableSecret(text[start:m[2*bareGroup+1]], value, name) && (strong || opaque(value))
 		return start, end, family, ok
@@ -120,10 +127,18 @@ func variable(text string, m []int) bool {
 	return prev == "" || !strings.ContainsAny(prev[len(prev)-1:], "(,")
 }
 
-// endsVariable reports whether c ends the value of a variable: a shell reads it to the first blank,
-// whatever symbols it holds (DB_PASSWORD=xK9&mP2q), and a quote closes the string it sits in.
-func endsVariable(c rune) bool {
-	return unicode.IsSpace(c) || c == '"' || c == '\'' || c == '`'
+// variableEnd returns where the value of a variable that starts at start ends: a shell reads it to
+// the first blank, whatever symbols it holds (DB_PASSWORD=xK9&mP2q); a quote closes the string it
+// sits in, and so does a quote or a line break escaped in a JSON string.
+func variableEnd(text string, start int) int {
+	for i := start; i < len(text); i++ {
+		c := text[i]
+		if strings.IndexByte(" \t\n\r\v\f\"'`", c) >= 0 ||
+			c == '\\' && i+1 < len(text) && strings.IndexByte("\"'`nrt", text[i+1]) >= 0 {
+			return i
+		}
+	}
+	return len(text)
 }
 
 // variableSecret reports whether value, the value of a variable to the first blank, is a secret
@@ -246,21 +261,26 @@ func bareSecret(text string, m []int, start, end int) bool {
 }
 
 // startsLine reports whether only blanks, an opening quote or the dash of a YAML list come before
-// pos on its line.
+// pos on its line, which a newline or its escape in a JSON string starts.
 func startsLine(text string, pos int) bool {
 	line := text[:pos]
 	if i := strings.LastIndexByte(line, '\n'); i >= 0 {
 		line = line[i+1:]
+	}
+	if i := strings.LastIndex(line, `\n`); i >= 0 {
+		line = line[i+2:]
 	}
 	line = strings.TrimLeft(line, " \t")
 	line = strings.TrimPrefix(line, "- ")
 	return strings.TrimLeft(line, " \t\"'`") == ""
 }
 
-// endsLine reports whether only blanks or a comment come after pos on its line.
+// endsLine reports whether only blanks or a comment come after pos on its line, which a newline or
+// its escape in a JSON string ends.
 func endsLine(text string, pos int) bool {
 	rest := strings.TrimLeft(text[pos:], " \t")
-	return rest == "" || rest[0] == '\n' || rest[0] == '\r' || rest[0] == '#'
+	return rest == "" || strings.IndexByte("\n\r#", rest[0]) >= 0 ||
+		strings.HasPrefix(rest, `\n`) || strings.HasPrefix(rest, `\r`)
 }
 
 // opaque reports whether value reads as a generated secret rather than words: long, without
