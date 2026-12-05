@@ -1,0 +1,348 @@
+package jobs_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/rs/zerolog"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/hubloo/remember/internal/jobs"
+)
+
+// errBroken is the failure of an item, with a code as a domain error has one.
+var errBroken = errors.New("ITEM_BROKEN")
+
+// harness is a runner started for a test, and what it reads and writes.
+type harness struct {
+	clock  *fakeClock
+	ledger *fakeLedger
+	waker  jobs.Waker
+	stop   func(context.Context) error
+	logs   *syncBuffer
+}
+
+// start starts the runner of works, whose attempts ledger keeps. When the test ends, it ends the
+// items that still run, and stops the runner.
+func start(t *testing.T, ledger *fakeLedger, works ...jobs.Registration) *harness {
+	t.Helper()
+	h := &harness{clock: newFakeClock(), ledger: ledger, logs: &syncBuffer{}}
+	waker, stop, err := jobs.StartRunner(works, ledger, h.clock, zerolog.New(h.logs))
+	require.NoError(t, err)
+	h.waker, h.stop = waker, stop
+	t.Cleanup(func() {
+		for _, reg := range works {
+			if w, ok := reg.Work().(*fakeWork); ok {
+				w.release()
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), bound)
+		defer cancel()
+		assert.NoError(t, stop(ctx))
+	})
+	return h
+}
+
+// attempts returns the attempts of the item key of the journal, failed count times, the last with
+// errBroken, which may run again at next.
+func attempts(key string, count int, next time.Time) jobs.Attempts {
+	return jobs.Attempts{Work: "journal", Key: key, Count: count, Error: "ITEM_BROKEN", NextAt: next}
+}
+
+func TestTheRunnerRunsTheItemsReadyTheOldestFirst(t *testing.T) {
+	w := newFakeWork("journal", "a", "b")
+	h := start(t, newFakeLedger(), jobs.Register(w))
+
+	assert.Equal(t, 1, w.limit(t), "one worker asks for one item")
+	first := w.next(t)
+	assert.Equal(t, "a", first.key)
+	h.clock.idle(t)
+	first.finish(nil)
+	second := w.next(t)
+	assert.Equal(t, "b", second.key)
+	h.clock.idle(t)
+	second.finish(nil)
+
+	assert.Equal(t, jobs.PollEvery, h.clock.idle(t), "with nothing ready, the runner waits for the next poll")
+	assert.Empty(t, w.runs)
+	assert.Empty(t, h.ledger.all())
+}
+
+func TestTheRunnerRunsAsManyItemsAtOnceAsTheWorkHasWorkers(t *testing.T) {
+	w := newFakeWork("journal", "a", "b", "c")
+	h := start(t, newFakeLedger(), jobs.Register(w, jobs.Workers(2)))
+
+	assert.Equal(t, 2, w.limit(t))
+	h.clock.idle(t)
+	running := map[string]*call{}
+	for range 2 {
+		c := w.next(t)
+		running[c.key] = c
+	}
+	require.Contains(t, running, "a")
+	require.Contains(t, running, "b")
+	assert.Empty(t, w.runs, "two workers run two items at once")
+
+	running["a"].finish(nil)
+
+	assert.Equal(t, "c", w.next(t).key)
+}
+
+func TestTheRunnerNeverRunsAnItemTwiceAtOnce(t *testing.T) {
+	w := newFakeWork("journal", "a")
+	h := start(t, newFakeLedger(), jobs.Register(w, jobs.Workers(2)))
+	a := w.next(t)
+	h.clock.idle(t)
+	w.limit(t)
+
+	h.waker.Wake("journal")
+
+	assert.Equal(t, 2, w.limit(t), "one free worker, and the item running, which comes first")
+	h.clock.idle(t)
+	assert.Empty(t, w.runs, "the item ready runs already")
+	a.finish(nil)
+	assert.Equal(t, jobs.PollEvery, h.clock.idle(t))
+	assert.Empty(t, w.runs)
+}
+
+func TestAWorkWokenIsAskedForItsItemsAtOnce(t *testing.T) {
+	w := newFakeWork("journal")
+	h := start(t, newFakeLedger(), jobs.Register(w), jobs.Register(newFakeWork("embedding")))
+	h.clock.idle(t)
+	h.clock.idle(t)
+
+	w.setDue("a")
+	h.waker.Wake("journal")
+
+	assert.Equal(t, "a", w.next(t).key)
+}
+
+func TestAWorkIsAskedForItsItemsAtEachPoll(t *testing.T) {
+	w := newFakeWork("journal")
+	h := start(t, newFakeLedger(), jobs.Register(w))
+	require.Equal(t, jobs.PollEvery, h.clock.idle(t))
+
+	w.setDue("a")
+	h.clock.advance(jobs.PollEvery)
+
+	assert.Equal(t, "a", w.next(t).key)
+}
+
+func TestAFailureRunsAgainAfterItsBackoffUntilItIsSetAside(t *testing.T) {
+	w := newFakeWork("journal", "a")
+	h := start(t, newFakeLedger(), jobs.Register(w))
+	began := h.clock.Now()
+	h.clock.idle(t)
+
+	for n := 1; n < jobs.MaxAttempts; n++ {
+		w.next(t).finish(errBroken)
+
+		assert.Equal(t, jobs.PollEvery, h.clock.idle(t), "the runner polls while the item waits")
+		next := h.clock.Now().Add(jobs.Backoff(n))
+		assert.Equal(t, []jobs.Attempts{attempts("a", n, next)}, h.ledger.all())
+		for h.clock.Now().Before(next) {
+			assert.Empty(t, w.runs, "the item waits for its backoff after failure %d", n)
+			h.clock.advance(min(jobs.PollEvery, next.Sub(h.clock.Now())))
+			h.clock.idle(t)
+		}
+	}
+	w.next(t).finish(errBroken)
+
+	now := h.clock.Now()
+	h.clock.idle(t)
+	setAside := attempts("a", jobs.MaxAttempts, now.Add(jobs.Backoff(jobs.MaxAttempts)))
+	setAside.SetAsideAt = now
+	assert.Equal(t, []jobs.Attempts{setAside}, h.ledger.all())
+	assert.Equal(t, 15*time.Minute, now.Sub(began), "1, 2, 4 then 8 minutes")
+	assert.Contains(t, h.logs.String(), `"message":"item set aside"`)
+	h.clock.advance(24 * time.Hour)
+	h.clock.idle(t)
+	assert.Empty(t, w.runs, "an item set aside never runs again")
+}
+
+func TestASuccessForgetsTheAttemptsOfItsItem(t *testing.T) {
+	w := newFakeWork("journal", "a")
+	h := start(t, newFakeLedger(), jobs.Register(w))
+	h.clock.idle(t)
+	w.next(t).finish(errBroken)
+	h.clock.idle(t)
+	h.clock.advance(jobs.Backoff(1))
+	h.clock.idle(t)
+
+	w.next(t).finish(nil)
+
+	h.clock.idle(t)
+	assert.Empty(t, h.ledger.all())
+}
+
+func TestARestartPicksUpWhereTheRunnerWas(t *testing.T) {
+	now := newFakeClock().Now()
+	setAside := attempts("b", jobs.MaxAttempts, now)
+	setAside.SetAsideAt = now
+	ledger := newFakeLedger(attempts("a", 2, now.Add(5*time.Minute)), setAside)
+	w := newFakeWork("journal", "a", "b", "c")
+	h := start(t, ledger, jobs.Register(w))
+
+	assert.Equal(t, 3, w.limit(t), "the items that failed come first")
+	c := w.next(t)
+	assert.Equal(t, "c", c.key)
+	h.clock.idle(t)
+	c.finish(nil)
+	h.clock.idle(t)
+	h.clock.advance(5*time.Minute - time.Second)
+	h.clock.idle(t)
+	assert.Empty(t, w.runs, "a waits for its next try")
+	h.clock.advance(time.Second)
+
+	assert.Equal(t, "a", w.next(t).key)
+}
+
+func TestTheRunnerKeepsTheCodeOfAnErrorAlone(t *testing.T) {
+	w := newFakeWork("journal", "a")
+	h := start(t, newFakeLedger(), jobs.Register(w))
+	h.clock.idle(t)
+
+	w.next(t).finish(fmt.Errorf("write the entry of %q: %w", "the user asked for the deploy key", errBroken))
+
+	h.clock.idle(t)
+	require.Len(t, h.ledger.all(), 1)
+	assert.Equal(t, "ITEM_BROKEN", h.ledger.all()[0].Error)
+	assert.Contains(t, h.logs.String(), `"error":"ITEM_BROKEN"`)
+	assert.NotContains(t, h.logs.String(), "deploy key")
+}
+
+func TestCodeFindsTheCodeOfAnError(t *testing.T) {
+	for want, err := range map[string]error{
+		"ITEM_BROKEN":       errBroken,
+		"MODEL_FAILED":      fmt.Errorf("write the entry: %w", fmt.Errorf("call the model: %w", errors.New("MODEL_FAILED"))),
+		"STORE_NESTED":      errors.Join(errors.New("no code here"), fmt.Errorf("begin: %w", errors.New("STORE_NESTED"))),
+		"DEADLINE_EXCEEDED": fmt.Errorf("call the model: %w", context.DeadlineExceeded),
+		"CANCELED":          fmt.Errorf("call the model: %w", context.Canceled),
+		"UNKNOWN":           errors.Join(errors.New("no code here"), errors.New("Nor Here")),
+		"X1_2":              errors.New("X1_2"),
+	} {
+		assert.Equal(t, want, jobs.Code(err), "%v", err)
+	}
+	assert.Equal(t, "UNKNOWN", jobs.Code(fmt.Errorf("the line %s", "THE_USER_TYPED_THIS in a sentence")))
+}
+
+func TestBackoffDoublesFromAMinuteToAnHour(t *testing.T) {
+	var waits []time.Duration
+	for n := 1; n <= 8; n++ {
+		waits = append(waits, jobs.Backoff(n))
+	}
+
+	assert.Equal(t, []time.Duration{
+		time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, 32 * time.Minute,
+		time.Hour, time.Hour,
+	}, waits)
+	assert.Equal(t, time.Hour, jobs.Backoff(1000))
+}
+
+func TestTheRunnerAsksAgainAtTheNextPollAfterADueThatFails(t *testing.T) {
+	w := newFakeWork("journal", "a")
+	w.failDue(errors.New("database is locked"))
+	h := start(t, newFakeLedger(), jobs.Register(w))
+
+	assert.Equal(t, jobs.PollEvery, h.clock.idle(t))
+	assert.Contains(t, h.logs.String(), `"message":"ask a work for its items"`)
+	w.failDue(nil)
+	h.clock.advance(jobs.PollEvery)
+
+	assert.Equal(t, "a", w.next(t).key)
+}
+
+func TestTheRunnerReadsTheAttemptsAgainAtTheNextPollAfterALedgerThatFails(t *testing.T) {
+	ledger := newFakeLedger()
+	ledger.failWith(errors.New("database is locked"))
+	w := newFakeWork("journal", "a")
+	h := start(t, ledger, jobs.Register(w))
+
+	assert.Equal(t, jobs.PollEvery, h.clock.idle(t))
+	assert.Contains(t, h.logs.String(), `"message":"read the attempts of a work"`)
+	assert.Empty(t, w.asked, "the runner asks for no item before it knows those that failed")
+	ledger.failWith(nil)
+	h.clock.advance(jobs.PollEvery)
+
+	assert.Equal(t, "a", w.next(t).key)
+}
+
+func TestTheRunnerKeepsTryingWhenTheLedgerFailsToKeepAttempts(t *testing.T) {
+	ledger := newFakeLedger()
+	w := newFakeWork("journal", "a")
+	h := start(t, ledger, jobs.Register(w))
+	h.clock.idle(t)
+	ledger.failWith(errors.New("database is locked"))
+
+	w.next(t).finish(errBroken)
+
+	h.clock.idle(t)
+	assert.Contains(t, h.logs.String(), `"message":"keep the attempts of an item"`)
+	h.waker.Wake("journal")
+	h.clock.idle(t)
+	assert.Empty(t, w.runs, "the runner remembers the failure")
+	h.clock.advance(jobs.Backoff(1))
+	h.clock.idle(t)
+	w.next(t).finish(nil)
+	h.clock.idle(t)
+	assert.Contains(t, h.logs.String(), `"message":"clear the attempts of an item"`)
+}
+
+func TestTheRunnerRefusesAWorkItCannotName(t *testing.T) {
+	for name, works := range map[string][]jobs.Registration{
+		"no work":       {jobs.Register(nil)},
+		"no name":       {jobs.Register(named(""))},
+		"capitals":      {jobs.Register(named("Journal"))},
+		"underscores":   {jobs.Register(named("session_end"))},
+		"a name twice":  {jobs.Register(named("journal")), jobs.Register(named("journal"))},
+		"a last hyphen": {jobs.Register(named("session-"))},
+		"two dots":      {jobs.Register(named("session..end"))},
+	} {
+		_, _, err := jobs.StartRunner(works, newFakeLedger(), newFakeClock(), zerolog.Nop())
+
+		assert.Error(t, err, name)
+	}
+}
+
+func TestTheRunnerTakesTheNamesOfWordsJoinedByDotsOrHyphens(t *testing.T) {
+	works := []jobs.Registration{jobs.Register(named("journal.write")), jobs.Register(named("session-end2"))}
+
+	_, stop, err := jobs.StartRunner(works, newFakeLedger(), newFakeClock(), zerolog.Nop())
+
+	require.NoError(t, err)
+	require.NoError(t, stop(t.Context()))
+}
+
+func TestStopWaitsForTheItemsThatRun(t *testing.T) {
+	w := newFakeWork("journal", "a")
+	h := start(t, newFakeLedger(), jobs.Register(w))
+	a := w.next(t)
+	stopped := make(chan error, 1)
+
+	go func() { stopped <- h.stop(t.Context()) }()
+	a.finish(errBroken)
+
+	select {
+	case err := <-stopped:
+		require.NoError(t, err)
+	case <-time.After(bound):
+		require.FailNow(t, "the stop did not end")
+	}
+	assert.Len(t, h.ledger.all(), 1, "the end of an item that ran through the stop is kept")
+}
+
+func TestStopGivesUpWhenItsContextEnds(t *testing.T) {
+	w := newFakeWork("journal", "a")
+	h := start(t, newFakeLedger(), jobs.Register(w))
+	w.next(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	err := h.stop(ctx)
+
+	require.ErrorIs(t, err, context.Canceled)
+}

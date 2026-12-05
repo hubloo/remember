@@ -1,5 +1,11 @@
 package jobs
 
+import (
+	"context"
+
+	"github.com/rs/zerolog"
+)
+
 // Registration exposes to the tests a work as AsWork registers it.
 type Registration = registration
 
@@ -17,3 +23,31 @@ func NewWaker() *waker { return newWaker() }
 
 // Signal returns the signal the runner reads to know the work name was woken.
 func (w *waker) Signal(name string) <-chan struct{} { return w.signal(name) }
+
+// Register returns the registration of w, as AsWork makes it.
+func Register(w Work, opts ...Option) Registration { return register(w, opts) }
+
+// Clock is the time of the runner, which the tests move.
+type Clock = clock
+
+// StartRunner starts the runner of works, which reads the time from c, and returns the Waker of
+// its works and how to stop it.
+func StartRunner(works []Registration, ledger Ledger, c Clock, log zerolog.Logger) (Waker, func(context.Context) error, error) {
+	w := newWaker()
+	r, err := newRunner(works, w, ledger, c, log)
+	if err != nil {
+		return nil, nil, err
+	}
+	r.start()
+	return w, r.stop, nil
+}
+
+// PollEvery is how often the runner asks a work that nothing wakes.
+const PollEvery = pollEvery
+
+var (
+	// Backoff exposes how long an item waits after its n-th failure.
+	Backoff = backoff
+	// Code exposes the code the runner keeps of an error.
+	Code = code
+)
