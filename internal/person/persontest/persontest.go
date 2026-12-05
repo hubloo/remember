@@ -275,6 +275,99 @@ func runMachines(t *testing.T, open func(t *testing.T) person.Repositories) {
 			assert.Equal(t, []person.Machine{own, laptop, desktop}, machines)
 		})
 	})
+
+	t.Run("marks a machine seen, which every read of it tells, in UTC", func(t *testing.T) {
+		r := open(t)
+		ada := addPerson(t, r, "ada", at)
+		own := addMachine(t, r, ada.ID, "server", nil, at)
+		laptop := addMachine(t, r, ada.ID, "laptop", key(1), at)
+		desktop := addMachine(t, r, ada.ID, "desktop", key(2), at)
+		assert.Zero(t, laptop.LastSeenAt, "a machine is never seen as it joins")
+		seen := at.Add(time.Hour)
+
+		write(t, r, func(ctx context.Context, tx store.Tx) {
+			require.NoError(t, r.Machines(tx).MarkSeen(ctx, ada.ID, laptop.ID, seen.In(time.FixedZone("UTC+3", 3*3600))))
+			require.NoError(t, r.Machines(tx).MarkSeen(ctx, ada.ID, own.ID, seen.Add(time.Minute)))
+		})
+
+		laptop.LastSeenAt, own.LastSeenAt = seen, seen.Add(time.Minute)
+		read(t, r, func(ctx context.Context, tx store.Tx) {
+			got, err := r.Machines(tx).Get(ctx, laptop.ID)
+			require.NoError(t, err)
+			assert.Equal(t, laptop, got)
+			got, err = r.Machines(tx).ByKey(ctx, key(1))
+			require.NoError(t, err)
+			assert.Equal(t, laptop, got)
+			got, err = r.Machines(tx).Own(ctx)
+			require.NoError(t, err)
+			assert.Equal(t, own, got)
+			machines, err := r.Machines(tx).OfPerson(ctx, ada.ID)
+			require.NoError(t, err)
+			assert.Equal(t, []person.Machine{own, laptop, desktop}, machines, "the others stay unseen")
+			machines, err = r.Machines(tx).List(ctx)
+			require.NoError(t, err)
+			assert.Equal(t, []person.Machine{own, laptop, desktop}, machines)
+		})
+	})
+
+	t.Run("marks a machine seen again at a later time alone", func(t *testing.T) {
+		r := open(t)
+		ada := addPerson(t, r, "ada", at)
+		laptop := addMachine(t, r, ada.ID, "laptop", key(1), at)
+		lastSeen := func() time.Time {
+			t.Helper()
+			var got person.Machine
+			read(t, r, func(ctx context.Context, tx store.Tx) {
+				var err error
+				got, err = r.Machines(tx).Get(ctx, laptop.ID)
+				require.NoError(t, err)
+			})
+			return got.LastSeenAt
+		}
+		mark := func(seenAt time.Time) {
+			t.Helper()
+			write(t, r, func(ctx context.Context, tx store.Tx) {
+				require.NoError(t, r.Machines(tx).MarkSeen(ctx, ada.ID, laptop.ID, seenAt))
+			})
+		}
+		seen := at.Add(time.Hour)
+
+		mark(seen)
+		mark(seen)
+		assert.Equal(t, seen, lastSeen(), "marked twice at the same time, as once")
+		mark(seen.Add(-time.Minute))
+		assert.Equal(t, seen, lastSeen(), "a time before the one kept never moves it back")
+		mark(seen.Add(time.Minute))
+		assert.Equal(t, seen.Add(time.Minute), lastSeen())
+	})
+
+	t.Run("marks no machine of another person, removed, or unknown", func(t *testing.T) {
+		r := open(t)
+		ada := addPerson(t, r, "ada", at)
+		grace := addPerson(t, r, "grace", at)
+		laptop := addMachine(t, r, ada.ID, "laptop", key(1), at)
+		removed := addMachine(t, r, ada.ID, "removed", key(2), at)
+		write(t, r, func(ctx context.Context, tx store.Tx) {
+			require.NoError(t, r.Machines(tx).Remove(ctx, removed.ID, at))
+		})
+
+		for name, mark := range map[string]struct{ personID, id int64 }{
+			"a machine of another person": {grace.ID, laptop.ID},
+			"a person it does not know":   {grace.ID + 1, laptop.ID},
+			"a machine removed":           {ada.ID, removed.ID},
+			"a machine it does not know":  {ada.ID, removed.ID + 1},
+		} {
+			err := r.Store.WithTx(t.Context(), func(ctx context.Context, tx store.Tx) error {
+				return r.Machines(tx).MarkSeen(ctx, mark.personID, mark.id, at.Add(time.Hour))
+			})
+			require.ErrorIs(t, err, person.ErrMachineNotFound, name)
+		}
+		read(t, r, func(ctx context.Context, tx store.Tx) {
+			got, err := r.Machines(tx).Get(ctx, laptop.ID)
+			require.NoError(t, err)
+			assert.Zero(t, got.LastSeenAt, "the machine of ada stays unseen")
+		})
+	})
 }
 
 func runCodes(t *testing.T, open func(t *testing.T) person.Repositories) {

@@ -77,6 +77,9 @@ type Machine struct {
 	// JoinedAt is when the machine joined; for the server's own machine, when the server first
 	// started.
 	JoinedAt time.Time
+	// LastSeenAt is when the machine last made a request, to the minute the server records it at;
+	// zero when it made none since it joined.
+	LastSeenAt time.Time
 }
 
 // Own tells whether m is the server's own machine, the one machine without a key.
@@ -146,6 +149,10 @@ type MachineRepository interface {
 	// Remove removes the machine of id at removedAt: ErrMachineNotFound when there is none, or it
 	// was removed already.
 	Remove(ctx context.Context, id int64, removedAt time.Time) error
+	// MarkSeen marks the machine of id of the person personID seen at seenAt, unless it was seen
+	// later already, so that a time written late never moves it back: ErrMachineNotFound when the
+	// person has no such machine, or it was removed.
+	MarkSeen(ctx context.Context, personID, id int64, seenAt time.Time) error
 }
 
 // CodeRepository keeps what the server knows of the pairing codes.
