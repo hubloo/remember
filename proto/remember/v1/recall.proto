@@ -1,0 +1,98 @@
+syntax = "proto3";
+
+package remember.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "remember/v1/project.proto";
+import "remember/v1/record.proto";
+
+// RecallService finds what the memory holds about a message of the user while the agent starts on
+// it: the hook of the message starts the recall and returns at once, and the hooks of the first
+// actions of the agent ask whether it is ready.
+service RecallService {
+  // StartRecall starts the recall of a message and answers at once: the server rewrites the
+  // message into searches, searches the memory, and keeps 0 to 3 records, each with what it
+  // changes for the message. A request holds at most 256 KiB (PAYLOAD_TOO_LARGE beyond). The
+  // messages it carries are filtered for secrets on the machine, kept by the server only until the
+  // recall is done, and never logged. Starting the recall of a turn again changes nothing.
+  rpc StartRecall(StartRecallRequest) returns (StartRecallResponse) {
+    option (google.api.http) = {
+      post: "/v1/recalls"
+      body: "*"
+    };
+  }
+  // GetRecall returns where the recall of a turn stands, and its items once it is ready. A turn
+  // whose recall was never started, or is kept no longer, is not found (NOT_FOUND).
+  rpc GetRecall(GetRecallRequest) returns (GetRecallResponse) {
+    option (google.api.http) = {get: "/v1/recalls/{session_id}/{turn_index}"};
+  }
+}
+
+// StartRecallRequest asks for the recall of the message of a turn.
+message StartRecallRequest {
+  // The agent the session runs in: claude-code.
+  string agent = 1;
+  // The identifier the agent gives the session.
+  string session_id = 2;
+  // The place of the turn in its session, 1 for the first, counting every turn since the session
+  // began, across its resumes.
+  uint32 turn_index = 3;
+  // The project the session works in; empty for none.
+  ProjectRef project = 4;
+  // The message of the user.
+  string message = 5;
+  // The last answer of the agent before the message, which a short message ("yes, do it")
+  // answers; empty for the first turn of a session.
+  string previous_message = 6;
+  // The earlier messages of the user in the session, oldest first, which tell what the session is
+  // about: the last 5 at most, the server reading no more.
+  repeated string session_so_far = 7;
+}
+
+// StartRecallResponse tells that the server started the recall.
+message StartRecallResponse {}
+
+// GetRecallRequest asks for the recall of a turn.
+message GetRecallRequest {
+  // The identifier the agent gives the session.
+  string session_id = 1;
+  // The place of the turn in its session, as StartRecall gave it.
+  uint32 turn_index = 2;
+}
+
+// GetRecallResponse is where the recall of a turn stands.
+message GetRecallResponse {
+  // Where it stands. A state the machine does not know, from a newer server, means no recall: the
+  // machine stops asking.
+  RecallState state = 1;
+  // What the agent should know for the message, the most useful first; set when READY.
+  repeated RecallItem items = 2;
+}
+
+// RecallState is where the recall of a turn stands.
+enum RecallState {
+  RECALL_STATE_UNSPECIFIED = 0;
+  // The server is at work: ask again at the next action.
+  RECALL_STATE_PENDING = 1;
+  // The items are ready for the agent.
+  RECALL_STATE_READY = 2;
+  // The memory holds nothing that changes what the agent should do for the message.
+  RECALL_STATE_EMPTY = 3;
+  // The recall failed: the agent goes without it.
+  RECALL_STATE_FAILED = 4;
+}
+
+// RecallItem is a record of the memory that matters for a message.
+message RecallItem {
+  // The id of the record, which the agent reads in full with get.
+  uint64 id = 1;
+  // What the record is.
+  Kind kind = 2;
+  // When the record was written.
+  google.protobuf.Timestamp created_at = 3;
+  // The first line of the record, which names it.
+  string first_line = 4;
+  // What the record changes for the message, in a sentence the agent reads.
+  string takeaway = 5;
+}
