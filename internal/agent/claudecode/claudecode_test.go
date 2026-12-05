@@ -3,6 +3,7 @@ package claudecode_test
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -14,12 +15,53 @@ import (
 // sessionID is the session of the inputs of the hooks of the tests.
 const sessionID = "5f0c2a1e-7b3d-4c8e-9a61-2d4f6b8e0c13"
 
-// lastAnswer is the final answer of the turn the inputs of the hooks end.
+// lastAnswer is the final answer of the last turn of turns.jsonl.
 const lastAnswer = "The planner now keeps the beds without a crop, each as a row with no plants.\n\n" +
 	"I added `TestPlanKeepsEmptyBeds` to cover it."
 
 func TestItIsNamedClaudeCode(t *testing.T) {
 	assert.Equal(t, "claude-code", claudecode.New(agent.Folders{}).Name())
+}
+
+// lastTurn is the last turn of turns.jsonl.
+var lastTurn = agent.Turn{
+	ID:       "00000000-0000-4000-8000-000000000009",
+	Message:  "Here is the plan it printed; make it keep the empty beds, with a test.",
+	Previous: "Why does the planner skip the beds without a crop?",
+	Actions: []agent.Action{
+		{
+			Tool:   "Bash",
+			Input:  `{"command":"go test ./...","description":"Run the tests"}`,
+			Output: "Exit code 1\n--- FAIL: TestPlan (0.00s)\n    planner_test.go:12: got 2 rows, want 3\nFAIL",
+			Failed: true,
+		},
+		{
+			Tool: "Edit",
+			Input: `{"file_path":"/work/garden/planner.go","old_string":"if bed.Crop == \"\" {\n\t\t\tcontinue",` +
+				`"new_string":"if bed.Crop == \"\" {\n\t\t\trows = append(rows, Row{Bed: bed.Name})\n\t\t\tcontinue","replace_all":false}`,
+			Output: "The file /work/garden/planner.go has been updated successfully.",
+		},
+		{
+			Tool:   "Write",
+			Input:  `{"file_path":"/work/garden/planner_test.go","content":"package garden\n\nfunc TestPlanKeepsEmptyBeds(t *testing.T) {}\n"}`,
+			Output: "File created successfully at: /work/garden/planner_test.go",
+		},
+		{Tool: "Read", Input: `{"file_path":"/work/garden/plan.png"}`},
+		{
+			Tool:   "Edit",
+			Input:  `{"file_path":"/work/garden/planner.go","old_string":"rows := []Row{}","new_string":"rows := make([]Row, 0, len(beds))"}`,
+			Output: "The file /work/garden/planner.go has been updated successfully.",
+		},
+		{
+			Tool:   "Bash",
+			Input:  `{"command":"go test ./...","description":"Run the tests again"}`,
+			Output: "ok  \tgarden\t0.012s",
+		},
+	},
+	Answer: lastAnswer,
+	Files:  []string{"/work/garden/planner.go", "/work/garden/planner_test.go"},
+	Start:  time.Date(2026, 11, 2, 9, 5, 0, 0, time.UTC),
+	End:    time.Date(2026, 11, 2, 9, 5, 17, 400_000_000, time.UTC),
 }
 
 // input returns what Claude Code gives the hook of a moment, with the fields of more.
