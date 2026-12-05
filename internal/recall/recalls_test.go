@@ -356,6 +356,43 @@ func TestAForgottenRecordLeavesTheRecallsReady(t *testing.T) {
 	assert.Equal(t, recall.Result{State: recall.StateEmpty}, w.get(t, person, m.Key()))
 }
 
+func TestARecordForgottenWhileTheRecallIsAtWorkLeavesItsItems(t *testing.T) {
+	g := newGate()
+	w := newWorld(t, answering(queries), g.model(picks), finding(t, hits...))
+	m := turn(3, "pourquoi le commit est refusé ?")
+	w.start(t, person, m)
+	g.waitEntered(t)
+
+	require.NoError(t, w.recalls.Drop(t.Context(), person, 1204))
+	close(g.open)
+
+	result := w.settled(t, person, m.Key())
+	require.Len(t, result.Items, 1)
+	assert.Equal(t, int64(91002), result.Items[0].ID)
+}
+
+func TestARecordForgottenBeforeTheSelectionNeverReachesTheSelector(t *testing.T) {
+	g := newGate()
+	strong := answering(`{"picks": [{"id": "90211", "takeaway": "Pair behind the VPN with care."}]}`)
+	w := newWorld(t, g.model(queries), strong, finding(t, hits...))
+	m := turn(3, "pourquoi le commit est refusé ?")
+	w.start(t, person, m)
+	g.waitEntered(t)
+
+	require.NoError(t, w.recalls.Drop(t.Context(), person, 1204))
+	close(g.open)
+
+	assert.Equal(t, recall.StateReady, w.settled(t, person, m.Key()).State)
+	require.Len(t, strong.Requests(), 1)
+	candidates, ok := promptOf(t, strong.Requests()[0])["candidates"].([]any)
+	require.True(t, ok)
+	var ids []any
+	for _, c := range candidates {
+		ids = append(ids, c.(map[string]any)["id"])
+	}
+	assert.Equal(t, []any{"91002", "90211"}, ids)
+}
+
 func TestARecordForgottenByAnotherPersonLeavesTheRecallAlone(t *testing.T) {
 	w := newWorld(t, answering(queries), answering(picks), finding(t, hits...))
 	m := turn(3, "pourquoi le commit est refusé ?")

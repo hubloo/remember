@@ -38,6 +38,8 @@ type kept struct {
 	// at is when it started.
 	at     time.Time
 	result Result
+	// dropped are the records forgotten while the recall is at work, which its items leave out.
+	dropped []int64
 	// cancel stops the work of the recall; nil once it is done.
 	cancel context.CancelFunc
 }
@@ -112,7 +114,7 @@ func (r *recalls) Start(_ context.Context, person int64, m Message) error {
 func (r *recalls) work(ctx context.Context, cancel context.CancelFunc, person int64, key Key, k *kept, m Message) {
 	defer r.running.Done()
 	defer cancel()
-	result, err := r.pipeline.run(ctx, person, m, k.at)
+	result, err := r.pipeline.run(ctx, person, m, k.at, func(id int64) bool { return r.dropped(k, id) })
 	if err != nil {
 		result = Result{State: StateFailed}
 	}
@@ -128,7 +130,15 @@ func (r *recalls) work(ctx context.Context, cancel context.CancelFunc, person in
 		Dur("took", r.now().Sub(k.at)).Msg("the recall ended")
 }
 
-// finish keeps result as where the recall k ends, and tells whether the server still keeps k.
+// dropped tells whether the record id was forgotten while the recall k is at work.
+func (r *recalls) dropped(k *kept, id int64) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Contains(k.dropped, id)
+}
+
+// finish keeps result as where the recall k ends, without the records forgotten while it was at
+// work, and tells whether the server still keeps k.
 func (r *recalls) finish(person int64, key Key, k *kept, result Result) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -136,7 +146,8 @@ func (r *recalls) finish(person int64, key Key, k *kept, result Result) bool {
 	if r.people[person][key] != k {
 		return false
 	}
-	k.result = result
+	k.result = without(result, k.dropped)
+	k.dropped = nil
 	return true
 }
 
@@ -159,6 +170,10 @@ func (r *recalls) Drop(_ context.Context, person, id int64) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, k := range r.people[person] {
+		if k.result.State == StatePending {
+			k.dropped = append(k.dropped, id)
+			continue
+		}
 		k.result = without(k.result, []int64{id})
 	}
 	return nil
