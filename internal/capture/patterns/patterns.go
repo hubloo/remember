@@ -96,4 +96,7 @@ var rules = []rule{
 	// The tokens of a person, of OAuth, of a user to server or server to server App, refresh
 	// tokens, and the fine-grained tokens of a person.
 	format("github token", `\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})\b`, 0, nil),
+	// The keys of the API, of its administration, and the tokens of a login. Before the keys of
+	// OpenAI, which share their sk- prefix.
+	format("anthropic key", `\bsk-ant-[A-Za-z0-9_-]{20,}`, 0, nil),
 }

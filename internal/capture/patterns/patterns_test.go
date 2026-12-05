@@ -104,6 +104,16 @@ func TestRedactGitHubTokens(t *testing.T) {
 	})
 }
 
+func TestRedactAnthropicKeys(t *testing.T) {
+	apiKey := "sk-ant-" + "api03-" + strings.Repeat("Fake_Key-0", 9)
+	runRedacts(t, []redacts{
+		{"an api key", "ANTHROPIC_API_KEY=" + apiKey, "ANTHROPIC_API_KEY=[redacted anthropic key]"},
+		{"an admin key", `"x-api-key": "sk-ant-admin01-` + strings.Repeat("a", 40) + `"`, `"x-api-key": "[redacted anthropic key]"`},
+		{"an oauth token", "sk-ant-oat01-" + strings.Repeat("b", 40) + " expires soon", "[redacted anthropic key] expires soon"},
+		{"the prefix alone", "keys start with sk-ant-", "keys start with sk-ant-"},
+	})
+}
+
 func TestRedactKeepsTextWithoutSecrets(t *testing.T) {
 	runRedacts(t, []redacts{
 		{"empty", "", ""},
