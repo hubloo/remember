@@ -1,6 +1,8 @@
 package claudecode
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,8 +20,11 @@ const programName = "remember"
 
 // record is what Setup changed in the files of Claude Code, for Remove to put it back. It lives in
 // the state folder of Remember, never in the files of Claude Code, which a repository of dotfiles
-// may share between machines.
+// may share between machines. There is one record for each folder of settings: Setup run with
+// another CLAUDE_CONFIG_DIR changes other files.
 type record struct {
+	// Folder is the folder of the settings the record is of; empty for ~/.claude.
+	Folder string `json:"folder,omitempty"`
 	// Program is the program Setup installed last.
 	Program string `json:"program"`
 	// Keys are the values Setup set, and what they were before.
@@ -48,11 +53,17 @@ type saved struct {
 	After  json.RawMessage `json:"after"`
 }
 
+// recordPath is the file of the record of the folder of the settings: claude-code.json for
+// ~/.claude, named after a digest of the folder for another.
 func (c *claudeCode) recordPath() string {
 	if c.folders.State == "" {
 		return ""
 	}
-	return filepath.Join(c.folders.State, name+".json")
+	if c.folders.Config == "" {
+		return filepath.Join(c.folders.State, name+".json")
+	}
+	digest := sha256.Sum256([]byte(c.folders.Config))
+	return filepath.Join(c.folders.State, name+"-"+hex.EncodeToString(digest[:6])+".json")
 }
 
 // readRecord reads the record of Setup; an empty one, not found, when there is none.

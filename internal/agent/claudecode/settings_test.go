@@ -544,3 +544,40 @@ func TestARecordInAFolderThatIsAFileFails(t *testing.T) {
 	require.Error(t, setupErr)
 	require.Error(t, removeErr)
 }
+
+func TestSettingUpFollowsTheFolderTheUserMovedTheSettingsTo(t *testing.T) {
+	h := newHome(t)
+	moved := filepath.Join(t.TempDir(), "claude")
+	folders := agent.Folders{Home: h.folders.Home, Config: moved, State: h.folders.State}
+	settings, config := filepath.Join(moved, "settings.json"), filepath.Join(moved, ".claude.json")
+	write(t, settings, userSettings)
+
+	change, err := claudecode.New(folders).Setup(t.Context(), agent.SetupOptions{Program: program})
+
+	require.NoError(t, err)
+	assert.Equal(t, agent.Change{Files: []string{settings, config}}, change)
+	assert.Contains(t, read(t, settings), "hook session-start")
+	assert.Contains(t, read(t, config), `"remember"`)
+	entries, err := os.ReadDir(h.folders.Home)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "nothing was written in ~/.claude")
+}
+
+func TestEachFolderOfSettingsHasItsOwnRecord(t *testing.T) {
+	h := newHome(t)
+	moved := filepath.Join(t.TempDir(), "claude")
+	other := claudecode.New(agent.Folders{Home: h.folders.Home, Config: moved, State: h.folders.State})
+	write(t, h.settings, userSettings)
+	write(t, filepath.Join(moved, "settings.json"), userSettings)
+	h.setup(t, program)
+	_, err := other.Setup(t.Context(), agent.SetupOptions{Program: program})
+	require.NoError(t, err)
+
+	_, err = other.Remove(t.Context())
+	require.NoError(t, err)
+
+	assert.Equal(t, userSettings, read(t, filepath.Join(moved, "settings.json"))) //nolint:testifylint // the bytes: nothing else moved
+	assert.Contains(t, read(t, h.settings), "hook session-start", "the settings of ~/.claude keep Remember")
+	h.remove(t)
+	assert.Equal(t, userSettings, read(t, h.settings)) //nolint:testifylint // the bytes: nothing else moved
+}

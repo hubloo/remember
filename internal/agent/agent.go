@@ -62,6 +62,9 @@ type Agent interface {
 type Folders struct {
 	// Home is the home folder of the user, where the agent keeps its settings.
 	Home string
+	// Config is the folder the user moved the settings of the agent to, as config.Agents reads it
+	// (CLAUDE_CONFIG_DIR for Claude Code); empty for the agent's own place in Home.
+	Config string
 	// State is a folder of Remember, where an agent keeps what Setup changed for Remove to put it
 	// back.
 	State string
