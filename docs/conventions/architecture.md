@@ -76,6 +76,9 @@ The clock and the generation of identifiers are injected as well, so that tests 
 
 ## The domains
 
+How the domains of the memory work together, from a turn trace to a recall, is in
+[memory.md](../memory.md): the records, the index, the work in the background and the prompts.
+
 | Package              | What it owns                                                                |
 | -------------------- | --------------------------------------------------------------------------- |
 | `internal/app`       | assembles the modules of the server, serves it (`remember serve`)           |
