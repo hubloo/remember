@@ -74,10 +74,11 @@ func (h *Hooks) trace(ctx context.Context, event agent.Event, turn agent.Turn, p
 // relative to it, without the secrets the filter recognizes. The cleaner reads each text whole
 // before it cuts it: what tells a secret may lie anywhere in a text, as the kind of a Secret after
 // its data, or a command that prints secrets amid a long input, and a cut made before would hide
-// it. It cleans the texts one after the other within ctx, the budget of the hook, which the agent
-// kills past its time: once ctx is done, the text being cleaned and those after it are dropped
-// (droppedText), so that the turn is queued without them rather than lost, and never with a text
-// the filter did not see.
+// it. It cleans the names of the tools and of the files, then the texts, one after the other
+// within ctx, the budget of the hook, which the agent kills past its time: once ctx is done, the
+// name or the text being cleaned and those after it are dropped (droppedText), a file left out, so
+// that the turn is queued without them rather than lost, and never with a text the filter did not
+// see.
 func (h *Hooks) clean(ctx context.Context, turn agent.Turn, folder, root string) cleanTurn {
 	cleaner := capture.NewCleaner(h.filter, capture.Budgets{})
 	var c cleanTurn
@@ -95,11 +96,36 @@ func (h *Hooks) clean(ctx context.Context, turn agent.Turn, folder, root string)
 		}
 		return cleaned
 	}
+	// The names of the tools and of the files first: a few short words that say much of the turn,
+	// cleaned before a long text spends the budget. The few names of the tools of a turn come back
+	// at each of its actions.
+	tools := map[string]string{}
+	for _, a := range turn.Actions {
+		if _, ok := tools[a.Tool]; ok {
+			continue
+		}
+		tool, ok := within(ctx, func() string { return h.toolName(a.Tool) })
+		if !ok {
+			tool = drop(a.Tool)
+		}
+		tools[a.Tool] = tool
+	}
+	for _, file := range turn.Files {
+		rel, ok := relative(root, folder, file)
+		if !ok {
+			continue
+		}
+		// A file the hook has no time to clean the name of is left out.
+		cleaned, ok := within(ctx, func() string { return h.filter.Redact(bound(h.filter, rel, capture.DefaultInputBudget)) })
+		if !ok {
+			c.dropped++
+			continue
+		}
+		c.files = append(c.files, cleaned)
+	}
 	c.message = text(cleaner.Message, turn.Message)
 	c.previous = text(cleaner.Answer, turn.PreviousAnswer)
 	c.answer = text(cleaner.Answer, turn.Answer)
-	// The few names of the tools of a turn come back at each of its actions.
-	tools := map[string]string{}
 	for _, a := range turn.Actions {
 		action, ok := within(ctx, func() agent.Action {
 			input, output := cleaner.Action(valid(a.Input), valid(a.Output))
@@ -108,18 +134,8 @@ func (h *Hooks) clean(ctx context.Context, turn agent.Turn, folder, root string)
 		if !ok {
 			action = agent.Action{Input: drop(a.Input), Output: drop(a.Output)}
 		}
-		tool, ok := tools[a.Tool]
-		if !ok {
-			tool = h.toolName(a.Tool)
-			tools[a.Tool] = tool
-		}
-		action.Tool, action.Failed = tool, a.Failed
+		action.Tool, action.Failed = tools[a.Tool], a.Failed
 		c.actions = append(c.actions, action)
-	}
-	for _, file := range turn.Files {
-		if rel, ok := relative(root, folder, file); ok {
-			c.files = append(c.files, h.filter.Redact(bound(h.filter, rel, capture.DefaultInputBudget)))
-		}
 	}
 	return c
 }
