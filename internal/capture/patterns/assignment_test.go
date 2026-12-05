@@ -116,3 +116,27 @@ func TestRedactKeepsAssignmentsThatHoldNoSecret(t *testing.T) {
 	}
 	runRedacts(t, cases)
 }
+
+func TestRedactNamesWithAQualifierOrAPrefix(t *testing.T) {
+	awsSecret := strings.Repeat("Fake/Secret+Key0", 3)[:40]
+	runLeaks(t, []leak{
+		{"a qualifier of an environment", "DB_PASSWORD_PROD=hunter2xyz", "hunter2xyz"},
+		{"a version", `JWT_SECRET_V2: "s3cr3t-v2-value"`, "s3cr3t-v2-value"},
+		{"a number", "ENCRYPTION_KEY_1=Zm9vYmFyYmF6cXV4", "Zm9vYmFyYmF6cXV4"},
+		{"a digit glued to the name", "ADMIN_PASSWORD2='adm1n-pa55'", "adm1n-pa55"},
+		{"a word glued before the name", "dbpassword=hunter2xyz", "hunter2xyz"},
+		{"a secret of one word", `"clientsecret": "cl1ent-s3cret"`, "cl1ent-s3cret"},
+		{"the auth of a docker config", `{"auths": {"registry.example.com": {"auth": "dXNlcjpodW50ZXIy"}}}`, "dXNlcjpodW50ZXIy"},
+		{"the identity token of a docker config", `{"identitytoken": "1d3nt1ty-t0ken"}`, "1d3nt1ty-t0ken"},
+		{"a personal access token", "AZURE_DEVOPS_EXT_PAT=p4t0123456789abcdef", "p4t0123456789abcdef"},
+		{"the password of an odbc string", "Driver={ODBC Driver 18};Server=db;UID=sa;PWD=Str0ngPass1;", "Str0ngPass1"},
+		{"an aws secret key of an environment", "AWS_SECRET_ACCESS_KEY_PROD=" + awsSecret, awsSecret},
+	})
+}
+
+func TestRedactKeepsTheWorkingFolderOfAShell(t *testing.T) {
+	runRedacts(t, []redacts{
+		{"a path", "PWD=/home/someone/app", "PWD=/home/someone/app"},
+		{"a path of the home", "PWD=~/app", "PWD=~/app"},
+	})
+}
