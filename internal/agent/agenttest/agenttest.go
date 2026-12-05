@@ -287,6 +287,59 @@ func Run(t *testing.T, newAgent agent.New, samples Samples) {
 		assert.Equal(t, before, snapshot(t, folders.Home))
 	})
 
+	t.Run("the status says what setting up installed", func(t *testing.T) {
+		a, folders := setup(t)
+		samples.Seed(t, folders.Home)
+		prog := program(t)
+		before, err := a.Status(t.Context())
+		require.NoError(t, err)
+		_, err = a.Setup(t.Context(), agent.SetupOptions{Program: prog})
+		require.NoError(t, err)
+
+		after, err := a.Status(t.Context())
+		require.NoError(t, err)
+
+		assert.False(t, before.SetUp())
+		assert.NotEmpty(t, before.Missing)
+		assert.True(t, after.SetUp(), "%+v", after)
+		assert.Empty(t, after.Missing)
+		assert.True(t, after.Server)
+		assert.True(t, after.MemoryOff)
+		assert.Equal(t, []string{prog}, after.Programs)
+		for _, file := range after.Files {
+			assert.True(t, strings.HasPrefix(file, folders.Home), "%s is not in the home folder", file)
+		}
+	})
+
+	t.Run("the status says what removing took away", func(t *testing.T) {
+		a, _ := setup(t)
+		_, err := a.Setup(t.Context(), agent.SetupOptions{Program: program(t)})
+		require.NoError(t, err)
+		_, err = a.Remove(t.Context())
+		require.NoError(t, err)
+
+		status, err := a.Status(t.Context())
+
+		require.NoError(t, err)
+		assert.False(t, status.Server)
+		assert.Empty(t, status.Programs)
+		assert.NotEmpty(t, status.Missing)
+	})
+
+	t.Run("the status writes nothing", func(t *testing.T) {
+		a, folders := setup(t)
+		samples.Seed(t, folders.Home)
+		_, err := a.Setup(t.Context(), agent.SetupOptions{Program: program(t)})
+		require.NoError(t, err)
+		root := filepath.Dir(folders.Home)
+		before := snapshotOf(t, root, nil)
+
+		_, err = a.Status(t.Context())
+
+		require.NoError(t, err)
+		assert.Equal(t, before, snapshotOf(t, root, nil))
+	})
+
 	t.Run("a program that is not absolute is refused", func(t *testing.T) {
 		a, folders := setup(t)
 		samples.Seed(t, folders.Home)

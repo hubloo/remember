@@ -1,0 +1,118 @@
+package claudecode_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/hubloo/remember/internal/agent"
+	"github.com/hubloo/remember/internal/agent/claudecode"
+)
+
+// allEvents are the events Setup installs a hook of Remember at.
+var allEvents = []string{"SessionStart", "UserPromptSubmit", "PostToolBatch", "Stop", "StopFailure", "SessionEnd"}
+
+func TestTheStatusOfSettingsOfTheUserAloneMissesEverything(t *testing.T) {
+	h := newHome(t)
+	write(t, h.settings, userSettings)
+	write(t, h.config, userConfig)
+
+	status, err := h.agent.Status(t.Context())
+
+	require.NoError(t, err)
+	assert.Equal(t, agent.Status{Missing: allEvents, Files: []string{h.settings, h.config}}, status)
+}
+
+func TestTheStatusAfterSetupIsComplete(t *testing.T) {
+	h := newHome(t)
+	h.setup(t, program)
+
+	status, err := h.agent.Status(t.Context())
+
+	require.NoError(t, err)
+	assert.Equal(t, agent.Status{Server: true, MemoryOff: true, Programs: []string{program}, Files: []string{h.settings, h.config}}, status)
+	assert.True(t, status.SetUp())
+}
+
+func TestTheStatusNamesAHookTheUserTookAway(t *testing.T) {
+	h := newHome(t)
+	h.setup(t, program)
+	write(t, h.settings, `{"autoMemoryEnabled": true, "hooks": {"SessionStart": [{"hooks": [`+
+		`{"type": "command", "command": "/opt/remember/bin/remember hook session-start"},`+
+		`{"type": "command", "command": "/opt/remember/bin/remember hook user-message"}]}]}}`)
+
+	status, err := h.agent.Status(t.Context())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"UserPromptSubmit", "PostToolBatch", "Stop", "StopFailure", "SessionEnd"}, status.Missing,
+		"a hook of another moment does not count")
+	assert.False(t, status.MemoryOff)
+	assert.False(t, status.SetUp())
+}
+
+func TestTheStatusNamesEachProgramOfRemember(t *testing.T) {
+	h := newHome(t)
+	h.setup(t, program)
+	moved := "/usr/local/bin/remember"
+	write(t, h.settings, `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "`+moved+` hook turn-end"}]}]}}`)
+
+	status, err := h.agent.Status(t.Context())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{program, moved}, status.Programs, "the server runs the first, the hooks the other")
+	assert.True(t, status.Server)
+}
+
+func TestTheStatusReadsTheFolderTheUserMovedTheSettingsTo(t *testing.T) {
+	h := newHome(t)
+	moved := filepath.Join(t.TempDir(), "claude")
+	folders := agent.Folders{Home: h.folders.Home, Config: moved}
+	_, err := h.with(agent.Folders{Home: h.folders.Home, Config: moved, State: h.folders.State}).
+		Setup(t.Context(), agent.SetupOptions{Program: program})
+	require.NoError(t, err)
+
+	status, err := claudecode.New(folders).Status(t.Context())
+
+	require.NoError(t, err)
+	assert.True(t, status.SetUp(), "%+v", status)
+	assert.Equal(t, []string{filepath.Join(moved, "settings.json"), filepath.Join(moved, ".claude.json")}, status.Files)
+}
+
+func TestTheStatusOfSettingsThatCannotBeReadFails(t *testing.T) {
+	h := newHome(t)
+	write(t, h.settings, `{"hooks": []}`)
+
+	_, err := h.agent.Status(t.Context())
+
+	require.ErrorIs(t, err, agent.ErrInvalidSettings)
+}
+
+func TestTheStatusOfHooksOfTheWrongShapeFails(t *testing.T) {
+	h := newHome(t)
+	write(t, h.settings, `{"hooks": {"Stop": {}}}`)
+
+	_, err := h.agent.Status(t.Context())
+
+	require.ErrorIs(t, err, agent.ErrInvalidSettings)
+}
+
+func TestTheStatusOfServersOfTheWrongShapeFails(t *testing.T) {
+	h := newHome(t)
+	write(t, h.config, `{"mcpServers": []}`)
+
+	_, err := h.agent.Status(t.Context())
+
+	require.ErrorIs(t, err, agent.ErrInvalidSettings)
+}
+
+func TestTheStatusOfARecordThatCannotBeReadFails(t *testing.T) {
+	h := newHome(t)
+	require.NoError(t, os.MkdirAll(filepath.Join(h.folders.State, "claude-code.json"), 0o700))
+
+	_, err := h.agent.Status(t.Context())
+
+	require.Error(t, err)
+}
