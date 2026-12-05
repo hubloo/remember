@@ -51,3 +51,22 @@ func TestRedactKeepsFlagsThatHoldNoSecret(t *testing.T) {
 	}
 	runRedacts(t, cases)
 }
+
+func TestRedactTheShortFlagsOfCommands(t *testing.T) {
+	runLeaks(t, []leak{
+		{"a password glued to mysql -p", "mysql -u root -phunter2xyz app", "hunter2xyz"},
+		{"a quoted password glued to mysqldump -p", `mysqldump -u root -p"hunter2 xyz" app > dump.sql`, "hunter2 xyz"},
+		{"the password of docker login", "docker login -u someone -p hunter2xyz registry.example.com", "hunter2xyz"},
+		{"the password of sshpass", "sshpass -p hunter2xyz ssh someone@example.com", "hunter2xyz"},
+		{"the password of redis-cli", "redis-cli -h cache -a hunter2xyz ping", "hunter2xyz"},
+		{"the credentials of httpie", "http -a admin:hunter2xyz https://api.example.com/me", "hunter2xyz"},
+		{"a long flag of one dash", "./server -password hunter2xyz -port 8080", "hunter2xyz"},
+		{"a user of curl after a quoted url", `curl "https://api.example.com/x?a=1&b=2" -u admin:hunter2xyz`, "hunter2xyz"},
+	})
+	runRedacts(t, []redacts{
+		{"the prompt of mysql", "mysql -u root -p app", "mysql -u root -p app"},
+		{"a port of docker", "docker run -p 8080:80 app", "docker run -p 8080:80 app"},
+		{"a variable of sshpass", `sshpass -p "$PASS" ssh host`, `sshpass -p "$PASS" ssh host`},
+		{"a user of curl after another command", "true && curl -u someone https://x.example", "true && curl -u someone https://x.example"},
+	})
+}

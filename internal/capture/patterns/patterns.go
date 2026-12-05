@@ -192,6 +192,7 @@ var redactors = []func(text string) string{
 	// The flags of a command line given their value after a blank, and the password of curl.
 	byLines(secretWords, redactFlags),
 	ifAny([]string{"curl"}, redactCurlUser),
+	ifAny([]string{"mysql", "mariadb", "sshpass", "login", " -a"}, redactShortPasswords),
 	// Last, what only a name says is a secret, wherever no rule above recognized it.
 	byLines(secretWords, redactAssignments),
 }
