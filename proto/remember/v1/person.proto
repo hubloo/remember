@@ -27,6 +27,8 @@ message Machine {
   string key_id = 3;
   // When it joined; for the machine of the server, when the server first started.
   google.protobuf.Timestamp joined_at = 4;
-  // When it made its last request; unset when it made none since it joined.
+  // When it made its last request, to the minute: the server records the first request of a
+  // machine, then none of its requests until a minute has passed. Unset when it made none since it
+  // joined. Each request of the socket is one of the machine of the server.
   google.protobuf.Timestamp last_seen_at = 5;
 }
