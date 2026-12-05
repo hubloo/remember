@@ -60,7 +60,8 @@ func sends(r *http.Request, media string) bool {
 
 // message writes msg with status: binary protobuf for a request that accepts it, JSON otherwise.
 // A message that cannot be encoded, such as one with a string that is not UTF-8, is answered
-// INTERNAL.
+// INTERNAL. Every answer of the API, a success, an error or a refusal, is written here, and names
+// the versions of the API the server serves.
 func (e encoder) message(w http.ResponseWriter, r *http.Request, status int, msg proto.Message) {
 	body, contentType, err := encode(r, msg)
 	if err != nil {
@@ -71,6 +72,7 @@ func (e encoder) message(w http.ResponseWriter, r *http.Request, status int, msg
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set(versionsHeader, servedVersions())
 	w.WriteHeader(status)
 	if _, err := w.Write(body); err != nil {
 		e.log.Debug().Err(err).Msg("write an answer")
