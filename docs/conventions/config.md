@@ -16,6 +16,11 @@
   settings in when the user moved it from `~/.claude`. Only the commands that change those settings
   read it, `remember setup`, its removal and the doctor, and give it to the `claude` they run; the
   hooks and the server never do. It is an absolute path, else refused (`INVALID_AGENT_FOLDER`).
+- `remember install` writes into the job of the server its home folder, and the settings of the
+  network its flags give (`--network`, `--address`, `--public-url`), or else its environment, or
+  else the server it replaces: the server runs with the network `remember serve` would run with in
+  the shell of the install, an install run again keeps the network of the one before, and the file
+  decides what none gives.
 
 | Variable              | Default                                                 |
 | --------------------- | ------------------------------------------------------- |
