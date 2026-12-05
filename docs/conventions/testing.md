@@ -34,8 +34,10 @@
   cache has none: a test never downloads it. The tokenizer matches, the same way, the ids
   transformers gives to the texts of its testdata with the pinned `tokenizer.json`.
 - The cache of the downloads is the folder `REMEMBER_TEST_DOWNLOADS` names, laid out as
-  `server/downloads/`; Colony passes the variable to the tests. Go does not see the variable in its
-  cache of results: after setting it, run the tests with `-count=1`.
+  `server/downloads/`; Colony passes the variable to the tests. `colony run embedding:e2e` fills
+  it as the server would, then runs the real model, measuring its speed and memory, and the other
+  tests of its package on it, without cgo as `go install` builds the server. Go does not see the
+  variable in its cache of results: after setting it, run the tests with `-count=1`.
 - A domain is tested against the mocks of its interfaces (`make generate`) or a fake of its own; an
   implementation is tested against the real thing it drives (git, SQLite) in a temporary directory.
 - CI runs the tests on macOS, each job within two minutes.

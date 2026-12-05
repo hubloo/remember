@@ -92,6 +92,19 @@ extra:
   # Both write the generated code, which drift then compares with what git holds.
   generate: { run: make generate, cpu: 4, memory: 2g, cache: false }
   drift: { run: make drift, cpu: 4, memory: 2g, cache: false }
+  # The end-to-end check of the real embedding model, by hand: fetches bge-m3 and ONNX Runtime
+  # into the folder REMEMBER_TEST_DOWNLOADS names (2.5 GB the first time), compares its vectors
+  # with those of PyTorch, and logs its speed and memory (internal/embedding/onnx); the other tests
+  # of the package then run on that folder too. Without cgo, as go install builds the server. Flags
+  # of the check after --: colony run embedding:e2e -- -e2e.threads=2
+  embedding:e2e:
+    run: go test -count=1 -timeout 60m -v ./internal/embedding/onnx -args -e2e
+    cpu: 4
+    memory: 3g
+    timeout: 60m
+    cache: false
+    env: { REMEMBER_HOME: /dev/null/remember, CGO_ENABLED: '0' }
+    pass: *downloads
   # The packages and flags of go test:
   # colony run test:package -- ./internal/recall -run TestSelect
   test:package:
