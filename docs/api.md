@@ -23,6 +23,15 @@ their comments are its documentation; how it changes without breaking an older p
   ```
 
 - An answer that is not a success carries an `Error`: a stable code and a sentence.
+- Every answer of the API, a success, an error or a refusal, names the versions of the API the
+  server serves in its header `Remember-Api-Versions`, separated by commas, so that a client checks
+  it speaks one of them on the answer of its first request, without a request of its own
+  ([api-evolution.md](conventions/api-evolution.md)). An answer `net/http` writes on its own, to a
+  request it cannot read (400, 431), names none.
+
+  ```
+  Remember-Api-Versions: v1
+  ```
 
 | Status | Codes                                                                                    |
 | ------ | ---------------------------------------------------------------------------------------- |
