@@ -1,0 +1,129 @@
+package hook_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/hubloo/remember/internal/capture"
+	"github.com/hubloo/remember/internal/capture/patterns"
+	"github.com/hubloo/remember/internal/hook"
+	rememberv1 "github.com/hubloo/remember/pkg/gen/remember/v1"
+)
+
+// queued returns the traces the queue of session holds.
+func (m *machine) queued(session string) []*rememberv1.TurnTrace {
+	m.t.Helper()
+	batch, err := m.queue.Pending(context.Background(), session)
+	require.NoError(m.t, err)
+	var traces []*rememberv1.TurnTrace
+	for _, record := range batch.Records {
+		if len(record) > 0 && record[0] == 't' {
+			trace := &rememberv1.TurnTrace{}
+			require.NoError(m.t, protojson.Unmarshal(record[1:], trace))
+			traces = append(traces, trace)
+		}
+	}
+	return traces
+}
+
+// bearer starts the made-up token of each request of authLog.
+var bearer = "Kx9" + strings.Repeat("Q4m", 10)
+
+// authLog is the log of the logins of a service, 30 KB of JSON whose every entry names the bearer
+// token of its request.
+func authLog(file int) string {
+	type entry struct {
+		Time          string `json:"time"`
+		Level         string `json:"level"`
+		Event         string `json:"event"`
+		User          string `json:"user"`
+		Authorization string `json:"authorization"`
+		Message       string `json:"message"`
+	}
+	entries := make([]entry, 120)
+	for i := range entries {
+		entries[i] = entry{
+			Time: "2026-12-05T09:30:00Z", Level: "info", Event: "auth.token.refresh", User: fmt.Sprintf("user-%04d", i),
+			Authorization: fmt.Sprintf("Bearer %s%02d%04d", bearer, file, i),
+			Message:       "the session key was rotated and the password policy checked",
+		}
+	}
+	data, err := json.MarshalIndent(map[string]any{"entries": entries}, "", "  ")
+	if err != nil {
+		panic(err)
+	}
+	return string(data)
+}
+
+func TestTheEndOfASessionQueuesAHeavyTurnTheUserInterruptedWithinItsBudget(t *testing.T) {
+	m := newMachine(t)
+	m.parts.Budgets = hook.Budgets{}
+	m.message("Why do the logins fail?")
+	for i := range 40 {
+		m.tool("Bash", map[string]any{"command": fmt.Sprintf("cat logs/auth-%02d.json", i)}, authLog(i))
+	}
+	m.interrupt()
+	m.flush()
+	m.down()
+
+	began := time.Now()
+	m.end("prompt_input_exit")
+
+	assert.Less(t, time.Since(began), 4*time.Second, "far within the time Claude Code gives the hook")
+	traces := m.queued(session)
+	require.Len(t, traces, 1, "the turn is queued")
+	require.Len(t, traces[0].GetActions(), 40)
+	data, err := proto.Marshal(traces[0])
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), bearer)
+	assert.Contains(t, string(data), "[dropped a text the hook had no time to clean]", "the budget ran out before the last actions")
+}
+
+// stalling is the filter of the patterns but for a text that holds stall, which it redacts once the
+// test ends, as a text far too long for the budget of its hook.
+type stalling struct {
+	capture.SecretFilter
+	release chan struct{}
+}
+
+func (s stalling) Redact(text string) string {
+	if strings.Contains(text, "stall") {
+		<-s.release
+	}
+	return s.SecretFilter.Redact(text)
+}
+
+func TestATextTheHookHasNoTimeToCleanIsDroppedRatherThanSent(t *testing.T) {
+	m := newMachine(t)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	m.parts.Filter = stalling{SecretFilter: patterns.New(), release: release}
+	m.message("Why does the planner skip the beds?")
+	m.tool("Bash", map[string]any{"command": "cat beds.log"}, "stall at "+githubToken)
+	m.tool("Bash", map[string]any{"command": "ls"}, "beds.go")
+	m.parts.Budgets.Hook = time.Second
+	m.down()
+
+	m.answer("Because they have no crop.")
+
+	traces := m.queued(session)
+	require.Len(t, traces, 1, "the turn is queued")
+	trace := traces[0]
+	assert.Equal(t, "Why does the planner skip the beds?", trace.GetUserMessage())
+	assert.Equal(t, "Because they have no crop.", trace.GetAnswer())
+	require.Len(t, trace.GetActions(), 2)
+	for _, a := range trace.GetActions() {
+		assert.Equal(t, "Bash", a.GetTool())
+		assert.Equal(t, "[dropped a text the hook had no time to clean]", a.GetInput())
+		assert.Equal(t, "[dropped a text the hook had no time to clean]", a.GetOutput())
+	}
+}

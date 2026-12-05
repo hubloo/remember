@@ -1,6 +1,7 @@
 package hook
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,12 +22,18 @@ const maxTurn = 1<<20 - 16<<10
 // middle of a turn too large are left out: what the tool was asked and how it ended.
 const minAction = 128
 
+// droppedText takes the place of a text of a turn the hook had no time to clean: a text leaves the
+// machine clean, or not at all.
+const droppedText = "[dropped a text the hook had no time to clean]"
+
 // cleanTurn is a turn as the cleaner of capture queues it, its files relative to the root of its
 // project, before it is cut to size.
 type cleanTurn struct {
 	message, previous, answer string
 	actions                   []agent.Action
 	files                     []string
+	// dropped counts the texts the hook had no time to clean.
+	dropped int
 }
 
 // limits are the sizes a trace is cut to: the budgets of the input and the output of each tool, and
@@ -35,11 +42,12 @@ type limits struct {
 	input, output, actions, files int
 }
 
-// trace returns the trace of turn, of the session of event working in p from the folder root: each
-// of its texts through the cleaner of capture, and within maxTurn, its actions cut harder rather
-// than the turn lost. Its messages and its answer fit their budgets already, far below it.
-func (h *Hooks) trace(event agent.Event, turn agent.Turn, p project.Project, root string) *rememberv1.TurnTrace {
-	clean := h.clean(turn, event.Folder, root)
+// trace returns the trace of turn, of the session of event working in p from the folder root, and
+// how many of its texts it dropped: each text through the cleaner of capture within ctx, and
+// within maxTurn, its actions cut harder rather than the turn lost. Its messages and its answer fit
+// their budgets already, far below it.
+func (h *Hooks) trace(ctx context.Context, event agent.Event, turn agent.Turn, p project.Project, root string) (*rememberv1.TurnTrace, int) {
+	clean := h.clean(ctx, turn, event.Folder, root)
 	l := limits{
 		input: capture.DefaultInputBudget, output: capture.DefaultOutputBudget,
 		actions: len(clean.actions), files: len(clean.files),
@@ -57,25 +65,48 @@ func (h *Hooks) trace(event agent.Event, turn agent.Turn, p project.Project, roo
 		}
 		t.EndedAt = timestamppb.New(end)
 		if size(t) <= maxTurn || !l.harden(t) {
-			return t
+			return t, clean.dropped
 		}
 	}
 }
 
 // clean passes every text of turn, bound first, through the cleaner of capture, and keeps its files
-// under root, relative to it, without the secrets the filter recognizes.
-func (h *Hooks) clean(turn agent.Turn, folder, root string) cleanTurn {
+// under root, relative to it, without the secrets the filter recognizes. It cleans the texts one
+// after the other within ctx, the budget of the hook, which the agent kills past its time: once
+// ctx is done, the text being cleaned and those after it are dropped (droppedText), so that the
+// turn is queued without them rather than lost, and never with a text the filter did not see.
+func (h *Hooks) clean(ctx context.Context, turn agent.Turn, folder, root string) cleanTurn {
 	cleaner := capture.NewCleaner(h.filter, capture.Budgets{})
-	c := cleanTurn{
-		message:  cleaner.Message(bound(h.filter, turn.Message, capture.DefaultMessageBudget)),
-		previous: cleaner.Answer(bound(h.filter, turn.PreviousAnswer, capture.DefaultAnswerBudget)),
-		answer:   cleaner.Answer(bound(h.filter, turn.Answer, capture.DefaultAnswerBudget)),
+	var c cleanTurn
+	drop := func(text string) string {
+		if text == "" {
+			return ""
+		}
+		c.dropped++
+		return droppedText
 	}
+	text := func(clean func(string) string, text string, budget int) string {
+		cleaned, ok := within(ctx, func() string { return clean(bound(h.filter, text, budget)) })
+		if !ok {
+			return drop(text)
+		}
+		return cleaned
+	}
+	c.message = text(cleaner.Message, turn.Message, capture.DefaultMessageBudget)
+	c.previous = text(cleaner.Answer, turn.PreviousAnswer, capture.DefaultAnswerBudget)
+	c.answer = text(cleaner.Answer, turn.Answer, capture.DefaultAnswerBudget)
 	for _, a := range turn.Actions {
-		input := boundJSON(h.filter, a.Input, capture.DefaultInputBudget)
-		output := boundJSON(h.filter, a.Output, capture.DefaultOutputBudget)
-		input, output = cleaner.Action(input, output)
-		c.actions = append(c.actions, agent.Action{Tool: bound(h.filter, a.Tool, capture.DefaultInputBudget), Input: input, Output: output, Failed: a.Failed})
+		action, ok := within(ctx, func() agent.Action {
+			input := boundJSON(h.filter, a.Input, capture.DefaultInputBudget)
+			output := boundJSON(h.filter, a.Output, capture.DefaultOutputBudget)
+			input, output = cleaner.Action(input, output)
+			return agent.Action{Input: input, Output: output}
+		})
+		if !ok {
+			action = agent.Action{Input: drop(a.Input), Output: drop(a.Output)}
+		}
+		action.Tool, action.Failed = bound(h.filter, a.Tool, capture.DefaultInputBudget), a.Failed
+		c.actions = append(c.actions, action)
 	}
 	for _, file := range turn.Files {
 		if rel, ok := relative(root, folder, file); ok {
@@ -83,6 +114,40 @@ func (h *Hooks) clean(turn agent.Turn, folder, root string) cleanTurn {
 		}
 	}
 	return c
+}
+
+// outcome is how the work within runs ends: what it returns, or what it panicked with.
+type outcome[T any] struct {
+	value     T
+	recovered any
+}
+
+// within returns what work returns, or false when ctx is done before work ends, or starts: the
+// hook goes on without it then, and work runs on in the background until the hook exits, what it
+// returns lost. A panic of work is the hook's.
+func within[T any](ctx context.Context, work func() T) (T, bool) {
+	var zero T
+	if ctx.Err() != nil {
+		return zero, false
+	}
+	done := make(chan outcome[T], 1)
+	go func() {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				done <- outcome[T]{recovered: recovered}
+			}
+		}()
+		done <- outcome[T]{value: work()}
+	}()
+	select {
+	case o := <-done:
+		if o.recovered != nil {
+			panic(o.recovered)
+		}
+		return o.value, true
+	case <-ctx.Done():
+		return zero, false
+	}
 }
 
 // cut returns the trace of c within l: its texts are clean already, and cutting them further needs

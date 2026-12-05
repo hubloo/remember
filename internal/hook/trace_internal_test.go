@@ -1,6 +1,7 @@
 package hook
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,4 +74,47 @@ func TestRelativeLeavesOutWhatIsNotUnderTheRoot(t *testing.T) {
 	rel, ok := relative("/code/go", "/code/go/src", "main.go")
 	assert.True(t, ok)
 	assert.Equal(t, "src/main.go", rel)
+}
+
+func TestWithinGivesWhatItsWorkReturns(t *testing.T) {
+	value, ok := within(t.Context(), func() int { return 7 })
+
+	assert.True(t, ok)
+	assert.Equal(t, 7, value)
+}
+
+func TestWithinGivesUpOnItsWorkOnceItsContextIsDone(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	started, release := make(chan struct{}), make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	go func() {
+		<-started
+		cancel()
+	}()
+
+	_, ok := within(ctx, func() int {
+		close(started)
+		<-release
+		return 7
+	})
+
+	assert.False(t, ok)
+}
+
+func TestWithinStartsNoWorkOnceItsContextIsDone(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, ok := within(ctx, func() int {
+		t.Error("the work started")
+		return 7
+	})
+
+	assert.False(t, ok)
+}
+
+func TestWithinGivesThePanicOfItsWorkToTheHook(t *testing.T) {
+	assert.PanicsWithValue(t, "a bug", func() {
+		within(t.Context(), func() int { panic("a bug") })
+	})
 }

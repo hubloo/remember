@@ -33,12 +33,16 @@ func (h *Hooks) turnEnd(ctx context.Context, r *run, _ io.Writer) error {
 	return nil
 }
 
-// queueTurn queues the trace of turn, and keeps in the state of the session that it did. A trace
-// built is queued even once the budget of the hook ran out building it, appendBudget more at most:
-// a turn read is never lost to the time its hook took.
+// queueTurn queues the trace of turn, and keeps in the state of the session that it did. The trace
+// is built within the budget of the hook, the texts it had no time to clean dropped, and queued
+// even once that budget ran out, appendBudget more at most: a turn read is never lost to the time
+// its hook took.
 func (h *Hooks) queueTurn(ctx context.Context, r *run, turn agent.Turn) error {
 	p := h.project(ctx, r)
-	trace := h.trace(r.event, turn, p, root(r.event.Folder, h.userHome))
+	trace, dropped := h.trace(ctx, r.event, turn, p, root(r.event.Folder, h.userHome))
+	if dropped > 0 {
+		r.note(func(c zerolog.Context) zerolog.Context { return c.Int("dropped", dropped) })
+	}
 	data, err := encode(turnRecord, trace)
 	if err != nil {
 		return err
