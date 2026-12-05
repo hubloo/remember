@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -79,4 +80,14 @@ func TestAsWorkRefusesWhatIsNoConstructorOfAWork(t *testing.T) {
 
 func TestWorkersRefusesNoWorker(t *testing.T) {
 	assert.Panics(t, func() { jobs.Workers(0) })
+}
+
+func TestAWorkHasFifteenMinutesForAnItemByDefault(t *testing.T) {
+	assert.Equal(t, 15*time.Minute, jobs.Register(named("journal")).Deadline())
+	assert.Equal(t, time.Hour, jobs.Register(named("journal"), jobs.Deadline(time.Hour)).Deadline())
+}
+
+func TestDeadlineRefusesNoTime(t *testing.T) {
+	assert.Panics(t, func() { jobs.Deadline(0) })
+	assert.Panics(t, func() { jobs.Deadline(-time.Minute) })
 }

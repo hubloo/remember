@@ -30,6 +30,7 @@ type Work interface {
 	// Run runs the item key, its calls of a model with the priority of the work (WithPriority). An
 	// error is a failure, which the runner tries again later; an error that wraps ErrLater, an
 	// outage, which it tries again without counting it. An item already done, or gone, is no
-	// failure: Run does nothing and returns nil.
+	// failure: Run does nothing and returns nil. Run returns once ctx ends, which the deadline of
+	// the work and the stop of the server cancel.
 	Run(ctx context.Context, key string) error
 }

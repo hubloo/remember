@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"time"
 
 	"github.com/rs/zerolog"
 
@@ -16,6 +17,9 @@ func (r registration) Work() Work { return r.work }
 
 // Workers returns how many items of the work the runner runs at once.
 func (r registration) Workers() int { return r.workers }
+
+// Deadline returns how long the runner lets an item of the work run.
+func (r registration) Deadline() time.Duration { return r.deadline }
 
 // Works is the group of Fx the works join.
 const Works = works
