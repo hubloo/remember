@@ -12,12 +12,13 @@ import (
 // name = 'value', name := "value", 'name' => 'value', --name=value. The value is quoted, or runs to
 // the first blank or delimiter, or is empty where a delimiter starts it. Text encoded in a JSON
 // string reads the same: a quote may follow a backslash (\"password\": \"x\"), and the escape of a
-// line break (\n) is one.
+// line break (\n) is one. A value that is not quoted is matched by its first character alone, and
+// read to its end by bareEnd: a pattern would read a long word again at each name it holds.
 var assignmentPattern = regexp.MustCompile(`(?m)(?:^|\\[nrt]|[^A-Za-z0-9_])` + quote +
 	`(?P<name>[A-Za-z_][A-Za-z0-9_.-]*)` + quote + `(?P<before>[ \t]*)(?P<sep>:=|=>|=|:)(?P<after>[ \t]*)` +
 	`(?:\\"(?P<escaped>(?:[^"\\\r\n]|\\[^"])*)\\"|` + stringPrefix + `"(?P<double>(?:[^"\\\r\n]|\\.)*)"|` +
 	stringPrefix + `'(?P<single>[^'\r\n]*)'|` +
-	"`(?P<back>[^`\\r\\n]*)`" + `|(?P<bare>(?:` + bareStart + bareChar + `*)?))`)
+	"`(?P<back>[^`\\r\\n]*)`" + `|(?P<bare>` + bareStart + `?))`)
 
 const (
 	// stringPrefix is what may open a string before its quote: the raw, bytes, unicode and format
@@ -52,7 +53,12 @@ var (
 // candidate it leaves, rather than from its end, so that an assignment inside the value of
 // another (url: token=…) is not passed over.
 func redactAssignments(text string) string {
+	// An assignment has its separator: a text without any is spared the pattern.
+	if !strings.ContainsAny(text, "=:") {
+		return text
+	}
 	var b strings.Builder
+	var ends wordEnds
 	last := 0
 	for pos := 0; pos < len(text); {
 		m := assignmentPattern.FindStringSubmatchIndex(text[pos:])
@@ -64,7 +70,11 @@ func redactAssignments(text string) string {
 				m[i] += pos
 			}
 		}
-		start, end, family, ok := assigned(text, m)
+		if m[2*bareGroup+1] > m[2*bareGroup] {
+			m[2*bareGroup+1] = ends.of(&ends.bare, text, m[2*bareGroup+1], bareEnd)
+			m[1] = m[2*bareGroup+1]
+		}
+		start, end, family, ok := assigned(text, m, &ends)
 		if !ok {
 			pos = m[2*afterGroup+1]
 			continue
@@ -80,9 +90,52 @@ func redactAssignments(text string) string {
 	return b.String()
 }
 
+// head is the start of value that the checks of a value read, lookBack bytes at most.
+func head(value string) string {
+	return value[:min(len(value), lookBack)]
+}
+
+// wordEnds remembers the run of characters a scan last read to its end, the value of a variable or
+// a bare one, so that a candidate whose value starts inside it ends where it does without reading
+// it again: a long word holds many names (PASSWORD=$PASSWORD=$…, key=a&key=a&…).
+type wordEnds struct {
+	bare, variable [2]int
+}
+
+// of returns where the run of scan that holds start ends, from memo when start falls inside the
+// run it holds, which it then holds.
+func (e *wordEnds) of(memo *[2]int, text string, start int, scan func(string, int) int) int {
+	if memo[0] <= start && start < memo[1] {
+		return memo[1]
+	}
+	end := scan(text, start)
+	*memo = [2]int{start, end}
+	return end
+}
+
+// bareEnd returns where a value that is not quoted, read from pos, ends: at a blank, a quote, a
+// delimiter, or the escape of a quote or of a line break.
+func bareEnd(text string, pos int) int {
+	for pos < len(text) {
+		c := text[pos]
+		if c == '\\' {
+			if pos+1 < len(text) && strings.IndexByte(" \t\n\r\f\"'`nrt", text[pos+1]) < 0 {
+				pos += 2
+				continue
+			}
+			return pos
+		}
+		if strings.IndexByte(" \t\n\r\f\"'`,;&(){}[]<>", c) >= 0 {
+			return pos
+		}
+		pos++
+	}
+	return len(text)
+}
+
 // assigned returns where the value of the candidate m is in text and the family of the secret it
 // holds, or false when its name says no secret or its value is none.
-func assigned(text string, m []int) (start, end int, family string, ok bool) {
+func assigned(text string, m []int, ends *wordEnds) (start, end int, family string, ok bool) {
 	name := text[m[2*nameGroup]:m[2*nameGroup+1]]
 	family, strong := codeSecretName(name)
 	if keyed(text, m) {
@@ -106,9 +159,11 @@ func assigned(text string, m []int) (start, end int, family string, ok bool) {
 		return 0, 0, "", false
 	}
 	if !quoted && variable(text, m) {
-		end = variableEnd(text, start)
-		value := text[start:end]
-		ok = variableSecret(text[start:m[2*bareGroup+1]], value, name) && (strong || opaque(value))
+		end = ends.of(&ends.variable, text, start, variableEnd)
+		// A long word holds many names, whose values run to its end: each is read up to lookBack
+		// bytes, enough to tell a secret from code, so that the word costs its length once.
+		value := head(text[start:end])
+		ok = variableSecret(head(text[start:m[2*bareGroup+1]]), value, name) && (strong || opaque(value))
 		return start, end, family, ok
 	}
 	if closer, opens := opensValue(text, m); !quoted && opens {
@@ -117,7 +172,7 @@ func assigned(text string, m []int) (start, end int, family string, ok bool) {
 		ok = holdsSecret(value, name) && !codeValue(value) && (strong || opaque(value))
 		return start, end, family, ok
 	}
-	value := text[start:end]
+	value := head(text[start:end])
 	if !holdsSecret(value, name) || plainWords[strings.ToLower(value)] {
 		return 0, 0, "", false
 	}
@@ -143,7 +198,15 @@ func keyed(text string, m []int) bool {
 	if text[m[2*sepGroup]:m[2*sepGroup+1]] == ":=" {
 		return false
 	}
-	before := text[lineStart(text, nameStart):nameStart]
+	start := lineStart(text, nameStart)
+	before := text[start:nameStart]
+	if strings.TrimLeft(before, " \t") == "" {
+		return true
+	}
+	// A name past lookBack on its line is no first word of it.
+	if lineCut(text, start) {
+		return false
+	}
 	if prefix := linePrefix.FindStringIndex(before); prefix != nil {
 		before = before[prefix[1]:]
 	}
@@ -416,7 +479,7 @@ func holdsSecret(value, name string) bool {
 // type, a call, a field of an object or a variable is not. A plain word stays unless it holds a
 // digit: password=password in the arguments of a call, password: hash, in an object.
 func bareSecret(text string, start, end int) bool {
-	value := text[start:end]
+	value := head(text[start:end])
 	if value == "" || end < len(text) && strings.IndexByte("([{<", text[end]) >= 0 {
 		return false
 	}
@@ -436,8 +499,11 @@ func opensValue(text string, m []int) (closer string, ok bool) {
 	nameStart, nameEnd := m[2*nameGroup], m[2*nameGroup+1]
 	lineStart, inString := lineOf(text, nameStart)
 	before := text[lineStart:nameStart]
-	if prefix := linePrefix.FindStringIndex(before); prefix != nil {
-		before = before[prefix[1]:]
+	cut := lineCut(text, lineStart)
+	if !cut {
+		if prefix := linePrefix.FindStringIndex(before); prefix != nil {
+			before = before[prefix[1]:]
+		}
 	}
 	q := ""
 	switch {
@@ -451,23 +517,13 @@ func opensValue(text string, m []int) (closer string, ok bool) {
 	}
 	prefix := strings.TrimLeft(strings.TrimSuffix(before, q), " \t")
 	prefix = strings.TrimLeft(strings.TrimPrefix(prefix, "- "), " \t")
-	if prefix != "" {
+	if prefix != "" || cut {
 		return "", false
 	}
 	if inString {
 		return `"`, true
 	}
 	return "", true
-}
-
-// lineOf returns where the line of pos starts, after a newline or after the escape of one, which
-// says the line sits in a JSON string.
-func lineOf(text string, pos int) (start int, inString bool) {
-	newline := strings.LastIndexByte(text[:pos], '\n') + 1
-	if escaped := strings.LastIndex(text[:pos], `\n`); escaped >= newline {
-		return escaped + 2, true
-	}
-	return newline, false
 }
 
 // valueEnd returns where the value that starts at start ends: at the end of its line, or of its
@@ -497,14 +553,23 @@ func valueEnd(text string, start int, closer string) int {
 // digit, a path to a field or an element, a word of a type or a constant, a type then a default
 // that is code, or a type of words that a comma or a semicolon ends.
 func codeValue(value string) bool {
+	return codeShape(value, true)
+}
+
+// codeShape reports what codeValue does, reading the default after a type only when typed: once,
+// so that a value that holds many signs is read twice at most.
+func codeShape(value string, typed bool) bool {
 	v := strings.TrimRight(value, ",;")
 	terminated := len(v) < len(value)
 	v = strings.TrimPrefix(strings.TrimPrefix(v, "await "), "new ")
 	if plainWords[strings.ToLower(v)] || call.MatchString(v) || expression.MatchString(v) {
 		return true
 	}
+	if !typed {
+		return terminated && typeWords.MatchString(v)
+	}
 	if d := typedDefault.FindStringSubmatch(v); d != nil {
-		return d[1] == `""` || d[1] == "''" || codeValue(d[1])
+		return d[1] == `""` || d[1] == "''" || codeShape(d[1], false)
 	}
 	return terminated && typeWords.MatchString(v)
 }

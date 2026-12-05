@@ -70,14 +70,34 @@ func keyStart(text string, end int) int {
 	}
 }
 
+// lookBack bounds how far back from a position the rules look for the start of its line: what
+// they read there, the prefix of a name or a line of a key, is short, and a long line then costs
+// no more than a short one at each name it holds.
+const lookBack = 256
+
 // lineStart returns where the line of pos starts: after a newline, or after the escape of one in
-// a JSON string.
+// a JSON string; lookBack bytes before pos when it starts further back.
 func lineStart(text string, pos int) int {
-	start := strings.LastIndexByte(text[:pos], '\n') + 1
-	if escaped := strings.LastIndex(text[:pos], `\n`); escaped >= 0 && escaped+2 > start {
-		start = escaped + 2
-	}
+	start, _ := lineOf(text, pos)
 	return start
+}
+
+// lineOf returns where the line of pos starts, as lineStart does, and whether it starts after the
+// escape of a newline, which says the line sits in a JSON string.
+func lineOf(text string, pos int) (start int, inString bool) {
+	from := max(0, pos-lookBack)
+	window := text[from:pos]
+	newline := strings.LastIndexByte(window, '\n') + 1
+	if escaped := strings.LastIndex(window[newline:], `\n`); escaped >= 0 {
+		return from + newline + escaped + 2, true
+	}
+	return from + newline, false
+}
+
+// lineCut reports whether start, which lineStart returned, is lookBack bytes before its position
+// rather than the start of its line.
+func lineCut(text string, start int) bool {
+	return start > 0 && text[start-1] != '\n' && (start < 2 || text[start-2:start] != `\n`)
 }
 
 // separatorBefore returns where the line before the one starting at pos ends, before the newline,
