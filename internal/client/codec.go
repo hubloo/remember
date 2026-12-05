@@ -8,8 +8,11 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// jsonType is the media type of the API.
-const jsonType = "application/json"
+// The media types of the API.
+const (
+	jsonType     = "application/json"
+	protobufType = "application/x-protobuf"
+)
 
 // codec writes the requests of a client and reads the answers of the server.
 type codec struct {
@@ -18,20 +21,32 @@ type codec struct {
 	unmarshal func([]byte, proto.Message) error
 }
 
-// jsonCodec reads every message ignoring the fields it does not know, so that the fields a newer
+// The codecs read every message ignoring the fields they do not know, so that the fields a newer
 // server adds never fail an older client.
-var jsonCodec = codec{
-	mediaType: jsonType,
-	// The names of the schema, as the server writes them.
-	marshal:   protojson.MarshalOptions{UseProtoNames: true}.Marshal,
-	unmarshal: protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal,
-}
+var (
+	jsonCodec = codec{
+		mediaType: jsonType,
+		// The names of the schema, as the server writes them.
+		marshal:   protojson.MarshalOptions{UseProtoNames: true}.Marshal,
+		unmarshal: protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal,
+	}
+	protobufCodec = codec{
+		mediaType: protobufType,
+		marshal:   proto.Marshal,
+		unmarshal: proto.UnmarshalOptions{DiscardUnknown: true}.Unmarshal,
+	}
+)
 
 // codecOf returns the codec of an answer by its Content-Type, or fallback when it names none of
 // the API.
 func codecOf(contentType string, fallback codec) codec {
 	mediaType, _, err := mime.ParseMediaType(contentType)
-	if err == nil && mediaType == jsonType {
+	switch {
+	case err != nil:
+		return fallback
+	case mediaType == protobufType:
+		return protobufCodec
+	case mediaType == jsonType:
 		return jsonCodec
 	}
 	return fallback
@@ -48,4 +63,25 @@ func (c codec) decode(data []byte, m proto.Message) error {
 		return fmt.Errorf("%w: an answer that is no %s in %s", ErrUnexpectedAnswer, m.ProtoReflect().Descriptor().Name(), c.mediaType)
 	}
 	return nil
+}
+
+// Option tunes a client.
+type Option func(*options)
+
+type options struct {
+	codec codec
+}
+
+// WithProtobuf makes the client speak binary protobuf rather than JSON.
+func WithProtobuf() Option {
+	return func(o *options) { o.codec = protobufCodec }
+}
+
+// optionsOf returns the options of a client: JSON unless told otherwise.
+func optionsOf(opts []Option) options {
+	o := options{codec: jsonCodec}
+	for _, opt := range opts {
+		opt(&o)
+	}
+	return o
 }
