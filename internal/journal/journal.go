@@ -167,7 +167,8 @@ type Traces interface {
 	Add(ctx context.Context, person, machine int64, t Trace) (int64, error)
 	// Get returns the pending trace id; ErrTraceNotFound when the person holds none.
 	Get(ctx context.Context, person, id int64) (Pending, error)
-	// Delete deletes the pending trace id, once its entry is written or its turn found trivial.
+	// Delete deletes the pending trace id, once its entry is written or its turn found trivial;
+	// ErrTraceNotFound when the person holds none, deleted already by another run.
 	Delete(ctx context.Context, person, id int64) error
 	// Pending returns how many traces of the session are pending, those set aside by the work in
 	// the background left out: the end of the session waits until there are none.

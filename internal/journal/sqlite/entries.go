@@ -148,7 +148,7 @@ func (r *entries) Update(ctx context.Context, person int64, e journal.Entry) err
 	if err != nil {
 		return fmt.Errorf("rewrite an entry: %w", err)
 	}
-	return affected(result, "rewrite an entry")
+	return affected(result, "rewrite an entry", records.ErrNotFound)
 }
 
 func (r *entries) Delete(ctx context.Context, person, id int64) error {
@@ -159,7 +159,7 @@ func (r *entries) Delete(ctx context.Context, person, id int64) error {
 	if err != nil {
 		return fmt.Errorf("delete an entry: %w", err)
 	}
-	return affected(result, "delete an entry")
+	return affected(result, "delete an entry", records.ErrNotFound)
 }
 
 // query returns the entries of a SELECT of entryColumns.
@@ -207,13 +207,13 @@ func scanEntry(rows *sql.Rows) (journal.Entry, error) {
 }
 
 // affected returns records.ErrNotFound when result changed no row: no entry of the person.
-func affected(result sql.Result, doing string) error {
+func affected(result sql.Result, doing string, notFound error) error {
 	n, err := result.RowsAffected()
 	if err != nil {
 		return fmt.Errorf("%s: %w", doing, err)
 	}
 	if n == 0 {
-		return records.ErrNotFound
+		return notFound
 	}
 	return nil
 }

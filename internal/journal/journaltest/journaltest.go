@@ -161,7 +161,7 @@ func RunTraces(t *testing.T, open func(t *testing.T) Subject[journal.Traces]) {
 			require.NoError(t, err)
 			theirs, err = r.Add(ctx, s.Other, 9, tr)
 			require.NoError(t, err)
-			require.NoError(t, r.Delete(ctx, s.Other, mine))
+			require.ErrorIs(t, r.Delete(ctx, s.Other, mine), journal.ErrTraceNotFound)
 		})
 
 		assert.NotEqual(t, mine, theirs)
@@ -198,7 +198,7 @@ func RunTraces(t *testing.T, open func(t *testing.T) Subject[journal.Traces]) {
 
 		write(t, s, func(ctx context.Context, r journal.Traces) {
 			require.NoError(t, r.Delete(ctx, s.Owner, id))
-			require.NoError(t, r.Delete(ctx, s.Owner, id), "a trace deleted already changes nothing")
+			require.ErrorIs(t, r.Delete(ctx, s.Owner, id), journal.ErrTraceNotFound, "a trace deleted already is not found")
 		})
 
 		write(t, s, func(ctx context.Context, r journal.Traces) {
