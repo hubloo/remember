@@ -1,0 +1,81 @@
+// Package machine is the command line of a machine where one codes: the commands a person, or an
+// agent, runs there. Each one runs, does its job and exits; nothing of them stays in the
+// background.
+package machine
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"unicode"
+
+	"github.com/spf13/cobra"
+
+	"github.com/hubloo/remember/internal/agent"
+	"github.com/hubloo/remember/internal/config"
+	"github.com/hubloo/remember/pkg/kit/cli"
+)
+
+// Deps are what the commands of a machine work with, which the program gives them.
+type Deps struct {
+	// Agents are the agents Remember plugs into.
+	Agents []agent.New
+	// Executable returns the path of this very program, which setup plugs into the agents:
+	// os.Executable when nil.
+	Executable func() (string, error)
+}
+
+// program returns the path of this very program.
+func (d Deps) program() (string, error) {
+	executable := d.Executable
+	if executable == nil {
+		executable = os.Executable
+	}
+	return executable()
+}
+
+// Commands returns the commands of a machine.
+func Commands(deps Deps) []*cobra.Command {
+	return []*cobra.Command{
+		setupCommand(deps),
+	}
+}
+
+// loadConfig reads the configuration of a command: a home folder the environment names wrong is a
+// problem of the machine.
+func loadConfig() (config.Client, error) {
+	cfg, err := config.LoadClient()
+	if err != nil {
+		return config.Client{}, &cli.ExitError{Code: cli.ExitMachine, Err: err}
+	}
+	return cfg, nil
+}
+
+// say writes the lines of the answer of a command, printable: what they hold of the server, a
+// record, a name, a message, never drives the terminal.
+func say(w io.Writer, format string, args ...any) error {
+	if _, err := io.WriteString(w, printable(fmt.Sprintf(format, args...))); err != nil {
+		return fmt.Errorf("write the answer: %w", err)
+	}
+	return nil
+}
+
+// refuse is the end of a command that refuses what it was asked, saying why, printable.
+func refuse(why string) error {
+	return &cli.ExitError{Code: cli.ExitRefused, Err: errors.New(printable(why))}
+}
+
+// printable is text without the control characters of C0 and C1 but the newline and the tab: what
+// a command prints of the server, which may hold any, never moves the cursor, colors the text,
+// hides a link (OSC 8), writes the clipboard (OSC 52) or the title of the terminal. Invalid UTF-8
+// reads as U+FFFD, so that no lone byte starts a sequence of C1 either.
+func printable(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && r != '\t' && unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, text)
+}
