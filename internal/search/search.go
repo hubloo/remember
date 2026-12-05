@@ -223,8 +223,11 @@ type Hit struct {
 type Results struct {
 	// Hits are the documents found, the best first.
 	Hits []Hit
-	// KnownProjects are the projects of the person, when Query.Named names none of them or
-	// several, and Hits is empty; empty otherwise.
+	// Unknown tells that Query.Named names none of the projects of the person, or several: Hits
+	// is then empty, and KnownProjects holds the projects of the person, none when the person has
+	// none.
+	Unknown bool
+	// KnownProjects are the projects of the person when Unknown; empty otherwise.
 	KnownProjects []project.Project
 }
 

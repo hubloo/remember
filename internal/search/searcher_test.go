@@ -188,6 +188,7 @@ func (w *world) search(t *testing.T, q search.Query) []int64 {
 	}
 	results, err := w.searcher.Search(t.Context(), w.person, q)
 	require.NoError(t, err)
+	require.False(t, results.Unknown)
 	require.Empty(t, results.KnownProjects)
 	return hitIDs(results.Hits)
 }
@@ -317,9 +318,24 @@ func TestASearchInAProjectItCannotTellAnswersTheProjectsOfThePerson(t *testing.T
 		})
 
 		require.NoError(t, err, named)
+		assert.True(t, results.Unknown, named)
 		assert.Empty(t, results.Hits, named)
 		assert.Equal(t, []project.Project{goProject, tools, googlesource}, results.KnownProjects, named)
 	}
+}
+
+func TestASearchInAProjectOfAPersonWithoutAnyTellsItUnknown(t *testing.T) {
+	w := newWorld(t, nil)
+	w.write(t, written(project.Project{}, "The scheduler."))
+
+	results, err := w.searcher.Search(t.Context(), w.person, search.Query{
+		Texts: []string{"scheduler"}, Scope: search.ScopeNamed, Named: "go", Limit: 10,
+	})
+
+	require.NoError(t, err)
+	assert.True(t, results.Unknown)
+	assert.Empty(t, results.Hits)
+	assert.Empty(t, results.KnownProjects)
 }
 
 func TestASearchRefusesWhatItCannotSearch(t *testing.T) {
