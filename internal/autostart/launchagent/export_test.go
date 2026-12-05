@@ -9,3 +9,9 @@ func NewLaunchctlWithin(path string, uid int, poll, timeout time.Duration) Launc
 	l.poll, l.timeout = poll, timeout
 	return l
 }
+
+// Encode and Decode expose encode and decode to the tests.
+var (
+	Encode = encode
+	Decode = decode
+)
