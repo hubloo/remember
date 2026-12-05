@@ -236,7 +236,8 @@ func TestAnEndWritesTheSummaryTheThreadsAndTheFactsInOneUnitOfWork(t *testing.T)
 		Origin: records.OriginSaidByUser, Why: "The user asked for it.", Sources: []int64{102}, CreatedAt: now,
 	}).
 		Return(402, nil)
-	h.sessions.EXPECT().Ended(mock.Anything, ada, int64(5), 4).Return(nil)
+	ended := h.sessions.EXPECT().Ended(mock.Anything, ada, int64(5), 4).Return(nil)
+	h.waker.EXPECT().Wake(knowledge.MergeWorkName).Return().NotBefore(ended.Call).Once()
 
 	require.NoError(t, h.ender.End(t.Context(), ada, 5))
 
@@ -495,6 +496,7 @@ func TestAnEndTooLongForTheModelCoversTheTurnsOfTheFirstHalfOfItsEntries(t *test
 		return assert.Equal(t, []int64{101}, d.Sources, "the sources are among the entries sent")
 	})).Return(401, nil)
 	h.sessions.EXPECT().Ended(mock.Anything, ada, int64(5), 3).Return(nil)
+	h.waker.EXPECT().Wake(knowledge.MergeWorkName).Return().Once()
 
 	require.NoError(t, h.ender.End(t.Context(), ada, 5))
 
