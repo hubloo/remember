@@ -44,7 +44,7 @@ var sample = autostart.Server{
 func TestEncodeWritesTheJobOfTheServer(t *testing.T) {
 	t.Parallel()
 
-	plist := readWithPlutil(t, launchagent.Encode(sample))
+	plist := readWithPlutil(t, launchagent.Encode(sample, false))
 
 	assert.Equal(t, map[string]any{
 		"Label":            "io.github.hubloo.remember",
@@ -65,12 +65,21 @@ func TestEncodeWritesTheJobOfTheServer(t *testing.T) {
 	}, plist)
 }
 
+func TestEncodeWritesAJobOfTheBackgroundDomain(t *testing.T) {
+	t.Parallel()
+
+	plist := readWithPlutil(t, launchagent.Encode(sample, true))
+
+	assert.Equal(t, "Background", plist["LimitLoadToSessionType"], "launchd loads it again at a login without a screen")
+	assert.Equal(t, []any{"/Users/you/go/bin/remember", "serve"}, plist["ProgramArguments"])
+}
+
 func TestEncodeEscapesWhatThePathsHold(t *testing.T) {
 	t.Parallel()
 	odd := sample
 	odd.Program = `/Users/you/bin/<remember>&"co" l'été`
 
-	plist := readWithPlutil(t, launchagent.Encode(odd))
+	plist := readWithPlutil(t, launchagent.Encode(odd, false))
 
 	assert.Equal(t, []any{`/Users/you/bin/<remember>&"co" l'été`, "serve"}, plist["ProgramArguments"])
 }
@@ -80,10 +89,12 @@ func TestDecodeReadsBackWhatEncodeWrote(t *testing.T) {
 	alone := autostart.Server{Program: `/Users/you/bin/<remember>&"co" l'été`, Home: "/Users/you/.remember"}
 
 	for _, want := range []autostart.Server{sample, alone} {
-		got, err := launchagent.Decode(launchagent.Encode(want))
+		for _, background := range []bool{false, true} {
+			got, err := launchagent.Decode(launchagent.Encode(want, background))
 
-		require.NoError(t, err)
-		assert.Equal(t, want, got)
+			require.NoError(t, err)
+			assert.Equal(t, want, got)
+		}
 	}
 }
 

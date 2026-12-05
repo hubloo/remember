@@ -21,6 +21,13 @@
   else the server it replaces: the server runs with the network `remember serve` would run with in
   the shell of the install, an install run again keeps the network of the one before, and the file
   decides what none gives.
+- `remember install` loads the job of the server into the graphical session of its account. An
+  account without one, as on a headless Mac reached over ssh, gets it in its background session
+  instead, which launchd names `user/<uid>` where the graphical one is `gui/<uid>`: the server runs
+  at once, but after a restart it runs again only once the account logs in. Logged in at the
+  screen, which automatic login does at each boot when FileVault is off, `remember install` run
+  again starts the server with the graphical session; `remember doctor` says which session holds
+  the server.
 
 | Variable              | Default                                                 |
 | --------------------- | ------------------------------------------------------- |
