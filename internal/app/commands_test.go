@@ -16,7 +16,7 @@ func TestCommandsAreTheCommandsOfTheServer(t *testing.T) {
 		names = append(names, cmd.Name())
 	}
 
-	assert.Equal(t, []string{"serve", "install", "uninstall", "provider", "pair", "users"}, names)
+	assert.Equal(t, []string{"serve", "install", "uninstall", "provider", "pair", "users", "restore"}, names)
 }
 
 func TestOpenAutostartOpensTheOneOfTheSystem(t *testing.T) {
