@@ -2,6 +2,7 @@ package claudecode
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,11 +24,13 @@ import (
 // Claude Code reads the file a prompt names after an @, or lists its folder, into the request even
 // without a tool: denying Read stops it, and a deny wins over whatever the account allows. Env
 // holds the variables the call sets, which the env of the account's settings would otherwise
-// replace: Claude Code lays the env of its settings over its environment. APIKeyHelper gives
-// claude the key of the provider, when it has one.
+// replace: Claude Code lays the env of its settings over its environment. EffortLevel is the effort
+// of the call, over the account's. APIKeyHelper gives claude the key of the provider, when it has
+// one.
 type callSettings struct {
 	DisableAllHooks bool              `json:"disableAllHooks"`
 	Permissions     callPermissions   `json:"permissions"`
+	EffortLevel     string            `json:"effortLevel,omitempty"`
 	APIKeyHelper    string            `json:"apiKeyHelper,omitempty"`
 	Env             map[string]string `json:"env"`
 }
@@ -124,6 +127,17 @@ var quiet = map[string]string{
 	"CLAUDE_CODE_ENABLE_TELEMETRY":             "0",
 }
 
+// efforts are the effort levels of claude for the efforts of a request: New and Validate let no
+// other effort through.
+var efforts = map[model.Effort]string{
+	model.EffortLow:    "low",
+	model.EffortMedium: "medium",
+	model.EffortHigh:   "high",
+}
+
+// effortVariable sets the effort of claude, over the effortLevel of any settings.
+const effortVariable = "CLAUDE_CODE_EFFORT_LEVEL"
+
 // retries is how many times claude tries again a request the API failed. Its own default, ten
 // times over minutes, would turn a key the API refuses into a timeout: two quick tries cure a
 // passing failure, and the jobs of the server retry the others.
@@ -131,9 +145,9 @@ const retries = "2"
 
 // environment is the environment of claude for req, and the settings it lays over the account's:
 // the environment of the server without session, plus the base URL and the key of the provider
-// when it has them, the bound of the answer and of the retries, internal and quiet. Each variable
-// but the key is in the env of the settings too; the key reaches claude through keyHelper, in
-// place of credentials.
+// when it has them, the effort, the bound of the answer and of the retries, internal and quiet.
+// Each variable but the key is in the env of the settings too; the key reaches claude through
+// keyHelper, in place of credentials.
 func (c *claudeCode) environment(ctx context.Context, req model.Request) ([]string, string, error) {
 	set := map[string]string{internal: "1", "CLAUDE_CODE_MAX_RETRIES": retries}
 	maps.Copy(set, quiet)
@@ -143,7 +157,16 @@ func (c *claudeCode) environment(ctx context.Context, req model.Request) ([]stri
 	if c.baseURL != "" {
 		set["ANTHROPIC_BASE_URL"] = c.baseURL
 	}
-	settings := callSettings{DisableAllHooks: true, Permissions: callPermissions{Deny: denied}, Env: maps.Clone(set)}
+	effort := efforts[cmp.Or(req.Effort, c.spec.Effort)]
+	if effort != "" {
+		set[effortVariable] = effort
+	}
+	settings := callSettings{
+		DisableAllHooks: true,
+		Permissions:     callPermissions{Deny: denied},
+		EffortLevel:     effort,
+		Env:             maps.Clone(set),
+	}
 	drop := session
 	key, ok, err := c.keys.Key(ctx, c.spec.Provider)
 	if err != nil {

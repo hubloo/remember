@@ -67,6 +67,9 @@ type apiBody struct {
 		Name        string          `json:"name"`
 		InputSchema json.RawMessage `json:"input_schema"`
 	} `json:"tools"`
+	OutputConfig struct {
+		Effort string `json:"effort"`
+	} `json:"output_config"`
 }
 
 func (m *messages) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -178,6 +181,8 @@ func newAccountWith(t testing.TB, env map[string]string) account {
 		},
 		"permissions":                       map[string]any{"defaultMode": "bypassPermissions", "allow": []string{"Read", "Bash"}},
 		"skipDangerousModePermissionPrompt": true,
+		"effortLevel":                       "xhigh",
+		"modelSettings":                     map[string]any{"claude-haiku-5-5": map[string]string{"effortLevel": "xhigh"}},
 	}
 	writeJSON(t, filepath.Join(a.home, ".claude", "settings.json"), settings)
 	require.NoError(t, os.WriteFile(filepath.Join(a.home, ".claude", "CLAUDE.md"), []byte("ACCOUNT-INSTRUCTIONS-MARKER"), 0o600))
@@ -276,7 +281,10 @@ func installed(t testing.TB, api *messages, a account) model.Model {
 		secrettest.NewFake(map[string]string{"claude": "sk-ant-test-key"}), zerolog.Nop(),
 		func() (string, error) { return r.path, nil },
 		func() []string { return r.env })
-	m, err := factory.New(model.Spec{Provider: "claude", Model: "haiku", Settings: settingsOf(t, "base_url: "+r.api+"\n")})
+	// The fast model, as the registry makes it.
+	m, err := factory.New(model.Spec{
+		Provider: "claude", Model: "haiku", Settings: settingsOf(t, "base_url: "+r.api+"\n"), Effort: model.EffortLow,
+	})
 	require.NoError(t, err)
 	return m
 }
@@ -361,6 +369,22 @@ func TestInstalledClaudeKeepsTheVariablesOfTheCallOverTheSettingsOfTheAccount(t 
 		"no credential of the account reaches the provider")
 	assert.Equal(t, 300, got.Body.MaxTokens, "the bound of the call wins")
 	assert.Empty(t, filesHolding(t, a.home, "sk-ant-test-key"), "the key is in no file")
+}
+
+func TestInstalledClaudeThinksAtTheEffortOfTheCall(t *testing.T) {
+	api := &messages{}
+	// The account sets its effort everywhere claude reads one.
+	m := installed(t, api, newAccountWith(t, map[string]string{"CLAUDE_CODE_EFFORT_LEVEL": "xhigh"}))
+
+	_, err := m.Complete(t.Context(), model.Request{Prompt: "ping"})
+	require.NoError(t, err)
+	_, err = m.Complete(t.Context(), model.Request{Prompt: "ping", Effort: model.EffortHigh})
+	require.NoError(t, err)
+
+	requests := api.received()
+	require.Len(t, requests, 2, "claude called the API once per call")
+	assert.Equal(t, "low", requests[0].Body.OutputConfig.Effort, "a request that names none thinks at the effort of its role")
+	assert.Equal(t, "high", requests[1].Body.OutputConfig.Effort, "a request thinks at its own effort")
 }
 
 func TestInstalledClaudeAnswersTheValueThatFollowsTheSchema(t *testing.T) {

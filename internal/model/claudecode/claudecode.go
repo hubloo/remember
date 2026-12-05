@@ -41,8 +41,16 @@
 // another credential or another provider in its place. Without a key, claude runs under the login
 // and the credentials of the account. The key is never in the arguments of claude, which other
 // accounts of the machine can read, nor in a file; the instructions are in a file only the owner
-// of the server reads, removed after the call, for the same reason. A call with a key and a base URL in plain http to another machine than this one
-// is refused, MODEL_UNAVAILABLE: the key would travel in clear.
+// of the server reads, removed after the call, for the same reason. A call with a key and a base
+// URL in plain http to another machine than this one is refused, MODEL_UNAVAILABLE: the key would
+// travel in clear.
+//
+// The effort of the request, or the effort of the spec of the model when the request names none,
+// is the effortLevel of --settings and CLAUDE_CODE_EFFORT_LEVEL, in the environment and in the env
+// of --settings. claude takes an effort from the account too, from its settings, per model, or
+// from that variable, which wins over any effortLevel: a call thinks as hard as its work is worth,
+// whatever the account likes. A maxEffortLevel of the account, which only ever lowers the effort,
+// still applies.
 //
 // CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 and CLAUDE_CODE_ENABLE_TELEMETRY=0 replace what the
 // server's environment says: without them, each call would also reach the services of Anthropic
@@ -127,6 +135,10 @@ type providerSettings struct {
 func (f *factory) New(spec model.Spec) (model.Model, error) {
 	if spec.Model == "" {
 		return nil, fmt.Errorf("%w: the provider %q is given no model", model.ErrInvalidConfig, spec.Provider)
+	}
+	if _, known := efforts[spec.Effort]; spec.Effort != "" && !known {
+		return nil, fmt.Errorf("%w: the model %q of the provider %q is given the effort %q, which claude does not run",
+			model.ErrInvalidConfig, spec.Model, spec.Provider, spec.Effort)
 	}
 	var settings providerSettings
 	if err := spec.Settings.Decode(&settings); err != nil {
