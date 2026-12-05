@@ -2,7 +2,11 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"reflect"
+	"strings"
+	"unicode/utf8"
 )
 
 // Code is a stable code of the API: the code of an Error, which tells the status of its answer.
@@ -49,6 +53,21 @@ var statuses = map[Code]int{
 	Unavailable:      http.StatusServiceUnavailable,
 }
 
+// sentences are the sentences of the codes, for an error that says nothing more.
+var sentences = map[Code]string{
+	InvalidArgument:  "the request is not valid",
+	Unauthenticated:  "the request comes from no one the server knows",
+	PairingRefused:   "the pairing is refused",
+	NotFound:         "not found",
+	MethodNotAllowed: "the route does not serve this method",
+	NetworkOff:       "the network of the server is off",
+	PublicURLMissing: "the server has no public url",
+	PayloadTooLarge:  "the request is over the limits of its route",
+	RateLimited:      "too many requests: try again later",
+	Internal:         "the server failed to answer",
+	Unavailable:      "the server cannot tell who the request comes from for now: try again later",
+}
+
 // Status returns the HTTP status of the answers of c: 500 for a code the API does not know.
 func (c Code) Status() int {
 	if status, ok := statuses[c]; ok {
@@ -65,3 +84,102 @@ var (
 	// it too, for a limit it checks itself.
 	ErrPayloadTooLarge = errors.New(string(PayloadTooLarge))
 )
+
+// own are the codes of the sentinels of the API itself.
+var own = []ErrorCode{
+	{Err: ErrInvalidArgument, Code: InvalidArgument},
+	{Err: ErrPayloadTooLarge, Code: PayloadTooLarge},
+}
+
+// ErrorCode gives the code of the API a sentinel error of a domain stands for. Each domain gives
+// the API its own, so that the API answers them without knowing the domain.
+type ErrorCode struct {
+	// Err is the sentinel, found in the error a route returns with errors.Is.
+	Err error
+	// Code is the code of the answer, which tells its status.
+	Code Code
+	// Message is the sentence of the answer. Empty, it is the text of the error the route returned
+	// without the text of its sentinel: the words of the domain, which say why and never hold what
+	// a session holds; the sentence of the code when they say nothing more.
+	Message string
+}
+
+// registry finds the code of the errors the routes return, among those the domains gave.
+type registry []ErrorCode
+
+// newRegistry returns the registry of codes and of the API's own, or why it refuses them: a
+// sentinel missing or that cannot be compared, a code the API does not know, a sentinel given two
+// answers.
+func newRegistry(codes []ErrorCode) (registry, error) {
+	all := append(append(registry{}, own...), codes...)
+	for i, c := range all {
+		switch {
+		case c.Err == nil:
+			return nil, fmt.Errorf("an error code %s without its sentinel", c.Code)
+		case !reflect.TypeOf(c.Err).Comparable():
+			return nil, fmt.Errorf("the sentinel %q cannot be compared", c.Err.Error())
+		case statuses[c.Code] == 0:
+			return nil, fmt.Errorf("the sentinel %q has the code %q, which the API does not know", c.Err.Error(), c.Code)
+		}
+		for _, before := range all[:i] {
+			if errors.Is(before.Err, c.Err) && (before.Code != c.Code || before.Message != c.Message) {
+				return nil, fmt.Errorf("the sentinel %q is given two answers, %s and %s", c.Err.Error(), before.Code, c.Code)
+			}
+		}
+	}
+	return all, nil
+}
+
+// find returns the code of err: that of the first sentinel its chain holds, outermost first, so that
+// a domain that wraps the error of another answers with its own.
+func (r registry) find(err error) (ErrorCode, bool) {
+	queue := []error{err}
+	for len(queue) > 0 {
+		e := queue[0]
+		queue = queue[1:]
+		for _, c := range r {
+			if is(e, c.Err) {
+				return c, true
+			}
+		}
+		switch u := e.(type) { //nolint:errorlint // walks the chain itself, one level at a time
+		case interface{ Unwrap() error }:
+			if next := u.Unwrap(); next != nil {
+				queue = append(queue, next)
+			}
+		case interface{ Unwrap() []error }:
+			for _, next := range u.Unwrap() {
+				if next != nil {
+					queue = append(queue, next)
+				}
+			}
+		}
+	}
+	return ErrorCode{}, false
+}
+
+// is tells whether err is target itself, as errors.Is does on one level of a chain. newRegistry
+// refused the targets that cannot be compared.
+func is(err, target error) bool {
+	if err == target { //nolint:errorlint // one level of the chain, which find walks
+		return true
+	}
+	if x, ok := err.(interface{ Is(error) bool }); ok { //nolint:errorlint // see above
+		return x.Is(target)
+	}
+	return false
+}
+
+// sentence returns the sentence of the answer to err, which c found.
+func (c ErrorCode) sentence(err error) string {
+	if c.Message != "" {
+		return c.Message
+	}
+	text, code := err.Error(), c.Err.Error()
+	text = strings.TrimSuffix(text, ": "+code)
+	text = strings.TrimPrefix(text, code+": ")
+	if text == "" || text == code {
+		return sentences[c.Code]
+	}
+	return strings.ToValidUTF8(text, string(utf8.RuneError))
+}
