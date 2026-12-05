@@ -89,7 +89,7 @@ How the domains of the memory work together, from a turn trace to a recall, is i
 
 | Package              | What it owns                                                                |
 | -------------------- | --------------------------------------------------------------------------- |
-| `internal/app`       | assembles the modules of the server, serves it (`remember serve`)           |
+| `internal/app`       | assembles the server, serves it; its install, the keys of its providers     |
 | `internal/config`    | the configuration of the server and of the client                           |
 | `internal/database`  | opening the database, the migrations                                        |
 | `internal/store`     | the unit of work over the repositories                                      |
