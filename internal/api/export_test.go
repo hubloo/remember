@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/rs/zerolog"
 	"google.golang.org/protobuf/proto"
@@ -61,4 +62,29 @@ func Mux(paths ...string) (http.Handler, error) {
 		})
 	}
 	return s.mux(entries, s.notFound)
+}
+
+// NewListenersAt is NewListeners with the clock of the limit of the joins.
+func NewListenersAt(p Params, now func() time.Time) (Listeners, error) {
+	return newListeners(p, now)
+}
+
+// How many joins a client may ask in a window, and how many clients a limiter counts.
+const (
+	JoinLimit  = joinLimit
+	JoinWindow = joinWindow
+	MaxClients = maxClients
+)
+
+// Limiter is the limit of the joins.
+type Limiter = limiter
+
+// NewLimiter returns a limiter of limit requests a window on the clock now.
+func NewLimiter(limit int, window time.Duration, now func() time.Time) *Limiter {
+	return newLimiter(limit, window, now)
+}
+
+// Allow tells whether a request of remoteAddr is within the limit, and counts it.
+func (l *Limiter) Allow(remoteAddr string) bool {
+	return l.allow(remoteAddr)
 }
