@@ -37,7 +37,8 @@
 - SQLite has one write lock, which a transaction takes when it begins (`_txlock=immediate`). A write
   waits for it up to a minute (`busy_timeout`) or until its context ends. A unit of work keeps it a
   fraction of a second: the model calls happen outside any transaction, which only records their
-  result.
+  result. One that holds it, or waits for it, over a second is logged (`slow unit of work`), with
+  the functions that ran it and nothing of what it wrote.
 
 ## database/sql, not GORM
 
