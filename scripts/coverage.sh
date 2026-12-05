@@ -36,13 +36,16 @@ suites=(
   transport/transporttest/transporttest.go
 )
 
-# The groups of packages of CI, by name: the packages whose tests take longest, apart, so that no
-# job waits for all of them. The group rest holds every package the others do not, so that none is
-# ever left out; .github/workflows/ci.yml runs each group.
+# The groups of packages of CI, a name then packages on each line, a group taking every line of its
+# name: the packages whose tests take longest apart, so that no job waits for all of them, and the
+# others spread so that each job takes about as long. The group rest holds every package the
+# others do not, so that none is ever left out; .github/workflows/ci.yml runs each group.
 groups=(
   'hook ./internal/hook/... ./internal/client/... ./internal/machine/...'
   'capture ./internal/capture/... ./internal/search/... ./internal/person/...'
+  'capture ./internal/agent/... ./internal/doctor/...'
   'app ./internal/app/... ./internal/model/... ./internal/knowledge/... ./internal/journal/...'
+  'app ./internal/api/...'
 )
 
 module=github.com/hubloo/remember
@@ -53,24 +56,35 @@ for suite in ${suites[@]+"${suites[@]}"}; do
   excluded+="|/internal/${suite//./\\.}:"
 done
 
+# names prints the names of the groups, rest the last.
+names() {
+  local group
+  for group in "${groups[@]}"; do
+    echo "${group%% *}"
+  done | awk '!seen[$0]++'
+  echo rest
+}
+
 # packages prints the packages of the group named $1.
 packages() {
-  local group name patterns named=()
+  local group name patterns own=() named=()
   for group in "${groups[@]}"; do
     read -r name patterns <<<"$group"
-    if [[ "$name" == "$1" ]]; then
-      # shellcheck disable=SC2086 # the patterns of the group, one word each
-      go list $patterns
-      return
-    fi
     # shellcheck disable=SC2206 # the patterns of the group, one word each
-    named+=($patterns)
+    if [[ "$name" == "$1" ]]; then
+      own+=($patterns)
+    else
+      named+=($patterns)
+    fi
   done
-  if [[ "$1" != rest ]]; then
-    echo "no group $1: rest, or one of: ${groups[*]%% *}" >&2
+  if [[ "$1" == rest ]]; then
+    comm -23 <(go list ./... | sort) <(go list "${named[@]}" | sort)
+  elif [[ ${#own[@]} -gt 0 ]]; then
+    go list "${own[@]}"
+  else
+    echo "no group $1: one of $(names | tr '\n' ' ')" >&2
     return 1
   fi
-  comm -23 <(go list ./... | sort) <(go list "${named[@]}" | sort)
 }
 
 # run runs the tests of the packages after $1, which receives their coverage profile.
@@ -112,9 +126,9 @@ case "${1:-}" in
     run "coverage/$2.out" $list
     ;;
   check)
-    profiles=(coverage/rest.out)
-    for group in "${groups[@]}"; do
-      profiles+=("coverage/${group%% *}.out")
+    profiles=()
+    for name in $(names); do
+      profiles+=("coverage/$name.out")
     done
     for profile in "${profiles[@]}"; do
       [[ -f "$profile" ]] || { echo "$profile is missing: every group runs before the check" >&2; exit 1; }
