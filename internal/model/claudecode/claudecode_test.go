@@ -93,7 +93,7 @@ func TestCompleteLoadsNoneOfTheCustomizationsOfTheAccount(t *testing.T) {
 		"--system-prompt-file=…",
 		"--safe-mode",
 		"--setting-sources=user",
-		`--settings={"disableAllHooks":true}`,
+		`--settings={"disableAllHooks":true,"permissions":{"deny":["Read","Edit","Write","Bash","WebFetch","WebSearch"]}}`,
 		"--strict-mcp-config",
 		"--tools=",
 		"--disable-slash-commands",
@@ -116,6 +116,26 @@ func TestCompleteGivesThePromptOnTheInputAndTheInstructionsInAFile(t *testing.T)
 		assert.NotContains(t, arg, "ping", "the prompt is in no argument")
 		assert.NotContains(t, arg, "Answer", "the instructions are in no argument")
 	}
+}
+
+func TestCompleteSendsAPromptThatStartsWithASlashAfterALineBreak(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+
+	_, err := newModel(t, f, haiku, secrettest.NewFake(nil), serverEnv(t)).Complete(t.Context(), model.Request{Prompt: "/clear the cache"})
+
+	require.NoError(t, err)
+	assert.Equal(t, "\n/clear the cache", f.read("stdin"))
+}
+
+func TestCompleteSendsAnyOtherPromptAsItIs(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+
+	_, err := newModel(t, f, haiku, secrettest.NewFake(nil), serverEnv(t)).Complete(t.Context(), model.Request{Prompt: " /clear and @/etc/hosts"})
+
+	require.NoError(t, err)
+	assert.Equal(t, " /clear and @/etc/hosts", f.read("stdin"))
 }
 
 func TestCompleteGivesTheSchemaAndAnswersTheValueThatFollowsIt(t *testing.T) {

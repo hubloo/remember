@@ -11,13 +11,18 @@
 //     styles, while the login, the settings and the choice of a model work as usual;
 //   - --setting-sources=user: the settings of the account, which may hold its base URL or the
 //     helper of its key, and none of a folder;
-//   - --settings={"disableAllHooks":true}: no hook, should safe mode let one through;
+//   - --settings: no hook, should safe mode let one through, and the permissions below;
 //   - --strict-mcp-config, without a configuration: no MCP server;
 //   - --tools=: no tool, the model only answers;
 //   - --disable-slash-commands and --no-session-persistence: no command, no transcript kept.
 //
 // REMEMBER_INTERNAL=1 in its environment has the hooks of Remember exit at once, should one still
 // run, such as a hook a managed policy imposes.
+//
+// The prompt holds what a session holds, on which claude must never act. A path after an @ would
+// have claude read the file, or list the folder, into the request, tools or not: the settings of
+// the call deny reading, writing, running and fetching. A prompt that starts with a slash would run
+// a command of claude rather than reach the model: it is sent after a line break.
 //
 // The process gets the environment of the server, plus ANTHROPIC_BASE_URL when the provider has a
 // base URL, ANTHROPIC_API_KEY when a key is set for it, and CLAUDE_CODE_MAX_OUTPUT_TOKENS for the
@@ -156,7 +161,7 @@ func (c *claudeCode) run(ctx context.Context, req model.Request) (model.Response
 	cmd := exec.CommandContext(ctx, path, arguments(c.spec.Model, system, req.Schema)...) //nolint:gosec // the claude the server found, with the arguments it builds
 	cmd.Dir = work
 	cmd.Env = env
-	cmd.Stdin = strings.NewReader(req.Prompt)
+	cmd.Stdin = strings.NewReader(input(req.Prompt))
 	cmd.Stdout = &stdout
 	if err := cmd.Run(); err != nil {
 		if _, exited := errors.AsType[*exec.ExitError](err); !exited {
