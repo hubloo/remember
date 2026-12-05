@@ -17,10 +17,6 @@ var blankPattern = regexp.MustCompile("(?:^|[\\s:\"'`(\\[{,;|&])(?P<name>[A-Za-z
 var (
 	blankNameGroup  = blankPattern.SubexpIndex("name")
 	blankValueGroup = blankPattern.SubexpIndex("value")
-	// anyValueBefore is what comes before a name whose value is a secret whatever it holds: the set
-	// of fish, the config set of npm, a line of a .netrc.
-	anyValueBefore = regexp.MustCompile(`\bset[ \t]+(?:-[A-Za-z]+[ \t]+)*$|\bnpm[ \t]+config[ \t]+set[ \t]+\S*:$|` +
-		`\b(?:machine|login|default)\b.*[ \t]$`)
 )
 
 // redactBlankAssignments redacts the value a name that says a secret of its own (a password, a
@@ -33,6 +29,7 @@ var (
 func redactBlankAssignments(text string) string {
 	var b strings.Builder
 	last := 0
+	line := netrcReader{text: text}
 	for pos := 0; pos < len(text); {
 		m := blankPattern.FindStringSubmatchIndex(text[pos:])
 		if m == nil {
@@ -43,7 +40,7 @@ func redactBlankAssignments(text string) string {
 				m[i] += pos
 			}
 		}
-		start, end, family, ok := blankAssigned(text, m)
+		start, end, family, ok := blankAssigned(text, m, &line)
 		if !ok {
 			pos = m[2*blankValueGroup]
 			continue
@@ -62,10 +59,14 @@ func redactBlankAssignments(text string) string {
 // blankAssigned returns where the value of the candidate m is in text, and the family of its
 // secret, or false when it holds none. Prose writes the words of a name apart (my api key is x):
 // a key after one of the words that make it a secret is one; a key of another kind is a secret
-// only when its value looks generated.
-func blankAssigned(text string, m []int) (start, end int, family string, ok bool) {
+// only when its value looks generated. A name is one of code (typeClientKeyExchange uint8), but
+// where any value is a secret, where it keys one (set -gx dbPasswordTest x).
+func blankAssigned(text string, m []int, line *netrcReader) (start, end int, family string, ok bool) {
 	name := text[m[2*blankNameGroup]:m[2*blankNameGroup+1]]
 	family, strong := codeSecretName(name)
+	if family == "" && camelCase(name) && anyValueAfter(text, m[2*blankNameGroup], line) {
+		family, strong = secretName(name)
+	}
 	if family == "" || insideMarker(text, m[2*blankNameGroup]) {
 		return 0, 0, "", false
 	}
@@ -85,7 +86,7 @@ func blankAssigned(text string, m []int) (start, end int, family string, ok bool
 	if !strong {
 		return start, end, family, opaque(value)
 	}
-	if anyValueBefore.MatchString(text[lineStart(text, m[2*blankNameGroup]):m[2*blankNameGroup]]) {
+	if anyValueAfter(text, m[2*blankNameGroup], line) {
 		return start, end, family, true
 	}
 	digit := strings.ContainsAny(value, "0123456789")
@@ -94,6 +95,82 @@ func blankAssigned(text string, m []int) (start, end int, family string, ok bool
 		return 0, 0, "", false
 	}
 	return start, end, family, !onlyLetters(value)
+}
+
+// anyValueAfter reports whether the name at pos comes where any value is a secret: after the set
+// of fish and its flags (set -gx NAME x), after the config set of npm and the host the name is for
+// (npm config set //host/:_authToken x), on a line of a .netrc (machine host login user password
+// x), however long. It reads the words before the name rather than run a pattern over them, which
+// each name of a long line would pay again.
+func anyValueAfter(text string, pos int, line *netrcReader) bool {
+	before := text[lineStart(text, pos):pos]
+	words := strings.Fields(before)
+	n := len(words)
+	if n == 0 {
+		return false
+	}
+	if !strings.HasSuffix(before, " ") && !strings.HasSuffix(before, "\t") {
+		return strings.HasSuffix(before, ":") && n >= 4 && endsWord(words[n-4], "npm") &&
+			words[n-3] == "config" && words[n-2] == "set"
+	}
+	if line.netrc(pos) {
+		return true
+	}
+	for n > 0 && len(words[n-1]) > 1 && words[n-1][0] == '-' && onlyLetters(words[n-1][1:]) {
+		n--
+	}
+	return n > 0 && endsWord(words[n-1], "set")
+}
+
+// netrcReader reads a text forward, as the candidates of a rule go, and tells whether a word of a
+// .netrc (machine, login, default) came before a position on its line, however far: each byte is
+// read once.
+type netrcReader struct {
+	text  string
+	start int  // where the line of the last position starts
+	read  int  // how far the text is read
+	seen  bool // whether a word of a .netrc came on that line before read
+}
+
+// netrc reports whether a word of a .netrc came before pos on its line, pos past the last one
+// asked.
+func (r *netrcReader) netrc(pos int) bool {
+	from := r.read
+	for i := pos - 1; i >= r.read; i-- {
+		if r.text[i] == '\n' || r.text[i] == 'n' && i > 0 && r.text[i-1] == '\\' {
+			r.start, r.seen, from = i+1, false, i+1
+			break
+		}
+	}
+	// A word that straddles where the last reading stopped.
+	from = max(r.start, from-len("machine"))
+	for _, w := range []string{"machine", "login", "default"} {
+		r.seen = r.seen || holdsWordIn(r.text, from, pos, w)
+	}
+	r.read = pos
+	return r.seen
+}
+
+// endsWord reports whether field ends with word, after no letter, digit or underscore.
+func endsWord(field, word string) bool {
+	return strings.HasSuffix(field, word) && (len(field) == len(word) || !isWordByte(field[len(field)-len(word)-1]))
+}
+
+// holdsWordIn reports whether text holds word between from and to, after and before no letter,
+// digit or underscore.
+func holdsWordIn(text string, from, to int, word string) bool {
+	for from < to {
+		i := strings.Index(text[from:to], word)
+		if i < 0 {
+			return false
+		}
+		start, end := from+i, from+i+len(word)
+		if (start == 0 || !isWordByte(text[start-1])) && (end == len(text) || !isWordByte(text[end])) {
+			return true
+		}
+		from = start + 1
+	}
+	return false
 }
 
 // wordBefore returns the word of letters that comes before pos past blanks, in lower case.

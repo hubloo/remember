@@ -184,9 +184,19 @@ func TestRedactSecretsNamedWithoutASeparator(t *testing.T) {
 	vault := "hvs" + "." + strings.Repeat("F4keV4ult", 3)
 	runLeaks(t, []leak{
 		{"a netrc file", "machine api.example.com login someone password hunter2xyz", "hunter2xyz"},
+		{
+			"a long line of a netrc",
+			"machine api.example.com login someone account " + strings.Repeat("a", 300) + " password hunterpass",
+			"hunterpass",
+		},
 		{"a password of vault", "====== Data ======\nKey         Value\n---         -----\npassword    hunter2xyz\n", "hunter2xyz"},
 		{"a token of vault", "Key                  Value\n---                  -----\ntoken                " + vault + "\ntoken_accessor       abc\n", vault},
 		{"a variable of fish", "set -gx DB_PASSWORD hunter", "hunter"},
+		{"a qualifier of tests in fish", "set -gx DB_PASSWORD_TEST hunter", "hunter"},
+		{"a name of camel case in fish", "set -gx dbPasswordCache hunter", "hunter"},
+		{"a name of camel case on a line of a netrc", "machine api.example.com login someone dbPasswordCache hunterpass", "hunterpass"},
+		{"a qualifier of tests in a table", "API_KEY_TEST        x9fakeKeyValue", "x9fakeKeyValue"},
+		{"a cache after a key in a table", "API_KEY_CACHE        x9fakeKeyValue", "x9fakeKeyValue"},
 		{"a token npm keeps", "npm config set //registry.example.com/:_authToken NpmAuthValue", "NpmAuthValue"},
 		{"prose", "my db password is hunter2xyz, keep it safe", "hunter2xyz"},
 	})
@@ -413,5 +423,62 @@ func TestRedactAStringItsPrefixOpens(t *testing.T) {
 		{"a national string of sql", "ALTER LOGIN app WITH PASSWORD=N'hunter2xyz'", "ALTER LOGIN app WITH PASSWORD=N'[redacted password]'"},
 		{"a raw string", `password = r"hunter2xyz"`, `password = r"[redacted password]"`},
 		{"a call that starts like a prefix", "password = b(x)", "password = b(x)"},
+	})
+}
+
+func TestRedactALongLineInATimeItsLengthBounds(t *testing.T) {
+	units := []string{
+		"my api key is a1b2, ",
+		"the private key is k9, ",
+		"-----END " + "PRIVATE KEY-----",
+		"-----END " + "PRIVATE KEY-----\n",
+		"password x1 ",
+		"htpasswd -b ",
+		`password: "x", `,
+		`"password": "x", `,
+		`\"password\": \"x\", `,
+		"sshpass -p x ",
+		"gh secret set ",
+		"auth=('a', ",
+		"echo x | sudo -S ",
+		"echo x | chpasswd ",
+		"sudo -S x <<< ",
+		"mysql -p",
+		`{"name":"password","value":"x"},`,
+		`"value": `,
+		"INSERT INTO t (password) VALUES (",
+		"IDENTIFIED BY ",
+		"PASSWORD $$",
+		"[-a, ",
+		`"--password", `,
+		"- --password\n",
+		"password:\n  x\n",
+		"secrets:\n  ",
+		"key ",
+		"\\npassword ",
+	}
+	cases := make([]quick, len(units))
+	for i, unit := range units {
+		cases[i] = quick{name: unit, text: repeated(unit)}
+	}
+	insert := "INSERT INTO t (a, password) VALUES ("
+	cases = append(cases,
+		quick{name: "an insert of escaped strings", text: insert + repeated(`'a\'b', `)},
+		quick{name: "an insert of escape strings", text: insert + repeated(`E'\'`)},
+		quick{name: "an insert of dollars", text: insert + repeated("$a$x, ")},
+		quick{name: "an insert of calls", text: insert + repeated("f(")},
+		quick{name: "passwords never closed", text: repeated("password 'x\\")},
+	)
+	runQuick(t, cases)
+}
+
+func TestLongLinesAreQuick(t *testing.T) {
+	runQuick(t, []quick{
+		{"a name and a value", repeated("name: password value ")},
+		{"names then a value", repeated("key=pw ") + "value: $V"},
+		{"keys before commas", repeated("key=a,")},
+		{"passwords without a value", repeated("password= ")},
+		{"passwords of variables", repeated("PASSWORD=$")},
+		{"keys before ampersands", repeated("key=a&")},
 	})
 }

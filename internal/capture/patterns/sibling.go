@@ -14,60 +14,90 @@ const (
 	siblingValue = `(?:\\?"(?P<vdouble>(?:[^"\\\n]|\\[^"\n])*)\\?"|'(?P<vsingle>[^'\n]*)'|(?P<vbare>[^\s,;{}\[\]"'\\]+))`
 	// siblingName is the name of a variable, a setting or a cookie.
 	siblingName = keyQuote + `(?P<name>[A-Za-z_][A-Za-z0-9_.-]*)` + keyQuote
-	// siblingBetween is what comes between a name and its value in one object or item, a separator
-	// last.
-	siblingBetween = `(?P<between>[^{}\[\]]{0,400}?[\s,;])`
+	// siblingNameKey and siblingValueKey are the keys of a name and of its value, then their
+	// separator.
+	siblingNameKey  = keyQuote + `(?i:name|key)` + keyQuote + `[ \t]*[:=][ \t]*`
+	siblingValueKey = keyQuote + `(?i:value)` + keyQuote + `[ \t]*[:=][ \t]*`
+	// longestBetween bounds what comes between a name and its value in one object or item: up to
+	// that many characters but brackets, a blank, a comma or a semicolon last.
+	longestBetween = 401
 )
 
 var (
 	// nameThenValue finds an object or an item that gives a name, then its value under a key of its
 	// own: the env of a container, the environment of a task of ECS or of Terraform, a variable of
-	// Postman, a cookie of a browser or a HAR.
-	nameThenValue = regexp.MustCompile(`(?:^|[^A-Za-z0-9_])` + keyQuote + `(?i:name|key)` + keyQuote + `[ \t]*[:=][ \t]*` +
-		siblingName + siblingBetween + keyQuote + `(?i:value)` + keyQuote + `[ \t]*[:=][ \t]*` + siblingValue)
+	// Postman, a cookie of a browser or a HAR. Its name is matched first, then its value after
+	// what comes between.
+	nameThenValue = siblingPair{
+		head:     regexp.MustCompile(`(?:^|[^A-Za-z0-9_])` + siblingNameKey + siblingName),
+		tail:     regexp.MustCompile(`^` + siblingValueKey + siblingValue),
+		keys:     []string{"value"},
+		nameHead: true,
+	}
 	// valueThenName finds the same, its value first.
-	valueThenName = regexp.MustCompile(`(?:^|[^A-Za-z0-9_])` + keyQuote + `(?i:value)` + keyQuote + `[ \t]*[:=][ \t]*` +
-		siblingValue + siblingBetween + keyQuote + `(?i:name|key)` + keyQuote + `[ \t]*[:=][ \t]*` + siblingName)
+	valueThenName = siblingPair{
+		head: regexp.MustCompile(`(?:^|[^A-Za-z0-9_])` + siblingValueKey + siblingValue),
+		tail: regexp.MustCompile(`^` + siblingNameKey + siblingName),
+		keys: []string{"name", "key"},
+	}
 	// nextItem is the start of the next item of a YAML list, which a name and a value never cross.
 	nextItem = regexp.MustCompile(`\n[ \t]*-[ \t]`)
 )
 
+// siblingPair is a name and a value side by side: head finds the first of them, tail the other
+// from its key, one of keys in lower case.
+type siblingPair struct {
+	head, tail *regexp.Regexp
+	keys       []string
+	nameHead   bool
+}
+
 // redactSiblings redacts the value an object or an item gives beside a name that says secret, the
 // name first or last.
 func redactSiblings(text string) string {
-	return redactSiblingsOf(valueThenName, redactSiblingsOf(nameThenValue, text))
+	return valueThenName.redact(nameThenValue.redact(text))
 }
 
-// redactSiblingsOf redacts the values of the candidates of re in text. It searches again from the
-// end of the name of a candidate it leaves.
-func redactSiblingsOf(re *regexp.Regexp, text string) string {
-	name, between := re.SubexpIndex("name"), re.SubexpIndex("between")
-	values := []int{re.SubexpIndex("vdouble"), re.SubexpIndex("vsingle"), re.SubexpIndex("vbare")}
+// redact redacts the values of the pairs of p in text. It searches again from the end of the
+// name, or of the value, that comes first in a pair it leaves.
+func (p siblingPair) redact(text string) string {
+	lower := asciiLower(text)
 	var b strings.Builder
 	last := 0
 	for pos := 0; pos < len(text); {
-		m := re.FindStringSubmatchIndex(text[pos:])
-		if m == nil {
+		h := p.head.FindStringSubmatchIndex(text[pos:])
+		if h == nil {
 			break
 		}
-		for i := range m {
-			if m[i] >= 0 {
-				m[i] += pos
+		for i := range h {
+			if h[i] >= 0 {
+				h[i] += pos
 			}
+		}
+		next := h[1]
+		if p.nameHead {
+			next = h[2*p.head.SubexpIndex("name")+1]
+		}
+		t := p.tailAfter(text, lower, h[1])
+		if t == nil {
+			pos = next
+			continue
+		}
+		name, value := t, h
+		nameRe, valueRe := p.tail, p.head
+		if p.nameHead {
+			name, value, nameRe, valueRe = h, t, p.head, p.tail
 		}
 		start, end := 0, 0
-		for _, g := range values {
-			if m[2*g] >= 0 {
-				start, end = m[2*g], m[2*g+1]
+		for _, g := range []string{"vdouble", "vsingle", "vbare"} {
+			if i := valueRe.SubexpIndex(g); value[2*i] >= 0 {
+				start, end = value[2*i], value[2*i+1]
 			}
 		}
-		n := text[m[2*name]:m[2*name+1]]
-		family, ok := siblingSecret(n, text[start:end])
-		if !ok || nextItem.MatchString(text[m[2*between]:m[2*between+1]]) {
-			pos = min(m[2*name+1], m[2*between])
-			if pos <= m[0] {
-				pos = m[0] + 1
-			}
+		n := nameRe.SubexpIndex("name")
+		family, ok := siblingSecret(text[name[2*n]:name[2*n+1]], text[start:end])
+		if !ok || nextItem.MatchString(text[h[1]:t[0]]) {
+			pos = next
 			continue
 		}
 		b.WriteString(text[last:start])
@@ -79,6 +109,65 @@ func redactSiblingsOf(re *regexp.Regexp, text string) string {
 	}
 	b.WriteString(text[last:])
 	return b.String()
+}
+
+// tailAfter returns the match of the tail of p at the first of its keys that follows from past
+// what may come between: longestBetween characters at most but brackets, a blank, a comma or a
+// semicolon last, then the quote of the key. It finds the keys as literals in lower, text in lower
+// case, so that a text costs its length whatever it holds.
+func (p siblingPair) tailAfter(text, lower string, from int) []int {
+	limit := min(len(text), from+longestBetween)
+	if i := strings.IndexAny(text[from:limit], "{}[]"); i >= 0 {
+		limit = from + i
+	}
+	// The key may start two characters past the between, after its quote, and the longest is five.
+	window := lower[from:min(len(text), limit+2+len("value"))]
+	for off := 0; ; {
+		v := -1
+		for _, k := range p.keys {
+			if i := strings.Index(window[off:], k); i >= 0 && (v < 0 || off+i < v) {
+				v = off + i
+			}
+		}
+		if v < 0 {
+			return nil
+		}
+		v += from
+		for _, q := range []int{v - 2, v - 1, v} {
+			if q-1 < from || q > limit || !keyQuoteOf(text[q:v]) || strings.IndexByte(" \t\n\r\f,;", text[q-1]) < 0 {
+				continue
+			}
+			if t := p.tail.FindStringSubmatchIndex(text[q:]); t != nil {
+				for i := range t {
+					if t[i] >= 0 {
+						t[i] += q
+					}
+				}
+				return t
+			}
+		}
+		off = v - from + 1
+	}
+}
+
+// keyQuoteOf reports whether quote is what keyQuote matches: nothing, a quote, or a quote escaped.
+func keyQuoteOf(quote string) bool {
+	switch quote {
+	case "", `"`, "'", `\"`, `\'`:
+		return true
+	}
+	return false
+}
+
+// asciiLower returns text with its ASCII letters in lower case, its bytes where they were.
+func asciiLower(text string) string {
+	b := []byte(text)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
 }
 
 // siblingSecret returns the family of the secret value holds beside name, or false when it holds
