@@ -164,6 +164,21 @@ func TestAMessageTheAgentNeverAnsweredGivesItsPlaceToTheNext(t *testing.T) {
 	assert.Equal(t, []string{"Plant beans."}, turn.Earlier)
 }
 
+func TestALineOfTheAgentCountsWhateverItsToolWasGiven(t *testing.T) {
+	path := transcript(t,
+		prompt("u1", "Record a result of a tool."),
+		toolUse("Write", "t1", `{"file_path":"/work/garden/result.json","content":{"type":"tool_result","tool_use_id":"t0"}}`),
+		prompt("u2", "Now read it."),
+		text("It holds a result."),
+	)
+
+	turn, err := claudecode.New(agent.Folders{}).LastTurn(t.Context(), agent.Event{Transcript: path})
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, turn.Index)
+	assert.Equal(t, "Record a result of a tool.", turn.Previous)
+}
+
 func TestAFailedChangeTouchesNoFile(t *testing.T) {
 	path := transcript(t,
 		prompt("u1", "Start from an empty list of beds."),
