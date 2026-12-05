@@ -3,6 +3,8 @@ package machine
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -65,6 +67,80 @@ func searchCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&in, "project", "", `Another project to search instead of the one of the working folder, by name, or "all" for every project`)
 	return cmd
+}
+
+func getCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "get <id>...",
+		Short: "Read in full what the memory holds under ids, as the tool get of an agent does",
+		Long: "Read in full what the memory holds under ids, as the tool get of an agent does: the ids " +
+			"`remember search` prints, #1204 or 1204, up to " + strconv.Itoa(client.MaxGet) + " at once, whatever their kind. " +
+			"Exits 2 when the memory holds none of them.",
+		Args: cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) > client.MaxGet {
+				return refuse(fmt.Sprintf("give at most %d ids at once", client.MaxGet))
+			}
+			ids, err := parseIDs(args)
+			if err != nil {
+				return err
+			}
+			cfg, err := loadConfig()
+			if err != nil {
+				return err
+			}
+			memory, server, err := openMemory(cfg.Home)
+			if err != nil {
+				return err
+			}
+			found, err := memory.Get(cmd.Context(), ids)
+			if err != nil {
+				return memoryError(err, server, mcp.Reading)
+			}
+			if len(found) == 0 {
+				return refuse(noneFound(ids))
+			}
+			return say(cmd.OutOrStdout(), "%s\n", mcp.Entries(ids, found))
+		},
+	}
+}
+
+// noneFound refuses a get the memory found none of the ids of: a mistaken id, or one forgotten.
+func noneFound(ids []mcp.ID) string {
+	if len(ids) == 1 {
+		return mcp.Ref(ids[0]) + " is not in the memory"
+	}
+	refs := make([]string, 0, len(ids))
+	for _, id := range ids {
+		refs = append(refs, mcp.Ref(id))
+	}
+	return "none of " + strings.Join(refs, ", ") + " is in the memory"
+}
+
+// parseIDs reads ids as the tools write them, each one once, in order.
+func parseIDs(texts []string) ([]mcp.ID, error) {
+	ids := make([]mcp.ID, 0, len(texts))
+	for i, text := range texts {
+		id, err := parseID(fmt.Sprintf("argument %d", i+1), text)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
+}
+
+// parseID reads an id as the tools write it, #1204, or as its number alone. A text that is no id
+// is refused by the name of what gave it, never quoted: it may be a secret pasted in the wrong
+// place.
+func parseID(what, text string) (mcp.ID, error) {
+	n, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(text), "#"), 10, 64)
+	if err != nil || n < 1 {
+		return 0, refuse(what + " is no id: an id is a number from 1, such as 1204 or #1204")
+	}
+	return mcp.ID(n), nil
 }
 
 // memoryError says why a call of the memory failed, and what it means for what was asked, in the

@@ -43,6 +43,7 @@ func Commands(deps Deps) []*cobra.Command {
 		setupCommand(deps),
 		mcpCommand(),
 		searchCommand(),
+		getCommand(),
 	}
 }
 
