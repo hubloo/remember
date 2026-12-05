@@ -99,8 +99,8 @@ type ErrorCode struct {
 	// Code is the code of the answer, which tells its status.
 	Code Code
 	// Message is the sentence of the answer. Empty, it is the text of the error the route returned
-	// without the text of its sentinel: the words of the domain, which say why and never hold what
-	// a session holds; the sentence of the code when they say nothing more.
+	// without the text of its sentinel, wherever it is: the words of the domain, which say why and
+	// never hold what a session holds; the sentence of the code when they say nothing more.
 	Message string
 }
 
@@ -177,7 +177,8 @@ func (c ErrorCode) sentence(err error) string {
 	}
 	text, code := err.Error(), c.Err.Error()
 	text = strings.TrimSuffix(text, ": "+code)
-	text = strings.TrimPrefix(text, code+": ")
+	// The words before the code say where, those after it why: records[3]: the record has no text.
+	text = strings.Replace(text, code+": ", "", 1)
 	if text == "" || text == code {
 		return sentences[c.Code]
 	}
