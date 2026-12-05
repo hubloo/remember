@@ -38,6 +38,10 @@ const (
 // it keeps and printing it.
 const startSlack = 50 * time.Millisecond
 
+// appendBudget bounds the queuing of a record once it is built, past the budget of its hook when
+// that ran out: a turn read is never lost to the time its hook took to clean it.
+const appendBudget = 2 * time.Second
+
 // withDefaults returns b, each budget left zero or less taking its default.
 func (b Budgets) withDefaults() Budgets {
 	for _, d := range []struct {

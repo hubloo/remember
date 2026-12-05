@@ -162,6 +162,8 @@ func (h *Hooks) work(moment agent.Moment) func(ctx context.Context, r *run, out 
 		return h.userMessage
 	case agent.MomentAction:
 		return h.action
+	case agent.MomentTurnEnd:
+		return h.turnEnd
 	}
 	return nil
 }
