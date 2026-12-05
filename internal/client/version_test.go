@@ -185,19 +185,6 @@ func TestAFailureThatNamesNoVersionsFallsBackOnTheVersionOnce(t *testing.T) {
 	assert.Equal(t, int32(4), v.requests.Load())
 }
 
-func TestAClientToldTheVersionWasCheckedDoesNotReadIt(t *testing.T) {
-	v := &versioned{answers: serving("v1")}
-	home := newHome(t)
-	serveSocket(t, home, v.handler())
-	c, err := client.New(home, machineKeys(home), client.WithVersionChecked())
-	require.NoError(t, err)
-
-	require.NoError(t, submit(t, t.Context(), c))
-
-	assert.Zero(t, v.versions.Load())
-	assert.Equal(t, int32(1), v.sent.Load())
-}
-
 func TestASuccessThatNamesNoVersionsReadsNoVersion(t *testing.T) {
 	v := &versioned{answers: serving("v2")}
 	c := newVersioned(t, v)

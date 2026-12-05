@@ -69,20 +69,12 @@ func (c codec) decode(data []byte, m proto.Message) error {
 type Option func(*options)
 
 type options struct {
-	codec   codec
-	checked bool
+	codec codec
 }
 
 // WithProtobuf makes the client speak binary protobuf rather than JSON.
 func WithProtobuf() Option {
 	return func(o *options) { o.codec = protobufCodec }
-}
-
-// WithVersionChecked tells the client that an earlier client found that its server serves
-// APIVersion: its calls do not read the version again, which saves a short process, such as a hook
-// of the agent, a round trip to the server.
-func WithVersionChecked() Option {
-	return func(o *options) { o.checked = true }
 }
 
 // optionsOf returns the options of a client: JSON unless told otherwise.
