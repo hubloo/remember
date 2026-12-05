@@ -473,6 +473,19 @@ func TestCompleteStopsClaudeAndItsChildren(t *testing.T) {
 		10*time.Second, 10*time.Millisecond, "the child of claude is stopped with it")
 }
 
+func TestCompleteStopsWhatClaudeLeftRunning(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+	f.linger()
+
+	_, err := newModel(t, f, haiku, secrettest.NewFake(nil), serverEnv(t)).Complete(t.Context(), model.Request{Prompt: "ping"})
+
+	require.NoError(t, err)
+	child := f.child()
+	assert.Eventually(t, func() bool { return syscall.Kill(child, 0) != nil },
+		10*time.Second, 10*time.Millisecond, "the child claude left is stopped")
+}
+
 func TestLocateFindsTheClaudeOfThePath(t *testing.T) {
 	f := newFakeClaude(t)
 	t.Setenv("PATH", filepath.Dir(f.path))
