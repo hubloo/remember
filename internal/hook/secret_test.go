@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -34,11 +35,11 @@ func (m *machine) sentNone(fragments ...string) {
 	}
 }
 
-// prefixes returns the first n bytes of each line, those that would say a line reached the server.
-func prefixes(lines []string, n int) []string {
+// prefixes returns the first 32 bytes of each line, those that would say a line reached the server.
+func prefixes(lines []string) []string {
 	fragments := make([]string, len(lines))
 	for i, l := range lines {
-		fragments[i] = l[:n]
+		fragments[i] = l[:32]
 	}
 	return fragments
 }
@@ -86,7 +87,7 @@ func TestNoPartOfAKeyLongerThanTheCutsOfItsOutputReachesTheServer(t *testing.T) 
 
 			m.answer("Exported.")
 
-			m.sentNone(prefixes(lines, 32)...)
+			m.sentNone(prefixes(lines)...)
 		})
 	}
 }
@@ -156,5 +157,50 @@ func TestAKeyANotebookKeepsLineByLineNeverReachesTheServer(t *testing.T) {
 
 	m.answer("A key.")
 
-	m.sentNone(prefixes(lines, 32)...)
+	m.sentNone(prefixes(lines)...)
+}
+
+// literal is a secret filter that recognizes a private key in PEM and the token of the tests as
+// they are written, and none of their characters a JSON escapes.
+type literal struct{}
+
+var pem = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]+-----.*?-----END [A-Z ]+-----`)
+
+func (literal) Redact(text string) string {
+	return strings.ReplaceAll(pem.ReplaceAllString(text, capture.Marker("private key")), githubToken, capture.Marker("github token"))
+}
+
+func (literal) NamesSecretFile(string) bool { return false }
+
+func TestNoSecretOfANotebookAmidItsKeysReachesTheServer(t *testing.T) {
+	first, second := base64Lines(11, 12), base64Lines(13, 12)
+	key := func(lines []string) []string {
+		block := []string{"-----BEGIN " + "RSA PRIVATE KEY-----\n"}
+		for _, l := range lines {
+			block = append(block, l+"\n")
+		}
+		return append(block, "-----END "+"RSA PRIVATE KEY-----\n")
+	}
+	// The token goes as it is on a line, and escaped on a line of JSON, which the cleaner reads as
+	// JSON on its own.
+	escaped := `{"note": "\u0067` + githubToken[1:] + `"}` + "\n"
+	source := append(key(first), "TOKEN = \""+githubToken+"\"\n", escaped)
+	source = append(source, key(second)...)
+	notebook, err := json.MarshalIndent(map[string]any{
+		"cells":    []any{map[string]any{"cell_type": "code", "execution_count": nil, "metadata": map[string]any{}, "outputs": []any{}, "source": source}},
+		"metadata": map[string]any{}, "nbformat": 4, "nbformat_minor": 5,
+	}, "", " ")
+	require.NoError(t, err)
+	for name, filter := range map[string]capture.SecretFilter{"the patterns": patterns.New(), "a filter that reads no escape": literal{}} {
+		t.Run(name, func(t *testing.T) {
+			m := newMachine(t)
+			m.parts.Filter = filter
+			m.message("What does the notebook load?")
+			m.tool("Bash", map[string]any{"command": "cat keys.ipynb"}, string(notebook))
+
+			m.answer("Two keys and a token.")
+
+			m.sentNone(append(append(prefixes(first), prefixes(second)...), githubToken[1:])...)
+		})
+	}
 }

@@ -73,6 +73,10 @@ func TestActionRedactsTheStringsOfAnArrayOfStringsAloneAsTheirWholeToo(t *testin
 		{"a secret within a line", `["a <<b>> c","d"]`, `["a [redacted span] c","d"]`},
 		{"no secret across its lines", `["a","b s3cret"]`, `["a","b [redacted fake]"]`},
 		{"a line of json", `["{\"token\":\"s\\u0033cret\"}","<<b"]`, `["{\"token\":\"[redacted fake]\"}","<<b"]`},
+		{
+			"a line of json amid secrets", `["<<a","b>>","{\"note\":\"s\\u0033cret\"}","<<c","d>>"]`,
+			`["[redacted span]\n{\"note\":\"[redacted fake]\"}\n[redacted span]"]`,
+		},
 		{"strings and more", `["<<a",1,"b>>"]`, `["<<a",1,"b>>"]`},
 		{"one string", `["<<a"]`, `["<<a"]`},
 		{"none", `[]`, `[]`},
