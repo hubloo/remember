@@ -6,6 +6,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/hubloo/remember/internal/database/sqlite/sqlitetest"
+	jobsqlite "github.com/hubloo/remember/internal/jobs/sqlite"
 	"github.com/hubloo/remember/internal/journal"
 	"github.com/hubloo/remember/internal/journal/journaltest"
 	"github.com/hubloo/remember/internal/journal/sqlite"
@@ -22,6 +23,7 @@ func open[R any](t *testing.T, repo store.Repository[R]) journaltest.Subject[R] 
 		Repository: repo,
 		Owner:      sqlitetest.AddPerson(t, db, "owner"),
 		Other:      sqlitetest.AddPerson(t, db, "other"),
+		Ledger:     jobsqlite.NewLedger(db),
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/hubloo/remember/internal/jobs"
 	"github.com/hubloo/remember/internal/journal"
 	"github.com/hubloo/remember/internal/project"
 	"github.com/hubloo/remember/internal/records"
@@ -25,6 +26,9 @@ type Subject[R any] struct {
 	Repository store.Repository[R]
 	// Owner and Other are two people the store knows.
 	Owner, Other int64
+	// Ledger is the ledger of the runner of the work in the background over the database of the
+	// repository, where the contract of the traces sets traces aside.
+	Ledger jobs.Ledger
 }
 
 // write runs fn with the repository of s in a unit of work that writes, which fn must not fail.
@@ -264,6 +268,43 @@ func RunTraces(t *testing.T, open func(t *testing.T) Subject[journal.Traces]) {
 		})
 		read(t, s, func(ctx context.Context, r journal.Traces) {
 			assertDue(ctx, t, r, 10, jobs[1:])
+		})
+	})
+
+	t.Run("leaves the traces set aside out of what is due and pending", func(t *testing.T) {
+		s := open(t)
+		var aside, waiting, theirs records.Job
+		write(t, s, func(ctx context.Context, r journal.Traces) {
+			for _, add := range []struct {
+				job    *records.Job
+				person int64
+				trace  journal.Trace
+			}{
+				{&aside, s.Owner, trace(session, 1)},
+				{&waiting, s.Owner, trace(session, 2)},
+				{&theirs, s.Other, trace(session, 1)},
+			} {
+				id, err := r.Add(ctx, add.person, 7, add.trace)
+				require.NoError(t, err)
+				*add.job = records.Job{Person: add.person, ID: id}
+			}
+		})
+		now := time.Unix(1_800_000_000, 0).UTC()
+		for _, a := range []jobs.Attempts{
+			{Work: journal.WorkName, Key: aside.Key(), Count: jobs.MaxAttempts, NextAt: now, SetAsideAt: now},
+			{Work: journal.WorkName, Key: waiting.Key(), Count: 1, NextAt: now.Add(time.Hour)},
+			{Work: "another." + journal.WorkName, Key: theirs.Key(), Count: jobs.MaxAttempts, NextAt: now, SetAsideAt: now},
+		} {
+			a.Error = "MODEL_FAILED"
+			require.NoError(t, s.Ledger.Put(t.Context(), a))
+		}
+
+		read(t, s, func(ctx context.Context, r journal.Traces) {
+			assertDue(ctx, t, r, 10, []records.Job{waiting, theirs})
+			assertPending(ctx, t, r, s.Owner, session, 1)
+			assertPending(ctx, t, r, s.Other, session, 1)
+			_, err := r.Get(ctx, s.Owner, aside.ID)
+			require.NoError(t, err, "a trace set aside is still held")
 		})
 	})
 
