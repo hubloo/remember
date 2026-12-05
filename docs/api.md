@@ -34,7 +34,7 @@ their comments are its documentation; how it changes without breaking an older p
 | 413    | `PAYLOAD_TOO_LARGE`: a request over the limits of its route (below)                      |
 | 429    | `RATE_LIMITED`: too many joins; the machine tries again later                            |
 | 500    | `INTERNAL`: a problem of the server, logged without what the request held                |
-| 503    | `UNAVAILABLE`: the server cannot tell who a request comes from for now; try again later  |
+| 503    | `UNAVAILABLE`: the server cannot tell whom a request is for yet; try again later         |
 
 - A sentence never quotes the request: a body that does not read is refused with the name of the
   message it should hold, a field that does not read with its name alone.
