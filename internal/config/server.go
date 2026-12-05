@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,7 +19,10 @@ var (
 	// ErrInvalidFile is returned for a config.yaml that is not YAML of the keys the server takes:
 	// its message says the line and the column of what is wrong.
 	ErrInvalidFile = config.ErrInvalidFile
-	// ErrInvalidProvider is returned for a provider that names no type.
+	// ErrInvalidProvider is returned for a provider whose name cannot name the file of its key in
+	// server/secrets/ (providerName), or that names no type. Loading says where the file writes
+	// the provider, and never quotes a name it refuses: a key pasted in the wrong place could be
+	// that name.
 	ErrInvalidProvider = errors.New("INVALID_PROVIDER")
 	// ErrUnknownProvider is returned for a role or the embedding naming a provider the
 	// configuration does not declare.
@@ -206,8 +210,16 @@ func (f file) over(d Server, path string) (Server, error) {
 	}, nil
 }
 
-// check refuses the provider named name when it names no type.
+// providerName is what a provider may be named: its name names the file of its key in
+// server/secrets/.
+var providerName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+
+// check refuses the provider named name when its name cannot name the file of its key, without
+// quoting it, or when it names no type.
 func (p Provider) check(name string) error {
+	if !providerName.MatchString(name) {
+		return errors.New("a provider is named with 1 to 64 lowercase letters, digits, - and _, starting with a letter or a digit: its name names the file of its key in server/secrets/")
+	}
 	if p.Type == "" {
 		return fmt.Errorf("the provider %q names no type", name)
 	}
@@ -236,11 +248,20 @@ func (s Server) Validate() error {
 		{"embedding", s.Embedding.Provider},
 	} {
 		if _, ok := s.Providers[use.provider]; !ok {
-			return fmt.Errorf("%w: %s.provider names %q, which is not one of the providers: %s",
-				ErrUnknownProvider, use.key, use.provider, strings.Join(names, ", "))
+			return fmt.Errorf("%w: %s.provider names %s, which is not one of the providers: %s",
+				ErrUnknownProvider, use.key, quoted(use.provider), strings.Join(names, ", "))
 		}
 	}
 	return s.Network.validate()
+}
+
+// quoted is name quoted when a provider may be named so, and never a name no provider may have,
+// which could be a key pasted in the wrong place.
+func quoted(name string) string {
+	if providerName.MatchString(name) {
+		return strconv.Quote(name)
+	}
+	return "a name no provider may have"
 }
 
 // validate refuses a mode the server does not know, an address that is not host:port, a public

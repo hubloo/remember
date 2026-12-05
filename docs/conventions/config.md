@@ -78,6 +78,11 @@ network:
   and the settings of that type. A type no implementation registered is refused at start, with the
   known types. `claude-code` is the one type of language model today, `onnx` the one type of
   embedder.
+- **The name of a provider** is 1 to 64 lowercase letters, digits, `-` and `_`, starting with a
+  letter or a digit (`^[a-z0-9][a-z0-9_-]{0,63}$`): it names the file of its key in
+  `server/secrets/`, where any other name could reach outside the folder or collide with another.
+  Another name is refused at start with its line, never quoted: a key pasted in the wrong place
+  could be that name.
 - **Models** are roles, never the names of a provider's models: `fast` and `strong` stay what they
   are whatever runs them. A role names its provider and the model of that provider; for
   `claude-code`, an alias (`haiku`, `sonnet`) follows the latest version, a full model name pins one.
