@@ -1,0 +1,142 @@
+syntax = "proto3";
+
+package remember.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "remember/v1/person.proto";
+import "remember/v1/project.proto";
+import "remember/v1/record.proto";
+
+// AdminService administers the server: its people, the pairing of their machines, and the restore
+// of a memory. Served on the Unix socket alone, for the account of the server; asked over the
+// network, its routes are not found (NOT_FOUND).
+service AdminService {
+  // CreatePairing makes a pairing code: without a person, for another machine of the owner; with
+  // one, for the person of that name, a new person it creates or the one who goes by it already.
+  // The code serves once and expires 10 minutes after it is made. It is returned once, in this
+  // answer, to the administration that made it, and never again. Refused while the network is off
+  // (NETWORK_OFF), or without a public URL (PUBLIC_URL_MISSING): a machine would have nowhere to
+  // join.
+  rpc CreatePairing(CreatePairingRequest) returns (CreatePairingResponse) {
+    option (google.api.http) = {
+      post: "/v1/admin/pairings"
+      body: "*"
+    };
+  }
+  // ListPeople returns the people of the server, by name, with their machines.
+  rpc ListPeople(ListPeopleRequest) returns (ListPeopleResponse) {
+    option (google.api.http) = {get: "/v1/admin/people"};
+  }
+  // RemoveMachine forgets the key of a machine: the server refuses its requests from then on. What
+  // it sent stays in the memory of its person. The machine of the server itself is not removed
+  // (INVALID_ARGUMENT).
+  rpc RemoveMachine(RemoveMachineRequest) returns (RemoveMachineResponse) {
+    option (google.api.http) = {delete: "/v1/admin/machines/{machine_id}"};
+  }
+  // Restore writes records into the memory of a person with their original dates: to bring a
+  // memory from another tool or another server, in batches of 500 records and 8 MiB at most
+  // (PAYLOAD_TOO_LARGE beyond). The records of a request land together, or none does. A record the
+  // memory holds already, of the same kind, project, date and text, is not written again, so that
+  // a restore run twice adds nothing; but run again, it brings back what was forgotten since, of
+  // which the server keeps no trace.
+  rpc Restore(RestoreRequest) returns (RestoreResponse) {
+    option (google.api.http) = {
+      post: "/v1/admin/restore"
+      body: "*"
+    };
+  }
+}
+
+// CreatePairingRequest asks for a pairing code.
+message CreatePairingRequest {
+  // The name of the person the code pairs a machine for; empty for the owner.
+  string person = 1;
+}
+
+// CreatePairingResponse is the pairing code, which the administration hands to the machine.
+message CreatePairingResponse {
+  // The text of the code: "remember1:…" (PairingCode).
+  string code = 1;
+  // When the code expires, unless a machine joins with it first.
+  google.protobuf.Timestamp expires_at = 2;
+}
+
+// ListPeopleRequest asks for the people of the server.
+message ListPeopleRequest {}
+
+// ListPeopleResponse is the people of the server.
+message ListPeopleResponse {
+  // The people, by name.
+  repeated AdminPerson people = 1;
+}
+
+// AdminPerson is a person with their machines, as the administration sees them.
+message AdminPerson {
+  // The person.
+  Person person = 1;
+  // The machines paired for the person, in the order they joined.
+  repeated Machine machines = 2;
+}
+
+// RemoveMachineRequest asks for a machine to be forgotten.
+message RemoveMachineRequest {
+  // The id of the machine, as ListPeople gives it; NOT_FOUND for one the server does not know.
+  uint64 machine_id = 1;
+}
+
+// RemoveMachineResponse tells that the machine was forgotten.
+message RemoveMachineResponse {}
+
+// RestoreRequest carries records to restore into the memory of a person.
+message RestoreRequest {
+  // The name of the person, who exists already (NOT_FOUND otherwise): the owner, or a person a
+  // pairing code was made for.
+  string person = 1;
+  // The records, 500 at most.
+  repeated RestoredRecord records = 2;
+}
+
+// RestoredRecord is a record of a memory brought from elsewhere: the fields every kind has, then
+// those of its kind, which the other kinds leave empty. The server gives it its id.
+message RestoredRecord {
+  // A name of the caller's choice for the record, unique within its request, which replaced_by_ref
+  // of another record of the same request names; empty when none does. The server keeps no ref.
+  string ref = 1;
+  // What the record is.
+  Kind kind = 2;
+  // The project it was written in; empty for none.
+  ProjectRef project = 3;
+  // How widely it holds.
+  Level level = 4;
+  // When it was first written, which stays its date.
+  google.protobuf.Timestamp created_at = 5;
+  // The record: the entry, the summary, the thread, or the statement of a fact.
+  string text = 6;
+  // The session a journal entry, a summary or a thread came from, as its agent named it; empty
+  // when unknown.
+  string session_id = 7;
+  // The agent of that session: claude-code; empty when unknown.
+  string agent = 8;
+  // What a journal entry records.
+  JournalGenre genre = 9;
+  // What a fact tells.
+  FactNature nature = 10;
+  // How the fact was learned.
+  FactOrigin origin = 11;
+  // Where the fact stands; ACTIVE when unspecified.
+  FactState state = 12;
+  // Why the fact holds; empty when unknown.
+  string why = 13;
+  // For a REPLACED fact, the ref of the fact of the same request that replaced it, whose id
+  // becomes its replaced_by; empty when unknown. A ref the request does not hold is refused
+  // (INVALID_ARGUMENT).
+  string replaced_by_ref = 14;
+}
+
+// RestoreResponse is the ids the records got.
+message RestoreResponse {
+  // The id of each record, in the order of the request: a new one, or the one of the record the
+  // memory held already.
+  repeated uint64 ids = 1;
+}
