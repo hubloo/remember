@@ -63,6 +63,11 @@ type Agent interface {
 	Setup(ctx context.Context, options SetupOptions) (Change, error)
 	// Remove puts back what Setup changed, and only that; running it again changes nothing.
 	Remove(ctx context.Context) (Change, error)
+	// Status tells how Remember stands in the settings of the user, as the doctor asks: the hooks
+	// Setup installs that are missing, whether its MCP server is registered and the agent's own
+	// memory off, and the programs of Remember they run. It reads alone: it writes nothing and runs
+	// nothing.
+	Status(ctx context.Context) (Status, error)
 }
 
 // Folders are where an agent finds its settings and keeps what Setup changed in them.
@@ -96,4 +101,26 @@ type Change struct {
 // Changed says whether it wrote any file.
 func (c Change) Changed() bool {
 	return len(c.Files) > 0
+}
+
+// Status is how Remember stands in the settings of an agent.
+type Status struct {
+	// Missing are the events of the agent, in its own names, at which Setup installs a hook of
+	// Remember that is not there: none once Setup ran.
+	Missing []string
+	// Server says whether the MCP server of Remember is registered.
+	Server bool
+	// MemoryOff says whether the agent's own memory is off.
+	MemoryOff bool
+	// Programs are the programs of Remember the hooks and the MCP server run, sorted, each once: more
+	// than one is a program that moved since Setup.
+	Programs []string
+	// Files are the files of settings it read.
+	Files []string
+}
+
+// SetUp says whether Remember is set up in full: every hook, the MCP server and the memory off,
+// all running one program.
+func (s Status) SetUp() bool {
+	return len(s.Missing) == 0 && s.Server && s.MemoryOff && len(s.Programs) == 1
 }
