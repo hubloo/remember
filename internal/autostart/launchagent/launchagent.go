@@ -4,6 +4,7 @@
 package launchagent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,9 @@ import (
 
 	"github.com/hubloo/remember/internal/autostart"
 )
+
+// defaultPath is the PATH launchd starts a job with when its definition sets none.
+const defaultPath = "/usr/bin:/bin:/usr/sbin:/sbin"
 
 type agent struct {
 	dir     string
@@ -111,6 +115,6 @@ func (a *agent) State(ctx context.Context) (autostart.State, error) {
 	if err != nil {
 		return autostart.State{}, fmt.Errorf("read %s: %w", a.Where(), err)
 	}
-	state.Installed, state.Server = true, server
+	state.Installed, state.Server, state.Path = true, server, cmp.Or(server.Path, defaultPath)
 	return state, nil
 }

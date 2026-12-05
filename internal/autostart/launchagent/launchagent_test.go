@@ -71,6 +71,7 @@ func TestInstallWritesTheJobAndStartsIt(t *testing.T) {
 	home := t.TempDir()
 	a := launchagent.New(home, newSession())
 	server := autostarttest.Server(t)
+	server.Path = "/Users/you/.local/bin:/usr/bin:/bin"
 
 	require.NoError(t, a.Install(t.Context(), server))
 
@@ -90,7 +91,20 @@ func TestInstallWritesTheJobAndStartsIt(t *testing.T) {
 	assert.Equal(t, fs.FileMode(0o700), info.Mode().Perm(), "the folder of the log is its owner's alone")
 	state, err := a.State(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, autostart.State{Installed: true, Server: server, Loaded: true, Running: true, PID: 4242}, state)
+	assert.Equal(t, autostart.State{Installed: true, Server: server, Path: server.Path, Loaded: true, Running: true, PID: 4242}, state)
+}
+
+func TestStateGivesAServerWithoutAPathTheOneOfLaunchd(t *testing.T) {
+	t.Parallel()
+	a := launchagent.New(t.TempDir(), newSession())
+	server := autostarttest.Server(t)
+	server.Path = ""
+	require.NoError(t, a.Install(t.Context(), server))
+
+	state, err := a.State(t.Context())
+
+	require.NoError(t, err)
+	assert.Equal(t, "/usr/bin:/bin:/usr/sbin:/sbin", state.Path)
 }
 
 func TestInstallStopsTheServerInstalledBeforeThenStartsTheNewOne(t *testing.T) {
