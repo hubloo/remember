@@ -200,6 +200,10 @@ func (f *fakeDocuments) SetLive(context.Context, int64, int64, bool, records.Sta
 	return errors.New("the journal sets no document live")
 }
 
+func (f *fakeDocuments) Forgotten(context.Context, int64) error {
+	return errors.New("the journal asks for no purge")
+}
+
 func (f *fakeDocuments) Delete(_ context.Context, person, id int64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

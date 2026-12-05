@@ -278,12 +278,13 @@ func draftOf(statement string, origin records.Origin, sources ...int64) knowledg
 	}
 }
 
-// documentsSchema is the table of the fake of the index.
+// documentsSchema is the tables of the fake of the index: the documents, and the asks for a purge.
 const documentsSchema = `CREATE TABLE test_documents (
 	person_id INTEGER NOT NULL, id INTEGER NOT NULL, kind TEXT NOT NULL, project TEXT NOT NULL,
 	organization TEXT NOT NULL, level TEXT NOT NULL, state TEXT NOT NULL, text TEXT NOT NULL,
 	first_line TEXT NOT NULL, live INTEGER NOT NULL, created_at INTEGER NOT NULL, puts INTEGER NOT NULL,
-	PRIMARY KEY (person_id, id)) STRICT`
+	PRIMARY KEY (person_id, id)) STRICT;
+CREATE TABLE test_purges (person_id INTEGER NOT NULL PRIMARY KEY, asks INTEGER NOT NULL) STRICT`
 
 // documents is a fake of the index, in a table of the database of the test so that it keeps in
 // step with the unit of work it is bound to, as the index does. It counts the puts of a document.
@@ -319,6 +320,23 @@ func (d *documents) SetLive(ctx context.Context, person, id int64, live bool, st
 func (d *documents) Delete(ctx context.Context, person, id int64) error {
 	_, err := d.conn.ExecContext(ctx, "DELETE FROM test_documents WHERE person_id = ? AND id = ?", person, id)
 	return err
+}
+
+// Forgotten counts the asks for a purge of the person, in the unit of work, as the index keeps them.
+func (d *documents) Forgotten(ctx context.Context, person int64) error {
+	_, err := d.conn.ExecContext(ctx, "INSERT INTO test_purges (person_id, asks) VALUES (?, 1) "+
+		"ON CONFLICT (person_id) DO UPDATE SET asks = asks + 1", person)
+	return err
+}
+
+// purgesAsked returns how many kept units of work asked for a purge of the index of person.
+func (h *harness) purgesAsked(person int64) int {
+	h.t.Helper()
+	var asks int
+	err := h.db.QueryRowContext(h.t.Context(), "SELECT coalesce(sum(asks), 0) FROM test_purges WHERE person_id = ?",
+		person).Scan(&asks)
+	require.NoError(h.t, err)
+	return asks
 }
 
 // document is a document of the fake index, with how many times it was put.

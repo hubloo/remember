@@ -45,7 +45,7 @@ func newFixture(t *testing.T) fixture {
 	return fixture{db: db, wakes: w, Repositories: searchtest.Repositories{
 		Store:     storesqlite.New(db, zerolog.Nop()),
 		Documents: sqlite.BindDocuments(w),
-		Index:     sqlite.NewIndex(db),
+		Index:     sqlite.NewIndex(db, zerolog.Nop()),
 		Vectors:   sqlite.NewVectors(db),
 		Ledger:    jobssqlite.NewLedger(db),
 		Owner:     sqlitetest.AddPerson(t, db, "owner"),

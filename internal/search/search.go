@@ -10,10 +10,13 @@
 // of internal/knowledge, so that a forgotten document leaves the vectors in memory before Forget
 // answers.
 //
-// Its work in the background, `search.embed`, is the embedder: the people with documents without a
-// vector of the current model (Vectors.Waiting), each keyed by the person alone, each run embedding
-// one batch of one person (Searcher.Embed), one batch at a time. Documents wakes it once a document
-// it writes is kept.
+// Its works in the background are `search.embed`, the embedder: the people with documents without
+// a vector of the current model (Vectors.Waiting), each keyed by the person alone, each run
+// embedding one batch of one person (Searcher.Embed), one batch at a time; Documents wakes it once
+// a document it writes is kept. And `search.purge`, the purge of the full-text index after a
+// forget: the people who asked for one (Index.Purging), each keyed by the person alone, each run
+// writing the index again unless the run of another person did since the ask (Index.Purge);
+// Documents.Forgotten wakes it once the ask is kept.
 package search
 
 import (
@@ -83,6 +86,12 @@ type Documents interface {
 	// Delete deletes the document of the record id, its full-text entry and its vector; a record
 	// without a document changes nothing.
 	Delete(ctx context.Context, person, id int64) error
+	// Forgotten asks for a purge of the full-text index: the unit of work deletes the last copy of
+	// what the person forgot. A deletion takes the words of a document out of the index, but the
+	// structure of the index may keep the first letters of some until it is written again, which
+	// the purge does. The ask lands with the unit of work, and wakes the purge, the work
+	// search.purge, once it is kept.
+	Forgotten(ctx context.Context, person int64) error
 }
 
 // Filter is the documents a search reads: those within a scope, or the facts of one place.
@@ -249,9 +258,18 @@ type Searcher interface {
 	Drop(ctx context.Context, person, id int64) error
 }
 
-// Index reads the documents and their full text, outside units of work. Every method is scoped to
-// the person.
+// Index reads the documents and their full text outside units of work, and purges the full-text
+// index in transactions of its own. Every method is scoped to the person but two: Purging, which
+// finds the people who wait, as the work in the background does, and Purge, which writes the index
+// of every person at once.
 type Index interface {
+	// Purging returns the people who wait for a purge of the full-text index they asked for
+	// (Documents.Forgotten), the longest waiting first, limit at most, those set aside left out.
+	Purging(ctx context.Context, limit int) ([]int64, error)
+	// Purge writes the full-text index again from the documents, for every person at once, when
+	// the person waits for a purge no other has run since they asked, and drops their ask; one who
+	// waits for none changes nothing. The run of the work `search.purge`.
+	Purge(ctx context.Context, person int64) error
 	// Match returns the ids of the documents f reads whose text matches the words of text, the
 	// best first, limit at most. The words are matched as words, never read as the syntax of the
 	// engine.
