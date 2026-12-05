@@ -179,6 +179,39 @@ func TestChecksAWholePartWithoutDownloading(t *testing.T) {
 	assert.Empty(t, s.requests())
 }
 
+func TestRemovesWhatAnEarlierDownloadLeftNextToAWholeFile(t *testing.T) {
+	s := newServer(t)
+	folder := t.TempDir()
+	place := filepath.Join(folder, "models", "weights.bin")
+	require.NoError(t, os.MkdirAll(filepath.Dir(place), 0o700))
+	require.NoError(t, os.WriteFile(place, weights, 0o600))
+	for _, left := range []string{place + ".part", place + ".zip", place + ".zip.part"} {
+		require.NoError(t, os.WriteFile(left, weights[:10], 0o600))
+	}
+
+	fetchWeights(t, newDownloads(t, s, folder), s.artifact())
+
+	assert.Empty(t, s.requests())
+	assert.NoFileExists(t, place+".zip")
+	assert.NoFileExists(t, place+".zip.part")
+}
+
+func TestLogsWhatAnEarlierDownloadLeftAndCannotBeRemoved(t *testing.T) {
+	s := newServer(t)
+	folder := t.TempDir()
+	place := filepath.Join(folder, "models", "weights.bin")
+	require.NoError(t, os.MkdirAll(place+".part", 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(place+".part", "inside"), nil, 0o600))
+	require.NoError(t, os.WriteFile(place, weights, 0o600))
+	var log bytes.Buffer
+	d := mustDownloads(t, download.Folder(folder), zerolog.New(&log), https.Options{Client: s.Client()})
+
+	_, err := d.Fetch(t.Context(), s.artifact())
+
+	require.NoError(t, err)
+	assert.Contains(t, log.String(), "remove what an earlier download left")
+}
+
 func TestRestartsWhenThePartIsLargerThanThePin(t *testing.T) {
 	s := newServer(t)
 	folder := t.TempDir()
