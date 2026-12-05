@@ -301,6 +301,8 @@ it once is the machine's business, which may ask again for an answer it never re
 
 - The message, the previous message and what the session did so far (the earlier messages of the
   user, `session_so_far`) are kept only until the recall is done, and never logged.
+- The server keeps 100 recalls of a person at most: a new one pushes out the oldest, whose work
+  stops.
 
 ## The work in the background
 

@@ -15,6 +15,15 @@ import (
 	"github.com/hubloo/remember/internal/search"
 )
 
+const (
+	// PerPerson is how many recalls of a person the server keeps at most: a new one pushes out the
+	// oldest, whose work stops. A recall is asked for within its turn or the next, long before a
+	// person starts this many more.
+	PerPerson = 100
+	// sweepEvery is how often a start looks for the recalls Keep old, to forget them.
+	sweepEvery = time.Minute
+)
+
 // recalls keeps the recalls of every person in the memory of the server, and runs each in a
 // goroutine of its own as it starts.
 type recalls struct {
@@ -31,10 +40,16 @@ type recalls struct {
 	mu sync.Mutex
 	// people holds the recalls of each person by their key: a person reads its own alone.
 	people map[int64]map[Key]*kept
+	// swept is when a start last looked for the recalls Keep old.
+	swept time.Time
+	// started counts the recalls started, which orders them.
+	started uint64
 }
 
 // kept is a recall the server keeps.
 type kept struct {
+	// order is the place of the recall among those started, from 1.
+	order uint64
 	// at is when it started.
 	at     time.Time
 	result Result
@@ -87,6 +102,7 @@ func (r *recalls) Start(_ context.Context, person int64, m Message) error {
 	if r.base.Err() != nil {
 		return nil
 	}
+	r.sweep(now)
 	if k, ok := r.people[person][key]; ok {
 		if !k.expired(now) {
 			return nil
@@ -98,9 +114,13 @@ func (r *recalls) Start(_ context.Context, person int64, m Message) error {
 		mine = make(map[Key]*kept)
 		r.people[person] = mine
 	}
+	for len(mine) >= PerPerson {
+		r.forget(person, oldest(mine))
+	}
 	// The recall is kept no longer than Keep: its work ends by then.
 	ctx, cancel := context.WithTimeout(r.base, Keep)
-	k := &kept{at: now, result: Result{State: StatePending}, cancel: cancel}
+	r.started++
+	k := &kept{order: r.started, at: now, result: Result{State: StatePending}, cancel: cancel}
 	mine[key] = k
 	// The recall holds the last earlier messages alone, in a list of its own.
 	m.SessionSoFar = append([]string{}, m.SessionSoFar[max(0, len(m.SessionSoFar)-SessionSoFar):]...)
@@ -179,6 +199,22 @@ func (r *recalls) Drop(_ context.Context, person, id int64) error {
 	return nil
 }
 
+// sweep forgets the recalls Keep old, at most once every sweepEvery: a person who stops asking
+// leaves nothing behind. r.mu is held.
+func (r *recalls) sweep(now time.Time) {
+	if now.Sub(r.swept) < sweepEvery {
+		return
+	}
+	r.swept = now
+	for person, mine := range r.people {
+		for key, k := range mine {
+			if k.expired(now) {
+				r.forget(person, key)
+			}
+		}
+	}
+}
+
 // forget forgets the recall of key of person, and stops its work. r.mu is held.
 func (r *recalls) forget(person int64, key Key) {
 	mine := r.people[person]
@@ -212,6 +248,18 @@ func (r *recalls) close(ctx context.Context) error {
 // expired tells whether k is Keep old at now.
 func (k *kept) expired(now time.Time) bool {
 	return !now.Before(k.at.Add(Keep))
+}
+
+// oldest returns the key of the recall started first among mine, which is not empty.
+func oldest(mine map[Key]*kept) Key {
+	var first Key
+	var order uint64
+	for key, k := range mine {
+		if order == 0 || k.order < order {
+			first, order = key, k.order
+		}
+	}
+	return first
 }
 
 // without returns result without the items of ids: StateEmpty when it has none left.
