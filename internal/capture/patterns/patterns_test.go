@@ -620,3 +620,13 @@ func TestNamesSecretFileFindsMoreCommandsThatPrintSecrets(t *testing.T) {
 		assert.False(t, filter.NamesSecretFile(input), input)
 	}
 }
+
+func TestRedactAuthorizationsThatWrapTheirCredentials(t *testing.T) {
+	token := strings.Repeat("Fake0Token", 3)
+	runLeaks(t, []leak{
+		{"a header of go printed", "map[Accept:[*/*] Authorization:[Bearer " + token + "]]", token},
+		{"a header of go without a scheme", "map[Authorization:[" + token + "]]", token},
+		{"a token of rails", `Authorization: Token token="` + token + `"`, token},
+		{"a token of rails and its email", `Authorization: Token token="` + token + `", email="someone@example.com"`, token},
+	})
+}
