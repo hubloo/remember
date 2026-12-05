@@ -77,6 +77,17 @@ func TestSetupCheckFailsProgramsThatMovedOrWentAway(t *testing.T) {
 		"it runs /gone/remember, which is not there", result.Finding)
 }
 
+func TestSetupCheckAsksToSetUpAgainOverTheHooksOfAnOlderSetup(t *testing.T) {
+	t.Parallel()
+	status := setUp(program(t))
+	status.Outdated = true
+
+	result := doctor.NewSetupCheck(withStatus(t, status, nil)).Run(t.Context())
+
+	assert.Equal(t, doctor.Warn("Claude Code runs Remember ("+settingsFile+"), but its hooks of Remember are not those this setup installs",
+		"run `remember setup claude-code` again"), result)
+}
+
 func TestSetupCheckWarnsOfTheMemoryOfTheAgentOn(t *testing.T) {
 	t.Parallel()
 	status := setUp(program(t))
