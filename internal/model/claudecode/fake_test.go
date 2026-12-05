@@ -19,12 +19,12 @@ import (
 
 // fakeClaude is the claude of testdata, recording into a folder of its own for one test.
 type fakeClaude struct {
-	t    *testing.T
+	t    testing.TB
 	dir  string
 	path string
 }
 
-func newFakeClaude(t *testing.T) *fakeClaude {
+func newFakeClaude(t testing.TB) *fakeClaude {
 	t.Helper()
 	path, err := filepath.Abs(filepath.Join("testdata", "claude"))
 	require.NoError(t, err)
@@ -119,14 +119,14 @@ func (f *fakeClaude) env() map[string]string {
 
 // serverEnv is the environment of the server in the tests: what the script needs, and a setting
 // of the server's own.
-func serverEnv(t *testing.T, more ...string) []string {
+func serverEnv(t testing.TB, more ...string) []string {
 	t.Helper()
 	return append([]string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir(), "SERVER_SETTING=kept"}, more...)
 }
 
 // newModel returns the model of spec, running the fake claude f with the keys k and the
 // environment env.
-func newModel(t *testing.T, f *fakeClaude, spec model.Spec, k secret.Reader, env []string) model.Model {
+func newModel(t testing.TB, f *fakeClaude, spec model.Spec, k secret.Reader, env []string) model.Model {
 	t.Helper()
 	env = append(env, "FAKE_CLAUDE_DIR="+f.dir)
 	factory := claudecode.NewFactoryWith(k, zerolog.Nop(),
