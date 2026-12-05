@@ -35,3 +35,10 @@ func TestLoadAgentsRefusesARelativeFolder(t *testing.T) {
 	require.ErrorIs(t, err, config.ErrInvalidAgentFolder)
 	require.ErrorContains(t, err, "CLAUDE_CONFIG_DIR")
 }
+
+func TestAgentsTellTheFolderOfAnAgentByItsName(t *testing.T) {
+	agents := config.Agents{ClaudeCode: "/Users/you/.claude-work"}
+
+	assert.Equal(t, "/Users/you/.claude-work", agents.Folder("claude-code"))
+	assert.Empty(t, agents.Folder("codex"))
+}
