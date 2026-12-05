@@ -105,7 +105,8 @@ func (r *index) Purge(ctx context.Context, person int64) error {
 	if err == nil {
 		err = tx.Commit()
 	}
-	r.measure(person, rebuilt, begun.Sub(asked), r.now().Sub(begun), err)
+	// A commit that fails undoes the rebuild.
+	r.measure(person, rebuilt && err == nil, begun.Sub(asked), r.now().Sub(begun), err)
 	if err != nil {
 		return fmt.Errorf("purge the full-text index: %w", err)
 	}
