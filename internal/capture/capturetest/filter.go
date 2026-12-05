@@ -252,6 +252,12 @@ func RunSecretFilter(t *testing.T, newFilter func(t *testing.T) capture.SecretFi
 			`{"pattern":"API_KEY","glob":".env*"}`,
 			`{"pattern":"API_KEY","glob":"**/.env.*"}`,
 			`{"pattern":"API_KEY","glob":".env.{local,prod}"}`,
+			`{"command":"cat .envrc"}`,
+			`{"file_path":"/home/someone/.aws/credentials"}`,
+			`{"command":"cat ~/.ssh/id_ed25519"}`,
+			`{"file_path":"/home/someone/app/terraform.tfstate"}`,
+			`{"command":"kubectl get secret db -o yaml"}`,
+			`{"command":"gcloud auth print-access-token"}`,
 		} {
 			assert.True(t, filter.NamesSecretFile(input), input)
 		}
@@ -301,7 +307,7 @@ func RunSecretFilter(t *testing.T, newFilter func(t *testing.T) capture.SecretFi
 		for _, input := range []string{
 			`{"file_path":"/home/someone/app/src/config.ts"}`,
 			`{"command":"grep -rn process.env.API_URL src"}`,
-			`{"command":"cat .envrc"}`,
+			`{"command":"cat ~/.ssh/id_ed25519.pub"}`,
 			`{"pattern":"API_KEY","glob":"*.ts"}`,
 		} {
 			assert.False(t, filter.NamesSecretFile(input), input)
