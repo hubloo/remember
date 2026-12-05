@@ -133,10 +133,11 @@ type threads struct {
 	memory *memory
 }
 
-func (th threads) Open(ctx context.Context, person int64, projectKey string, since time.Time) ([]session.Thread, error) {
+func (th threads) Open(ctx context.Context, person int64, projectKey string, since time.Time, limit int) ([]session.Thread, error) {
 	m := th.memory
 	require.ErrorIs(m.t, store.Outside(ctx), store.ErrNested, "the threads are read in the unit of work")
 	m.since = append(m.since, since)
+	assert.Zero(m.t, limit, "the recap reads the open threads whatever their count")
 	if m.failThreads != nil {
 		return nil, m.failThreads
 	}

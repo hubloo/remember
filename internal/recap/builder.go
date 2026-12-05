@@ -96,7 +96,7 @@ func (b *builder) read(ctx context.Context, person int64, p project.Project, sin
 				return err
 			}
 		}
-		threads, err := b.threads(tx).Open(ctx, person, p.Key, since)
+		threads, err := b.threads(tx).Open(ctx, person, p.Key, since, 0)
 		if err != nil {
 			return fmt.Errorf("read the open threads: %w", err)
 		}

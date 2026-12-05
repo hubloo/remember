@@ -187,8 +187,9 @@ type Threads interface {
 	// person.
 	Get(ctx context.Context, person int64, ids []int64) ([]Thread, error)
 	// Open returns the open threads of the project key, empty for those written outside any
-	// project, written at or after since, the most recent first; a zero since leaves none out.
-	Open(ctx context.Context, person int64, projectKey string, since time.Time) ([]Thread, error)
+	// project, written at or after since, the most recent first, limit at most; a zero since or a
+	// zero limit leaves none out.
+	Open(ctx context.Context, person int64, projectKey string, since time.Time, limit int) ([]Thread, error)
 	// Close closes the threads ids, closed by the session by; an id of no open thread of the
 	// person changes nothing.
 	Close(ctx context.Context, person int64, ids []int64, by records.SessionKey) error
