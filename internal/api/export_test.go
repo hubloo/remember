@@ -88,3 +88,8 @@ func NewLimiter(limit int, window time.Duration, now func() time.Time) *Limiter 
 func (l *Limiter) Allow(remoteAddr string) bool {
 	return l.allow(remoteAddr)
 }
+
+// Logged is logged, for the tests that check what a request logs.
+func Logged(listener string, next http.Handler, log zerolog.Logger) http.Handler {
+	return logged(listener, next, log)
+}

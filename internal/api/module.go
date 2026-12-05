@@ -45,11 +45,14 @@ func newListeners(p Params, now func() time.Time) (Listeners, error) {
 		return Listeners{}, err
 	}
 	out := Listeners{Listeners: []transport.Listener{{
-		Name: "socket", Transport: p.Socket, Handler: h.socket, Refuse: h.refuse,
+		Name: "socket", Transport: p.Socket, Handler: logged("socket", h.socket, log), Refuse: h.refuse,
 	}}}
 	if p.Network != nil {
 		network := transport.Listener{
-			Name: "network", Transport: p.Network, Handler: h.network, Join: h.join, Refuse: h.refuse,
+			Name: "network", Transport: p.Network, Handler: logged("network", h.network, log), Refuse: h.refuse,
+		}
+		if h.join != nil {
+			network.Join = logged("network", h.join, log)
 		}
 		out.Listeners = append(out.Listeners, network)
 	}
