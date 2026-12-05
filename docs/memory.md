@@ -351,6 +351,11 @@ it once is the machine's business, which may ask again for an answer it never re
 It turns a message into search queries. Input: the project, the previous message, what the session
 did so far, and the message. Output: `{"queries": ["…"]}`, 0 to 3 queries.
 
+The prompt is one JSON object, which keeps the messages apart whatever they hold:
+`{"project": "github.com/golang/go", "previous_message": "…", "session_so_far": ["…"], "message": "…"}`.
+`project` is the key of the project, empty for none; `session_so_far` holds the last 5 earlier
+messages of the user, oldest first, empty for none.
+
 ```text
 You play the "query rewriter" of a memory system for coding agents. Input: the project, the
 previous message, what the session did so far, and the message the user just sent to a coding agent
@@ -368,6 +373,10 @@ fully scripted routine), output an empty list. Answer: {"queries": ["…"]}
 It keeps what changes what the agent should do. Input: the project, the previous message, what the
 session did so far, the message, and the candidates (id, date, first line). Output:
 `{"picks": [{"id": "…", "takeaway": "…"}]}`, 0 to 3 picks.
+
+The prompt is the object of the rewriter with the candidates, the best 8 of the search, the best
+first: `"candidates": [{"id": "91002", "date": "2026-12-03", "first_line": "…"}]`, each id a
+string and each date the day of its record, in UTC.
 
 ```text
 You play the "recall selector" of a memory system for coding agents.
