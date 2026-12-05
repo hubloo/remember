@@ -86,11 +86,29 @@ func TestOpenSetsUpEachConnection(t *testing.T) {
 	db.SetMaxIdleConns(0)
 
 	for name, want := range map[string]string{
-		"journal_mode": "wal", "synchronous": "2", "foreign_keys": "1", "busy_timeout": "60000",
-		"secure_delete": "1", "temp_store": "2",
+		"journal_mode": "wal", "journal_size_limit": "0", "synchronous": "2", "foreign_keys": "1",
+		"busy_timeout": "60000", "secure_delete": "1", "temp_store": "2",
 	} {
 		assert.Equal(t, want, pragma(t, db, name), name)
 	}
+}
+
+func TestAWALThatStartsOverIsCutToWhatItHolds(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "remember.db")
+	db := open(t, path)
+	write(t, db)
+	forget(t, db)
+	// The checkpoints of SQLite itself copy the WAL into the database without cutting it, and the
+	// next write starts it over.
+	_, err := db.ExecContext(t.Context(), "PRAGMA wal_checkpoint(PASSIVE)")
+	require.NoError(t, err)
+	require.True(t, holds(t, path+"-wal"), "the WAL keeps the row once copied")
+
+	_, err = db.ExecContext(t.Context(), "INSERT INTO kept (text) VALUES ('later')")
+	require.NoError(t, err)
+
+	assert.False(t, holds(t, path+"-wal"))
 }
 
 func TestEachConnectionSearchesTheFullTextWithFTS5(t *testing.T) {
