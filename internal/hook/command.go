@@ -29,6 +29,13 @@ const defaultAgent = "claude-code"
 // maxLog is the size past which the log of the hooks starts again, the one before kept beside it.
 const maxLog = 8 << 20
 
+// environment is what a hook reads of the environment before anything else.
+type environment struct {
+	// Internal is set in the Claude Code the server runs its models in, whose hooks must not run:
+	// they would send the work of the server back to it.
+	Internal bool `env:"REMEMBER_INTERNAL"`
+}
+
 // Command returns `remember hook <moment>`, which the agent runs at each moment of a session with
 // its event on the standard input. It exits 0 whatever happens, and writes nothing but the answer
 // of the hook.
@@ -55,11 +62,16 @@ func Command() *cobra.Command {
 	return cmd
 }
 
-// execute runs the hook of moment for the agent of agentName, logged to the log of the hooks.
+// execute runs the hook of moment for the agent of agentName: nothing at all in the Claude Code of
+// the server, else the hook, logged to the log of the hooks.
 func execute(ctx context.Context, agentName string, moment agent.Moment, in io.Reader, out io.Writer) {
 	// A panic would end the process with a code the agent reads as a hook that failed: before the
 	// log is open, there is nowhere to tell it.
 	defer func() { _ = recover() }()
+	env, err := kitconfig.Load[environment]()
+	if err == nil && env.Internal {
+		return
+	}
 	cfg, err := config.LoadClient()
 	if err != nil {
 		return

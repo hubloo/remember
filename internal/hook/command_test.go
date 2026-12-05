@@ -41,6 +41,7 @@ func newCommandMachine(t *testing.T) *machine {
 	m := newMachine(t)
 	t.Setenv("REMEMBER_HOME", m.home.Dir)
 	t.Setenv("HOME", m.userHome)
+	t.Setenv("REMEMBER_INTERNAL", "")
 	t.Setenv("REMEMBER_LOG_LEVEL", "")
 	return m
 }
@@ -84,6 +85,20 @@ func TestTheCommandStartsTheLogOfTheHooksAgainPastItsSize(t *testing.T) {
 	assert.Less(t, info.Size(), int64(4<<10))
 	_, err = os.Stat(m.home.HooksLog() + ".1")
 	assert.NoError(t, err, "the log before is kept beside it")
+}
+
+func TestTheCommandDoesNothingInTheClaudeCodeOfTheServer(t *testing.T) {
+	m := newCommandMachine(t)
+	t.Setenv("REMEMBER_INTERNAL", "1")
+	m.server.answerRecap(&rememberv1.GetRecapResponse{Text: recapText, BuiltAt: timestamppb.New(now)})
+
+	out, err := m.command(m.event("SessionStart", nil), "session-start")
+
+	require.NoError(t, err)
+	assert.Empty(t, out)
+	assert.Empty(t, m.server.recapAsked)
+	_, err = os.Stat(m.home.ClientDir())
+	assert.True(t, os.IsNotExist(err), "nothing is written, not even a log")
 }
 
 func TestTheCommandNeverFails(t *testing.T) {

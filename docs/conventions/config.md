@@ -21,6 +21,13 @@
   else the server it replaces: the server runs with the network `remember serve` would run with in
   the shell of the install, an install run again keeps the network of the one before, and the file
   decides what none gives.
+- `remember install` loads the job of the server into the graphical session of its account. An
+  account without one, as on a headless Mac reached over ssh, gets it in its background session
+  instead, which launchd names `user/<uid>` where the graphical one is `gui/<uid>`: the server runs
+  at once, but after a restart it runs again only once the account logs in. Logged in at the
+  screen, which automatic login does at each boot when FileVault is off, `remember install` run
+  again starts the server with the graphical session; `remember doctor` says which session holds
+  the server.
 
 | Variable              | Default                                                 |
 | --------------------- | ------------------------------------------------------- |
@@ -70,6 +77,11 @@ variables of Claude Code set or removed:
 - `CLAUDE_CODE_MAX_OUTPUT_TOKENS`: the bound of the request, when it sets one.
 - `CLAUDE_CODE_MAX_RETRIES=2`: the ten retries of claude, over minutes, would turn a key refused
   into a timeout.
+- `CLAUDE_CODE_EFFORT_LEVEL`: the effort of the request (`low`, `medium`, `high`), or the default
+  of its role when it names none: `low` for `fast`, `medium` for `strong`. It is the `effortLevel`
+  of `--settings` too: claude would otherwise think as hard as the account's settings, the settings
+  of the model or this variable of the account say, whatever the call is worth. A `maxEffortLevel`
+  of the account still applies, and only ever lowers it.
 - `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `CLAUDE_CODE_ENABLE_TELEMETRY=0`: no update
   check, metric, report of errors or telemetry, the request of the model alone.
 - `REMEMBER_MODEL_KEY`: the key of the provider, when it has one, which the `apiKeyHelper` of the
@@ -167,6 +179,8 @@ network:
 - **Models** are roles, never the names of a provider's models: `fast` and `strong` stay what they
   are whatever runs them. A role names its provider and the model of that provider; for
   `claude-code`, an alias (`haiku`, `sonnet`) follows the latest version, a full model name pins one.
+  Each request says how hard the model thinks, `low`, `medium` or `high`; one that does not thinks
+  at the effort of its role, `low` for `fast` and `medium` for `strong`.
 - **Embedding** names its provider and a model the server knows: `bge-m3`, downloaded on the first
   start from its pinned source and checked against its pinned checksum, with the ONNX Runtime
   library that runs it. Changing the model makes every vector of the old one useless: each vector
@@ -190,8 +204,8 @@ network:
   of its machine: there, an address without a host means `127.0.0.1`, and a host off the loopback is
   refused. `public_url` is the https address the machines reach, which a pairing code carries:
   `mtls` and `cloudflare` refuse to start without it.
-- The recall is measured with Haiku for `fast` and Sonnet for `strong`: another model works, its
-  quality unmeasured.
+- The recall is measured with Haiku for `fast` and Sonnet for `strong`, at claude's default effort:
+  another model or effort works, its quality unmeasured.
 
 ## The keys of the providers
 
