@@ -44,6 +44,64 @@ func connect(t *testing.T, memory mcp.Memory, log zerolog.Logger) *sdk.ClientSes
 	return session
 }
 
+// call calls a tool as the agent would, and returns the text it answered and whether it is an error.
+func call(t *testing.T, session *sdk.ClientSession, tool string, args map[string]any) (string, bool) {
+	t.Helper()
+	result, err := session.CallTool(t.Context(), &sdk.CallToolParams{Name: tool, Arguments: args})
+	require.NoError(t, err, "a tool answers, even when it refuses")
+	require.Len(t, result.Content, 1)
+	content, ok := result.Content[0].(*sdk.TextContent)
+	require.True(t, ok, "a text")
+	return content.Text, result.IsError
+}
+
+// listed returns the tool named name as the agent lists it, and its input schema as JSON.
+func listed(t *testing.T, session *sdk.ClientSession, name string) (*sdk.Tool, string) {
+	t.Helper()
+	tools, err := session.ListTools(t.Context(), nil)
+	require.NoError(t, err)
+	for _, tool := range tools.Tools {
+		if tool.Name == name {
+			schema, err := json.Marshal(tool.InputSchema)
+			require.NoError(t, err)
+			return tool, string(schema)
+		}
+	}
+	require.Failf(t, "not listed", "no tool %s", name)
+	return nil, ""
+}
+
+// lines is a writer of the logger that hands each line to the test, which waits for the one it
+// expects rather than for the server to be done.
+type lines chan string
+
+func (l lines) Write(p []byte) (int, error) {
+	l <- string(p)
+	return len(p), nil
+}
+
+func receive(t *testing.T, l lines) string {
+	t.Helper()
+	select {
+	case line := <-l:
+		return line
+	case <-time.After(bound):
+		t.Fatal("nothing logged")
+		return ""
+	}
+}
+
+func TestEveryToolRefusesAnArgumentItDoesNotTake(t *testing.T) {
+	session := connect(t, mocks.NewMemory(t), zerolog.Nop())
+
+	for _, tool := range []string{"search"} {
+		answer, isError := call(t, session, tool, map[string]any{"level": "user"})
+
+		assert.True(t, isError, tool)
+		assert.Contains(t, answer, `unexpected additional properties ["level"]`, tool)
+	}
+}
+
 func wait(t *testing.T, done <-chan error) error {
 	t.Helper()
 	select {

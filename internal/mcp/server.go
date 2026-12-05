@@ -34,6 +34,7 @@ func NewServer(memory Memory, p project.Project, log zerolog.Logger) *Server {
 		// The agent gets no log of the server, which would carry what the tools carry.
 		Capabilities: &sdk.ServerCapabilities{},
 	})
+	s.addSearch()
 	return s
 }
 
