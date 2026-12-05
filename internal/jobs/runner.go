@@ -1,0 +1,315 @@
+package jobs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"sync"
+	"time"
+
+	"github.com/rs/zerolog"
+)
+
+const (
+	// pollEvery is how often the runner asks a work for its items when nothing wakes it: an item
+	// that becomes ready with time alone, the end of a silent session, waits for it at most.
+	pollEvery = time.Minute
+	// firstRetry is how long an item that failed once waits before it runs again; the wait doubles
+	// at each failure, up to lastRetry.
+	firstRetry = time.Minute
+	lastRetry  = time.Hour
+)
+
+// clock is the time of the runner: the real one, or the one of a test, which moves when the test
+// says.
+type clock interface {
+	Now() time.Time
+	// After returns a channel that receives the time once d has passed.
+	After(d time.Duration) <-chan time.Time
+}
+
+// workName is the form of the name of a work: lowercase words joined by dots or hyphens.
+var workName = regexp.MustCompile(`^[a-z0-9]+([.-][a-z0-9]+)*$`)
+
+// runner runs the items of each work, as many at once as the work has workers.
+type runner struct {
+	lanes  []*lane
+	ledger Ledger
+	clock  clock
+	log    zerolog.Logger
+
+	stopDispatch context.CancelFunc
+	// done is closed once every lane has stopped and no item runs.
+	done chan struct{}
+}
+
+// lane is a work and what the runner knows of it, which the dispatcher of the work alone reads and
+// writes.
+type lane struct {
+	work    Work
+	name    string
+	workers int
+	wake    <-chan struct{}
+	// ended receives the end of each item the lane runs, never more than it has workers.
+	ended   chan ended
+	running map[string]struct{}
+	// attempts are those of the ledger, read when the lane begins; nil until then.
+	attempts map[string]Attempts
+}
+
+// ended is how the run of the item key ended.
+type ended struct {
+	key string
+	err error
+}
+
+// newRunner returns the runner of works, which w wakes. It refuses a work without a name of the
+// expected form, or with the name of another.
+func newRunner(works []registration, w *waker, ledger Ledger, c clock, log zerolog.Logger) (*runner, error) {
+	r := &runner{ledger: ledger, clock: c, log: log, done: make(chan struct{})}
+	seen := make(map[string]bool, len(works))
+	for _, reg := range works {
+		if reg.work == nil {
+			return nil, errors.New("register a work: the constructor of a work returned none")
+		}
+		name := reg.work.Name()
+		if !workName.MatchString(name) {
+			return nil, fmt.Errorf("register the work %q: its name is not lowercase words joined by dots or hyphens", name)
+		}
+		if seen[name] {
+			return nil, fmt.Errorf("register the work %q: two works have its name", name)
+		}
+		seen[name] = true
+		r.lanes = append(r.lanes, &lane{
+			work:    reg.work,
+			name:    name,
+			workers: reg.workers,
+			wake:    w.signal(name),
+			ended:   make(chan ended, reg.workers),
+			running: make(map[string]struct{}, reg.workers),
+		})
+	}
+	return r, nil
+}
+
+// start runs the dispatcher of each lane until stop. The items run with a context of their own,
+// which the end of the start of the server must not cancel.
+func (r *runner) start() {
+	dispatch, stopDispatch := context.WithCancel(context.Background())
+	r.stopDispatch = stopDispatch
+	var wg sync.WaitGroup
+	for _, l := range r.lanes {
+		wg.Go(func() { r.dispatch(dispatch, context.Background(), l) })
+	}
+	go func() {
+		wg.Wait()
+		close(r.done)
+	}()
+}
+
+// stop starts no more item, and waits for those running until ctx ends.
+func (r *runner) stop(ctx context.Context) error {
+	r.stopDispatch()
+	select {
+	case <-r.done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("stop the work in the background: %w", ctx.Err())
+	}
+}
+
+// dispatch starts the items of l as they are ready, until ctx ends; then it waits for those that
+// run, and records how each ended with runs, the context of the items.
+func (r *runner) dispatch(ctx, runs context.Context, l *lane) {
+	for ctx.Err() == nil {
+		wait := r.step(ctx, runs, l)
+		select {
+		case <-ctx.Done():
+		case <-l.wake:
+		case e := <-l.ended:
+			r.end(runs, l, e)
+		case <-r.clock.After(wait):
+		}
+	}
+	for len(l.running) > 0 {
+		r.end(runs, l, <-l.ended)
+	}
+}
+
+// step starts the items of l that are ready, as many as l has free workers, and returns how long
+// the dispatcher may wait before it asks l again.
+func (r *runner) step(ctx, runs context.Context, l *lane) time.Duration {
+	now := r.clock.Now()
+	if l.attempts == nil {
+		if err := r.load(ctx, l); err != nil {
+			if ctx.Err() == nil {
+				r.log.Error().Err(err).Str("work", l.name).Msg("read the attempts of a work")
+			}
+			return pollEvery
+		}
+	}
+	free := l.workers - len(l.running)
+	if free == 0 {
+		// The end of an item wakes the dispatcher.
+		return pollEvery
+	}
+	// The items running or waiting for their next try come first, the oldest: asking for them too
+	// leaves room for free items ready.
+	keys, err := l.work.Due(ctx, free+len(l.running)+len(l.attempts))
+	if err != nil {
+		if ctx.Err() == nil {
+			r.log.Error().Err(err).Str("work", l.name).Msg("ask a work for its items")
+		}
+		return pollEvery
+	}
+	for _, key := range keys {
+		if free == 0 {
+			return pollEvery
+		}
+		if r.ready(l, key, now) {
+			r.launch(runs, l, key)
+			free--
+		}
+	}
+	return r.nextTry(l, now)
+}
+
+// load reads the attempts of the items of l, which a restart left.
+func (r *runner) load(ctx context.Context, l *lane) error {
+	listed, err := r.ledger.List(ctx, l.name)
+	if err != nil {
+		return err
+	}
+	l.attempts = make(map[string]Attempts, len(listed))
+	for _, a := range listed {
+		l.attempts[a.Key] = a
+	}
+	return nil
+}
+
+// ready tells whether the item key of l may run now: it does not run already, is not set aside,
+// and its next try has come.
+func (r *runner) ready(l *lane, key string, now time.Time) bool {
+	if _, running := l.running[key]; running {
+		return false
+	}
+	a, failed := l.attempts[key]
+	return !failed || !a.SetAside() && !now.Before(a.NextAt)
+}
+
+// nextTry returns how long until the next try of an item of l that failed, pollEvery at most.
+func (r *runner) nextTry(l *lane, now time.Time) time.Duration {
+	wait := pollEvery
+	for _, a := range l.attempts {
+		if until := a.NextAt.Sub(now); !a.SetAside() && until > 0 && until < wait {
+			wait = until
+		}
+	}
+	return wait
+}
+
+// launch runs the item key of l with the context runs.
+func (r *runner) launch(runs context.Context, l *lane, key string) {
+	l.running[key] = struct{}{}
+	go func() { l.ended <- ended{key: key, err: l.work.Run(runs, key)} }()
+}
+
+// end records how the run of an item of l ended.
+func (r *runner) end(ctx context.Context, l *lane, e ended) {
+	delete(l.running, e.key)
+	if e.err == nil {
+		r.succeeded(ctx, l, e.key)
+		return
+	}
+	r.failed(ctx, l, e, r.clock.Now())
+}
+
+// succeeded forgets the attempts of an item that succeeded.
+func (r *runner) succeeded(ctx context.Context, l *lane, key string) {
+	if _, failed := l.attempts[key]; !failed {
+		return
+	}
+	delete(l.attempts, key)
+	if err := r.ledger.Clear(ctx, l.name, key); err != nil {
+		r.log.Error().Err(err).Str("work", l.name).Str("key", key).Msg("clear the attempts of an item")
+	}
+}
+
+// failed counts a failure of an item: it runs again once its backoff has passed, or never once it
+// failed MaxAttempts times.
+func (r *runner) failed(ctx context.Context, l *lane, e ended, now time.Time) {
+	a := l.attempts[e.key]
+	a.Work, a.Key = l.name, e.key
+	a.Count++
+	a.Error = code(e.err)
+	a.NextAt = now.Add(backoff(a.Count))
+	if a.Count >= MaxAttempts {
+		a.SetAsideAt = now
+	}
+	l.attempts[e.key] = a
+	if err := r.ledger.Put(ctx, a); err != nil {
+		r.log.Error().Err(err).Str("work", l.name).Str("key", e.key).Msg("keep the attempts of an item")
+	}
+	// The code alone: the text of the error could hold what the item holds.
+	if a.SetAside() {
+		r.log.Error().Str("work", l.name).Str("key", e.key).Str("error", a.Error).Int("attempts", a.Count).
+			Msg("item set aside")
+		return
+	}
+	r.log.Warn().Str("work", l.name).Str("key", e.key).Str("error", a.Error).Int("attempts", a.Count).
+		Time("next_at", a.NextAt).Msg("item failed")
+}
+
+// backoff returns how long an item waits after its n-th failure: firstRetry, doubled at each
+// failure, up to lastRetry.
+func backoff(n int) time.Duration {
+	wait := firstRetry
+	for i := 1; i < n && wait < lastRetry; i++ {
+		wait *= 2
+	}
+	return min(wait, lastRetry)
+}
+
+// errorCode is the form of the text of a domain error: a stable code in SCREAMING_SNAKE_CASE
+// (docs/conventions/go-style.md).
+var errorCode = regexp.MustCompile(`^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$`)
+
+// code returns the code of err: the text of the first error of its chain that is a code, never
+// the text around it, which could hold what the item holds. An error of a context is named after
+// it, and an error without a code is UNKNOWN.
+func code(err error) string {
+	if c, ok := firstCode(err); ok {
+		return c
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "DEADLINE_EXCEEDED"
+	case errors.Is(err, context.Canceled):
+		return "CANCELED"
+	}
+	return "UNKNOWN"
+}
+
+// firstCode walks the chain of err, outermost first, for the first error whose text is a code.
+func firstCode(err error) (string, bool) {
+	for err != nil {
+		if text := err.Error(); errorCode.MatchString(text) {
+			return text, true
+		}
+		switch wrapper := err.(type) { //nolint:errorlint // walks the chain errors.Is walks
+		case interface{ Unwrap() error }:
+			err = wrapper.Unwrap()
+		case interface{ Unwrap() []error }:
+			for _, inner := range wrapper.Unwrap() {
+				if c, ok := firstCode(inner); ok {
+					return c, true
+				}
+			}
+			return "", false
+		default:
+			return "", false
+		}
+	}
+	return "", false
+}
