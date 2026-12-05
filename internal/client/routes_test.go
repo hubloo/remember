@@ -249,6 +249,16 @@ func routes() []aRoute {
 			answer: &rememberv1.RemoveMachineResponse{},
 		},
 		{
+			name: "GetStatus",
+			call: func(ctx context.Context, _ client.Client, a client.Admin) (proto.Message, error) {
+				return a.GetStatus(ctx, &rememberv1.GetStatusRequest{})
+			},
+			method: http.MethodGet, path: "/v1/admin/status", fields: &rememberv1.GetStatusRequest{},
+			answer: &rememberv1.GetStatusResponse{Embedder: &rememberv1.EmbedderStatus{
+				Model: "bge-m3", Downloads: []*rememberv1.Download{{Path: "bge-m3/model.onnx", DoneBytes: 10, TotalBytes: 20}},
+			}},
+		},
+		{
 			name: "Restore",
 			call: func(ctx context.Context, _ client.Client, a client.Admin) (proto.Message, error) {
 				return a.Restore(ctx, restore)

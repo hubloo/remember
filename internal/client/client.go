@@ -116,6 +116,9 @@ type Admin interface {
 	ListPeople(ctx context.Context, req *rememberv1.ListPeopleRequest) (*rememberv1.ListPeopleResponse, error)
 	// RemoveMachine forgets the key of a machine.
 	RemoveMachine(ctx context.Context, req *rememberv1.RemoveMachineRequest) (*rememberv1.RemoveMachineResponse, error)
+	// GetStatus tells how the server stands: whether its embedder is ready, and how far the files
+	// it fetches stand.
+	GetStatus(ctx context.Context, req *rememberv1.GetStatusRequest) (*rememberv1.GetStatusResponse, error)
 	// Restore writes records into the memory of a person with their original dates.
 	Restore(ctx context.Context, req *rememberv1.RestoreRequest) (*rememberv1.RestoreResponse, error)
 }

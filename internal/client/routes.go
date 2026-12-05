@@ -29,6 +29,7 @@ var (
 	pairingsRoute      = route{http.MethodPost, "/v1/admin/pairings"}
 	peopleRoute        = route{http.MethodGet, "/v1/admin/people"}
 	removeMachineRoute = route{http.MethodDelete, "/v1/admin/machines/{machine_id}"}
+	statusRoute        = route{http.MethodGet, "/v1/admin/status"}
 	restoreRoute       = route{http.MethodPost, "/v1/admin/restore"}
 )
 
@@ -129,6 +130,10 @@ func (c *client) ListPeople(ctx context.Context, _ *rememberv1.ListPeopleRequest
 func (c *client) RemoveMachine(ctx context.Context, req *rememberv1.RemoveMachineRequest) (*rememberv1.RemoveMachineResponse, error) {
 	path := "/v1/admin/machines/" + strconv.FormatUint(req.GetMachineId(), 10)
 	return ask[rememberv1.RemoveMachineResponse](ctx, c, removeMachineRoute, path, nil, nil)
+}
+
+func (c *client) GetStatus(ctx context.Context, _ *rememberv1.GetStatusRequest) (*rememberv1.GetStatusResponse, error) {
+	return ask[rememberv1.GetStatusResponse](ctx, c, statusRoute, statusRoute.pattern, nil, nil)
 }
 
 func (c *client) Restore(ctx context.Context, req *rememberv1.RestoreRequest) (*rememberv1.RestoreResponse, error) {
