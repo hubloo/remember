@@ -47,7 +47,20 @@ func Run(t *testing.T, open func(t *testing.T) autostart.Autostart) {
 		require.NoError(t, err)
 		assert.True(t, state.Installed)
 		assert.Equal(t, server, state.Server)
+		assert.Equal(t, server.Path, state.Path)
 		assert.True(t, state.Loaded, "the server starts at once")
+	})
+
+	t.Run("says the PATH a server installed without one starts with", func(t *testing.T) {
+		a := open(t)
+		server := Server(t)
+		server.Path = ""
+
+		require.NoError(t, a.Install(t.Context(), server))
+
+		state, err := a.State(t.Context())
+		require.NoError(t, err)
+		assert.NotEmpty(t, state.Path)
 	})
 
 	t.Run("creates the folder of the log", func(t *testing.T) {

@@ -153,6 +153,9 @@ type State struct {
 	Installed bool
 	// Server is the server installed; zero when none is.
 	Server Server
+	// Path is the PATH the server starts with: the one of Server, or the one the session gives a
+	// server whose definition sets none; empty when none is installed.
+	Path string
 	// Loaded tells whether the session holds the server now: it runs; or it exited with an error,
 	// and the session starts it again; or it exited cleanly, and it stays stopped until the next
 	// login or install.
