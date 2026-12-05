@@ -168,9 +168,12 @@ var redactors = []func(text string) string{
 	// with eyJ; its signature, empty when it is unsigned.
 	ifAny([]string{"eyJ"}, format("jwt", `\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*`, 0, nil)),
 	// The credentials of an Authorization header, as a request writes it, curl -v prints it, or
-	// code sets it. A variable in their place ($TOKEN, ${token}) is no secret and stays.
-	ifAnyFold([]string{"authorization"}, format("bearer token", authorization+`(?:bearer|token)[ \t]+(`+base64Chars+`)`, 1, nil)),
-	ifAnyFold([]string{"authorization"}, format("basic credentials", authorization+`basic[ \t]+(`+base64Chars+`)`, 1, nil)),
+	// code sets it, of any scheme or of none, and a bearer token wherever it is, but for a word of
+	// lower case letters, as prose writes after bearer. A variable in their place ($TOKEN,
+	// ${token}) is no secret and stays.
+	ifAnyFold([]string{"authorization"}, rule{re: authorizationPattern, secret: authorized}.redact),
+	ifAnyFold([]string{"bearer"}, format("bearer token", "(?i)\\bbearer[ \t]+([^\\s\"'`\\\\${+\\[][^\\s\"'`\\\\]{7,})", 1,
+		func(subs []string) bool { return !onlyLetters(subs[1]) || strings.ToLower(subs[1]) != subs[1] })),
 	// The user and the password of a URL, of any scheme: a database, a broker, a clone over HTTPS.
 	// A password left unencoded may hold an @: it runs to the last one before the path, the query,
 	// the fragment, a blank or a quote. A user alone (ssh://git@host) is no secret, nor a password
@@ -273,12 +276,50 @@ func isLetter(c byte) bool {
 	return 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z'
 }
 
-// authorization is the name of an Authorization header, or of a proxy, and what separates it from
-// its value, quotes included, escaped in a JSON string or not.
-const authorization = `(?i)\b(?:proxy-)?authorization` + quote + `[ \t]*[:=][ \t]*` + quote
+// authorizationPattern finds the name of an Authorization header, or of a proxy, what separates
+// it from its value (a colon, an equal sign, the bracket of an index or the comma of a call after
+// a quote), and the value: a word of its scheme, if any, then its credentials.
+var authorizationPattern = regexp.MustCompile("(?i)\\b(?:proxy-)?authorization(?:\\\\?[\"'`]\\]?[ \t]*[:=,]|[ \t]*[:=])" +
+	"[ \t]*" + quote + "(?:(?P<scheme>[A-Za-z]+)[ \t]+)?(?P<credentials>[^\\s\"'`\\\\]+)")
 
-// base64Chars are the characters of a token in base64, base64url or hexadecimal.
-const base64Chars = `[A-Za-z0-9._~+/=-]+`
+var (
+	schemeGroup      = authorizationPattern.SubexpIndex("scheme")
+	credentialsGroup = authorizationPattern.SubexpIndex("credentials")
+)
+
+// authorized returns where the credentials of the header m are in text, and their family: the
+// basic credentials of the basic scheme, a bearer token of any other or of none. A reference, a
+// placeholder, the word of a scheme alone or a word of code without a digit is none.
+func authorized(text string, m []int) (start, end int, family string, ok bool) {
+	start, end = m[2*credentialsGroup], m[2*credentialsGroup+1]
+	credentials := strings.TrimRight(text[start:end], ",;)}")
+	end = start + len(credentials)
+	scheme := ""
+	if m[2*schemeGroup] >= 0 {
+		scheme = strings.ToLower(text[m[2*schemeGroup]:m[2*schemeGroup+1]])
+	}
+	if credentials == "" || reference(credentials) || strings.HasPrefix(credentials, "+") ||
+		strings.HasPrefix(credentials, "<") || strings.HasPrefix(credentials, "[redacted") {
+		return 0, 0, "", false
+	}
+	if scheme == "" && (schemes[strings.ToLower(credentials)] || identifier.MatchString(credentials) &&
+		!strings.ContainsAny(credentials, "0123456789") && len(credentials) < 20) {
+		return 0, 0, "", false
+	}
+	if scheme == "basic" {
+		return start, end, "basic credentials", true
+	}
+	return start, end, "bearer token", true
+}
+
+// schemes are the schemes of an Authorization header, which stand alone where code adds the
+// credentials after them ("Bearer "+token).
+var schemes = map[string]bool{"bearer": true, "basic": true, "token": true, "bot": true, "digest": true, "negotiate": true}
+
+// onlyLetters reports whether s holds letters alone.
+func onlyLetters(s string) bool {
+	return !strings.ContainsFunc(s, func(c rune) bool { return (c < 'A' || c > 'Z') && (c < 'a' || c > 'z') })
+}
 
 // mixedCase reports whether s mixes upper and lower case letters, as a random string of letters of
 // some length does and a name in snake case does not.
