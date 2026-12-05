@@ -18,7 +18,7 @@ client of every machine.
   server (`remember mcp`) lives for one session and serves the three tools of the agent. A client
   keeps only a cached recap per project and a queue per session, so that a session starts with
   memory and nothing is lost while the server is unreachable.
-- **The administration** (`remember pair`, `remember users`, the restore route): over the Unix
+- **The administration** (`remember pair`, `remember users`, `remember restore`): over the Unix
   socket of the server, on the server's machine only.
 
 The API is `net/http`, its routes versioned in their path (`/v1/…`), its contracts in protobuf in
@@ -89,7 +89,7 @@ How the domains of the memory work together, from a turn trace to a recall, is i
 
 | Package              | What it owns                                                                |
 | -------------------- | --------------------------------------------------------------------------- |
-| `internal/app`       | assembles the server, serves it; its install, the keys of its providers     |
+| `internal/app`       | assembles the server, serves it; its install, its keys, its administration  |
 | `internal/config`    | the configuration of the server and of the client                           |
 | `internal/database`  | opening the database, the migrations                                        |
 | `internal/store`     | the unit of work over the repositories                                      |

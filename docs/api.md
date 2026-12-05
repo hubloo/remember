@@ -109,7 +109,12 @@ turns past the first 100 of a request are in neither list, sent again with the n
   of the same names; `remember` calls `POST /v1/remember`, or `POST /v1/forget` to forget. A
   search in a project the memory does not know lists the projects from `GET /v1/projects`.
 - **The commands**: `remember join` calls `POST /v1/join`; `remember pair`, `remember users` and
-  the restore call the routes of the administration, on the server's machine.
+  `remember restore` call the routes of the administration, on the server's machine;
+  `remember install` asks `GET /v1/admin/status` each second until the embedder is ready.
+- **`remember restore <file>`** reads a `RestoredRecord` in JSON on each line of the file and sends
+  them in batches within the limits of the route, the owner's memory unless `--person` names
+  another. The records a `replaced_by_ref` links go in the same batch. A failed batch says the line
+  to go on from (`--from`); a restore run again from the start writes nothing twice.
 
 ## Turns and sessions
 

@@ -56,7 +56,9 @@ remember install --network mtls --public-url https://memory.example.com:7444
 remember pair you
 ```
 
-`install` starts the server with your session. `pair` prints a one-time code.
+`install` starts the server with your session, then shows the first download of its embedding
+model until it is ready: Ctrl-C stops watching, not the download. `pair` prints a one-time code;
+`remember users` lists the people and their machines.
 
 On each machine:
 
