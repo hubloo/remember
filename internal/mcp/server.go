@@ -35,6 +35,7 @@ func NewServer(memory Memory, p project.Project, log zerolog.Logger) *Server {
 		Capabilities: &sdk.ServerCapabilities{},
 	})
 	s.addSearch()
+	s.addGet()
 	return s
 }
 
