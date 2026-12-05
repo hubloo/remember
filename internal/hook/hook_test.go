@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -94,4 +96,16 @@ func TestAProjectNamedInBytesThatAreNotUTF8IsAskedForValid(t *testing.T) {
 
 	require.Len(t, m.server.recapAsked, 1)
 	assert.Equal(t, "folder:go\uFFFD", m.server.recapAsked[0].GetProject().GetKey())
+}
+
+func TestAHookGoesOnWithoutTheStateOfItsSession(t *testing.T) {
+	m := newMachine(t)
+	require.NoError(t, os.MkdirAll(m.home.ClientDir(), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(m.home.ClientDir(), "sessions"), []byte("a file"), 0o600))
+	m.server.answerRecall(1, ready)
+
+	m.message("Why does the planner skip the beds?")
+
+	assert.Len(t, m.server.started, 1, "the recall starts all the same")
+	assert.Empty(t, m.action(), "with nowhere to keep it, the recall is not asked for")
 }

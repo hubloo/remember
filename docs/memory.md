@@ -323,8 +323,10 @@ it once is the machine's business, which may ask again for an answer it never re
   strong model thinks at medium.
 - A model that fails, or answers outside its schema, fails the recall (`FAILED`).
 - The first actions of the agent in the turn ask `GetRecall`, until it is no longer `PENDING`.
-  `READY` is printed as added context, once. A recall not delivered by the end of its turn is
-  delivered at the first action of the next turn.
+  `READY` is printed as added context, once: the action that takes the recall out of the state of
+  its session, under the lock of the states, prints it, whatever the actions the agent runs at
+  once. A recall not delivered by the end of its turn is asked for once more at the first action
+  of the next turn, and printed there under "Memory for the previous message:".
 - The machine prints one line per item: its id, its kind (`journal`, `summary`, `thread`, `fact`)
   and its date, its first line, then its takeaway.
 

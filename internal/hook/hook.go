@@ -160,6 +160,8 @@ func (h *Hooks) work(moment agent.Moment) func(ctx context.Context, r *run, out 
 		return h.sessionStart
 	case agent.MomentUserMessage:
 		return h.userMessage
+	case agent.MomentAction:
+		return h.action
 	}
 	return nil
 }
