@@ -272,3 +272,54 @@ func TestRedactTheWholeValueOfANameAfterThePrefixOfASearch(t *testing.T) {
 		{"a line of context of grep", "config/app.yml-12-  password: Xy7(abc)!", "Xy7(abc)!"},
 	})
 }
+
+func TestRedactNamesWhoseAnyWordSaysSecret(t *testing.T) {
+	runLeaks(t, []leak{
+		{"a provider after a key", "API_KEY_OPENAI=0p3n41-fake-value", "0p3n41-fake-value"},
+		{"a provider after a token", "TOKEN_GITHUB=g1thub-fake-value", "g1thub-fake-value"},
+		{"a database after a password", "PASSWORD_DB=hunter2xyz", "hunter2xyz"},
+		{"a use after a secret key", "SECRET_KEY_JWT=jwt-s1gn-fake", "jwt-s1gn-fake"},
+		{"a region after a password", "DB_PASSWORD_EU=hunter2xyz", "hunter2xyz"},
+		{"pw", "DB_PW=hunter2xyz", "hunter2xyz"},
+		{"pass glued to a command", "SSHPASS=hunter2xyz", "hunter2xyz"},
+		{"pass glued to a database", "DBPASS=hunter2xyz", "hunter2xyz"},
+		{"a credential", "AZURE_CLIENT_CREDENTIAL=cr3d-fake-value", "cr3d-fake-value"},
+		{"a variable of php", "$dbpass = 'hunter2xyz';", "hunter2xyz"},
+		{"the store password of keytool", "keytool -importkeystore -storepass hunter2xyz -keystore app.jks", "hunter2xyz"},
+		{"the key password of keytool", "keytool -genkey -keypass hunter2xyz -alias app", "hunter2xyz"},
+		{"the secret string of aws", `{"Name": "prod/db", "SecretString": "s3cr3t-str1ng"}`, "s3cr3t-str1ng"},
+		{"the secret of rails in yaml", "secret_key_base: " + strings.Repeat("a1B2", 8), strings.Repeat("a1B2", 8)},
+		{"a provider after a key in lower case", "api_key_prod: x9fakeKeyValue", "x9fakeKeyValue"},
+		{"a database after a password in a key of json", `{"db_password_main": "hunter2xyz"}`, "hunter2xyz"},
+		{"a provider after a token at the start of a line", "token_github = g1thub-fake-value", "g1thub-fake-value"},
+		{"a provider after a token in an export", "export token_github=g1thub-fake-value", "g1thub-fake-value"},
+		{"a key in camel case", "dbPasswordMain: hunter2xyz", "hunter2xyz"},
+		{"a key of json in camel case", `{"dbPasswordMain": "hunter2xyz"}`, "hunter2xyz"},
+		{"a qualifier of tests after a password", "DB_PASSWORD_TEST=hunter2xyz", "hunter2xyz"},
+		{"a qualifier of tests in a key of json", `{"api_key_test":"x9fakeKeyValue"}`, "x9fakeKeyValue"},
+		{"a qualifier of a cache after a password", "export DB_PASSWORD_CACHE=hunter2xyz", "hunter2xyz"},
+	})
+	keeps := []string{
+		"POSTGRES_PASSWORD_FILE: /run/secrets/db_password",
+		"password_min_length: 12",
+		"token_type: Bearer",
+		"secret_name: db-credentials-v2",
+		"access_token_expire_minutes: int = 30",
+		"max_tokens: 4096",
+		"token_url: https://oauth2.example.com/token2",
+		"PASSWORD_POLICY=strong-2",
+		"\"token_ids\": [101, 2023, 102]",
+		"compass: north-2",
+		"bypass_cache: 1",
+		`credentialStr := s.Credentials.AccessKeyID + "/" + credentialScope`,
+		"typeClientKeyExchange   uint8 = 16",
+		`keyLogLabelClientTraffic   = "CLIENT_TRAFFIC_SECRET_0"`,
+		"return &Signer{options: options, keyDerivator: v4Internal.NewSigningKeyDeriver()}",
+		"userAuthGSSAPITokenReq := &userAuthGSSAPIToken{}",
+	}
+	cases := make([]redacts, len(keeps))
+	for i, text := range keeps {
+		cases[i] = redacts{name: text, text: text, want: text}
+	}
+	runRedacts(t, cases)
+}

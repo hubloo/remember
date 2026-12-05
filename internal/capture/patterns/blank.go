@@ -63,7 +63,7 @@ func redactBlankAssignments(text string) string {
 // secret, or false when it holds none.
 func blankAssigned(text string, m []int) (start, end int, family string, ok bool) {
 	name := text[m[2*blankNameGroup]:m[2*blankNameGroup+1]]
-	family, strong := secretName(name)
+	family, strong := codeSecretName(name)
 	if !strong || insideMarker(text, m[2*blankNameGroup]) {
 		return 0, 0, "", false
 	}
