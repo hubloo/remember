@@ -36,19 +36,29 @@ var secret = bytes.Repeat([]byte{7}, client.SecretSize)
 // laptop is the machine the network of the tests knows once it joined.
 var laptop = transport.Machine{ID: 2, PersonID: 1}
 
-// api is the routes of the API a server of the tests answers, by their pattern, besides the version
-// of a server of the api v1.
+// api is the routes of the API a server of the tests answers, by their pattern: the version of a
+// server of the api v1 unless it gives another.
 type api map[string]http.HandlerFunc
+
+// versionRoute is the pattern of the version of the server.
+const versionRoute = "GET /v1/version"
 
 func (a api) handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /v1/version", func(w http.ResponseWriter, r *http.Request) {
-		writeMessage(w, r, http.StatusOK, &rememberv1.GetVersionResponse{Version: "v0.3.0", Go: "go1.27.1", ApiVersions: []string{"v1"}})
-	})
+	if _, ok := a[versionRoute]; !ok {
+		mux.HandleFunc(versionRoute, serving("v1"))
+	}
 	for pattern, handler := range a {
 		mux.HandleFunc(pattern, handler)
 	}
 	return mux
+}
+
+// serving answers the version of a server of the apis given.
+func serving(apis ...string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		writeMessage(w, r, http.StatusOK, &rememberv1.GetVersionResponse{Version: "v0.3.0", Go: "go1.27.1", ApiVersions: apis})
+	}
 }
 
 // serveSocket serves routes on the Unix socket of home until the test ends: the server of this
