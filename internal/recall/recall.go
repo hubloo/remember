@@ -4,11 +4,10 @@
 // changes for the message.
 //
 // A recall lives in the memory of the server alone, under its person, session and turn, until it
-// is delivered or Keep old: a server that restarts knows none started before. The messages it
-// holds are kept only until it is done, and never logged. Recalls implements the Dropper of
-// internal/knowledge, so that a recall not delivered yet drops a forgotten record. It owns no
-// table and provides no work in the background: each recall runs as it starts, under the bounds of
-// the model calls, first of all.
+// is Keep old: a server that restarts knows none started before. The messages it holds are kept
+// only until it is done, and never logged. Recalls implements the Dropper of internal/knowledge, so
+// that a recall kept drops a forgotten record. It owns no table and provides no work in the
+// background: each recall runs as it starts, under the bounds of the model calls, first of all.
 package recall
 
 import (
@@ -27,7 +26,7 @@ import (
 var ErrInvalidRecall = errors.New("INVALID_RECALL")
 
 const (
-	// Keep is how long a recall not delivered is kept.
+	// Keep is how long a recall is kept once started, answered or not.
 	Keep = time.Hour
 	// Queries is how many search queries the rewriter writes at most.
 	Queries = 3
@@ -54,12 +53,13 @@ const (
 	StateEmpty State = "empty"
 	// StateFailed is a recall that failed: a model failed, or answered outside its schema.
 	StateFailed State = "failed"
-	// StateNotFound is a recall never started, delivered already, Keep old, or started before
-	// the server restarted.
+	// StateNotFound is a recall never started, Keep old, or started before the server
+	// restarted.
 	StateNotFound State = "not-found"
 )
 
-// Delivered tells whether answering s delivers the recall, which is then forgotten.
+// Delivered tells whether s is an answer the machine delivers to the agent, after which it stops
+// asking.
 func (s State) Delivered() bool {
 	return s == StateReady || s == StateEmpty || s == StateFailed
 }
@@ -137,9 +137,10 @@ type Recalls interface {
 	// Recent. Starting the recall of a turn again changes nothing. ErrInvalidRecall as
 	// Message.Validate.
 	Start(ctx context.Context, person int64, m Message) error
-	// Get returns where the recall of key stands; StateNotFound for none. Answering a delivered
-	// state (State.Delivered) forgets the recall.
+	// Get returns where the recall of key stands, however often it is asked, until it is Keep
+	// old: delivering it once is the business of the machine, which may ask again for an answer it
+	// never received. StateNotFound for none.
 	Get(ctx context.Context, person int64, key Key) (Result, error)
-	// Drop takes the record id out of the recalls of the person not delivered yet.
+	// Drop takes the record id out of the recalls the person has kept, at work or ready.
 	Drop(ctx context.Context, person, id int64) error
 }
