@@ -76,9 +76,12 @@ extra:
     cache: false
     env: { CI: 'true' }
   # It reads the commits: proto/ against the base, as CI checks it against the branch it merges
-  # into.
+  # into. A base without a schema has nothing to break.
   buf-breaking:
-    run: go tool buf breaking --against ".git#ref=$(git merge-base HEAD ${env.base})"
+    run: >-
+      against="$(git merge-base HEAD ${env.base})";
+      if git cat-file -e "$against:proto" 2>/dev/null; then
+      go tool buf breaking --against ".git#ref=$against"; fi
     cpu: 2
     memory: 1g
     timeout: 5m
