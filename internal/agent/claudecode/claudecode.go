@@ -24,7 +24,7 @@ type claudeCode struct {
 	folders agent.Folders
 }
 
-// New returns Claude Code, its settings in the home folder of folders.
+// New returns Claude Code, its settings in the folder of folders: Config, or ~/.claude in Home.
 func New(folders agent.Folders) agent.Agent {
 	return &claudeCode{folders: folders}
 }

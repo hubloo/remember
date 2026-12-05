@@ -34,12 +34,31 @@ type files struct {
 	settings, config *jsonFile
 }
 
+// settingsPath is the file of the settings of the user: in the folder of the settings of Claude
+// Code, ~/.claude unless the user moved it.
+func (c *claudeCode) settingsPath() string {
+	if c.folders.Config != "" {
+		return filepath.Join(c.folders.Config, "settings.json")
+	}
+	return filepath.Join(c.folders.Home, ".claude", "settings.json")
+}
+
+// configPath is the file of the configuration Claude Code keeps for the user, its MCP servers
+// among others: next to the folder of its settings, ~/.claude.json, unless the user moved them, in
+// it then.
+func (c *claudeCode) configPath() string {
+	if c.folders.Config != "" {
+		return filepath.Join(c.folders.Config, ".claude.json")
+	}
+	return filepath.Join(c.folders.Home, ".claude.json")
+}
+
 func (c *claudeCode) readFiles() (*files, error) {
-	settings, err := readJSONFile(filepath.Join(c.folders.Home, ".claude", "settings.json"))
+	settings, err := readJSONFile(c.settingsPath())
 	if err != nil {
 		return nil, err
 	}
-	config, err := readJSONFile(filepath.Join(c.folders.Home, ".claude.json"))
+	config, err := readJSONFile(c.configPath())
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +118,7 @@ func (c *claudeCode) Setup(_ context.Context, options agent.SetupOptions) (agent
 			rec.created(place{File: file})
 		}
 	}
-	rec.Program = options.Program
+	rec.Program, rec.Folder = options.Program, c.folders.Config
 	after, err := marshal(rec)
 	if err != nil {
 		return agent.Change{}, err
