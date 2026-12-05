@@ -15,6 +15,8 @@ import (
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 
+	"github.com/hubloo/remember/internal/agent"
+	agentclaudecode "github.com/hubloo/remember/internal/agent/claudecode"
 	"github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/internal/doctor"
 	"github.com/hubloo/remember/internal/doctor/claudecode"
@@ -75,7 +77,7 @@ func answer(t *testing.T, dir, version, status string, code int) {
 
 func TestClaudeCodeNamesItself(t *testing.T) {
 	t.Parallel()
-	agent, provider := claudecode.NewAgent(), claudecode.NewProvider()
+	agent, provider := claudecode.NewAgent(config.Home{Dir: t.TempDir()}), claudecode.NewProvider()
 
 	assert.Equal(t, "claude-code", agent.Name())
 	assert.Equal(t, "Claude Code", agent.Title())
@@ -99,7 +101,7 @@ func TestFindReadsTheVersionOfClaudeInThePathOfTheDoctor(t *testing.T) {
 	dir := fake(t, "2.1.336", "", 0)
 	t.Setenv("PATH", dir)
 
-	program, err := claudecode.NewAgent().Find(t.Context(), "")
+	program, err := claudecode.NewAgent(config.Home{Dir: t.TempDir()}).Find(t.Context(), "")
 
 	require.NoError(t, err)
 	assert.Equal(t, doctor.Program{Path: filepath.Join(dir, "claude"), Version: "2.1.336"}, program)
@@ -128,7 +130,7 @@ func TestFindSaysWhenNoFolderHoldsClaude(t *testing.T) {
 func TestFindSaysWhenThePathOfTheDoctorHoldsNoClaude(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 
-	_, err := claudecode.NewAgent().Find(t.Context(), "")
+	_, err := claudecode.NewAgent(config.Home{Dir: t.TempDir()}).Find(t.Context(), "")
 
 	require.ErrorIs(t, err, doctor.ErrNotInstalled)
 }
@@ -137,7 +139,7 @@ func TestFindRefusesAClaudeOfTheCurrentFolder(t *testing.T) {
 	t.Setenv("PATH", ".")
 	t.Chdir(fake(t, "2.1.336", "", 0))
 
-	_, err := claudecode.NewAgent().Find(t.Context(), "")
+	_, err := claudecode.NewAgent(config.Home{Dir: t.TempDir()}).Find(t.Context(), "")
 
 	require.Error(t, err)
 	require.NotErrorIs(t, err, doctor.ErrNotInstalled)
@@ -326,7 +328,7 @@ func TestModuleGivesClaudeCodeToTheDoctor(t *testing.T) {
 	var agents []doctor.Agent
 	var providers []doctor.Provider
 
-	fxtest.New(t, claudecode.Module, fx.Invoke(fx.Annotate(func(a []doctor.Agent, p []doctor.Provider) {
+	fxtest.New(t, fx.Supply(config.Home{Dir: t.TempDir()}), claudecode.Module, fx.Invoke(fx.Annotate(func(a []doctor.Agent, p []doctor.Provider) {
 		agents, providers = a, p
 	}, fx.ParamTags(`group:"doctor.agents"`, `group:"doctor.providers"`)))).RequireStart().RequireStop()
 
@@ -344,7 +346,7 @@ func TestStatusReadsTheSettingsOfTheFolderInUse(t *testing.T) {
 	require.NoError(t, os.WriteFile(settings, []byte(`{"autoMemoryEnabled": false, "hooks": {"Stop": [{"hooks": [`+
 		`{"type": "command", "command": "/opt/remember/bin/remember hook turn-end"}]}]}}`), 0o600))
 
-	status, err := claudecode.NewAgent().Status(t.Context())
+	status, err := claudecode.NewAgent(config.Home{Dir: t.TempDir()}).Status(t.Context())
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"/opt/remember/bin/remember"}, status.Programs)
@@ -358,7 +360,7 @@ func TestStatusReadsTheSettingsOfTheHomeFolderByDefault(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 
-	status, err := claudecode.NewAgent().Status(t.Context())
+	status, err := claudecode.NewAgent(config.Home{Dir: t.TempDir()}).Status(t.Context())
 
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(home, ".claude", "settings.json"), status.Files[0])
@@ -371,7 +373,39 @@ func TestStatusReadsTheSettingsOfTheHomeFolderByDefault(t *testing.T) {
 func TestStatusRefusesAFolderThatIsNotAbsolute(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "claude")
 
-	_, err := claudecode.NewAgent().Status(t.Context())
+	_, err := claudecode.NewAgent(config.Home{Dir: t.TempDir()}).Status(t.Context())
 
 	require.ErrorIs(t, err, config.ErrInvalidAgentFolder)
+}
+
+// setupClaude is a claude Setup runs: it says a version Remember plugs into, and registers and
+// removes the MCP server of Remember in the configuration Claude Code reads.
+const setupClaude = `#!/bin/sh
+config="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"
+case "$1 $2" in
+"--version ") echo "2.1.120 (Claude Code)" ;;
+"mcp add-json") printf '{"mcpServers": {"remember": %s}}\n' "$6" >"$config" ;;
+"mcp remove") echo '{}' >"$config" ;;
+*) exit 1 ;;
+esac
+`
+
+func TestStatusKnowsAProgramOfAnyNameThatSetupInstalled(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	moved := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", moved)
+	home := config.Home{Dir: t.TempDir()}
+	bin := t.TempDir()
+	program := filepath.Join(bin, "remember-dev")
+	require.NoError(t, os.WriteFile(program, []byte("#!/bin/sh\n"), 0o700)) //nolint:gosec // an executable
+	claude := filepath.Join(bin, "claude")
+	require.NoError(t, os.WriteFile(claude, []byte(setupClaude), 0o700)) //nolint:gosec // an executable
+	folders := agent.Folders{Home: os.Getenv("HOME"), Config: moved, State: home.Agents()}
+	_, err := agentclaudecode.NewWith(folders, agentclaudecode.Options{Binary: claude}).Setup(t.Context(), agent.SetupOptions{Program: program})
+	require.NoError(t, err)
+
+	result := doctor.NewSetupCheck(claudecode.NewAgent(home)).Run(t.Context())
+
+	assert.Equal(t, doctor.StatusOK, result.Status, result.Finding)
+	assert.Contains(t, result.Finding, program)
 }
