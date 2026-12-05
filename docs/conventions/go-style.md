@@ -4,7 +4,7 @@
 
 ```
 main.go             the one binary: declares the program and its commands, no logic
-internal/app/       assembles the modules of the server, serves it (remember serve)
+internal/app/       assembles the modules of the server, serves it (remember serve), installs it
 internal/config/    the configuration of the server and of the client (config.md)
 internal/<domain>/  module.go when it gives Fx something, the code of the domain, mocks/
 pkg/gen/            the Go code generated from proto/
