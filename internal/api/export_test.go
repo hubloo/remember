@@ -1,5 +1,12 @@
 package api
 
+import (
+	"net/http"
+
+	"github.com/rs/zerolog"
+	"google.golang.org/protobuf/proto"
+)
+
 // Registry finds the code of the errors of the routes.
 type Registry = registry
 
@@ -17,3 +24,16 @@ func (r Registry) Find(err error) (code Code, sentence string, found bool) {
 	}
 	return c.Code, c.sentence(err), true
 }
+
+// WriteMessage writes msg with status as the routes answer, logging to log what fails.
+func WriteMessage(w http.ResponseWriter, r *http.Request, status int, msg proto.Message, log zerolog.Logger) {
+	encoder{log: log}.message(w, r, status, msg)
+}
+
+// WriteError writes the Error of code as the routes answer.
+func WriteError(w http.ResponseWriter, r *http.Request, code Code, message string) {
+	encoder{log: zerolog.Nop()}.error(w, r, code, message)
+}
+
+// Decode reads the body of r into msg, limit bytes at most.
+var Decode = decode
