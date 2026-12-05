@@ -306,14 +306,29 @@ index, until it is delivered (`GetRecall` answered `READY`, `EMPTY` or `FAILED`)
 `internal/jobs` runs the work that waits.
 
 - Durable work lives in the tables of its domain: a pending trace, a session waiting for its end, a
-  fact waiting to be merged, a document without a vector, the rewrite of a forgotten record. Each
-  keeps its count of failures and the time of its next try; a restart picks up where it was.
+  fact waiting to be merged, a document without a vector, the rewrite of a forgotten record.
 - Finding what waits is the one read across people: it reads the person and the row of each piece
   of work, nothing it holds, and each run reads its work within its person.
-- The runner gives each kind of work its workers. It tries a failure again after 1 minute, doubling
-  up to 1 hour, and sets aside what failed 5 times: the doctor reports it, and nothing loops.
+- The runner keeps the failures of each piece of work in a table of its own, `job_attempts`, by the
+  name of its kind of work and its key (`records.Job`): their count, the code of the last error,
+  never its text, the time of its next try, and when it was set aside; a restart picks up where it
+  was. It counts a run as it begins, and its end replaces the count: a piece of work that takes the
+  server down with it is set aside after 5 restarts. A success clears them, and so does a piece of
+  work waiting for its next try that its domain no longer finds waiting: done another way, or
+  removed with its person.
+- The runner gives each kind of work its workers, and never runs one piece of work twice at once.
+  It asks a kind of work what waits when its domain wakes it, having just queued something, when a
+  piece of work ends, and every minute. It tries a failure again after 1 minute, doubling up to 1
+  hour, and sets aside what failed 5 times: the doctor reports it, and nothing loops. Finding what
+  waits leaves out what is set aside, joining `job_attempts`. Thirty days after, the runner clears
+  what it set aside: its domain gives it again if it still waits, for 5 more tries, and what was
+  removed with its person leaves nothing.
+- A piece of work that runs for 15 minutes is cancelled, and counts as a failure. _Builder's call_:
+  the deadline of each kind of work, 15 minutes by default.
 - A model or an embedder that cannot be reached is not a failure of the work: the runner holds the
-  work of that role, and tries again with the same backoff, without counting it.
+  kind of work that met it, and tries again with the same backoff, without counting it.
+- A stop of the server lets the work that runs end for 10 seconds, then cancels it, which counts as
+  no failure.
 - Model calls are bounded per role, with a priority: the recall first, then `remember`, then the
   journal, then the ends of sessions and their merges, then the rest. _Builder's call_: the bounds,
   by default 3 calls of the strong model and 3 of the fast one at once.
