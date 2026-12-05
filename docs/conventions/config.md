@@ -184,17 +184,22 @@ Remember's, and would add its own beside them: to go back to an older remember, 
 `remember setup` turns off the memory Claude Code keeps on its own, which Remember replaces, in the
 settings of the user: `autoMemoryEnabled` is `false`, and their `env` sets
 `CLAUDE_CODE_DISABLE_AUTO_MEMORY` to `1`, beside the variables the user keeps there. Claude Code
-decides from that variable first, `1` turning its memory off and `0` on, and reads
-`autoMemoryEnabled` only when the variable is unset. It lays the `env` of the settings over the
-environment a session starts with, where a program that starts its sessions may set the variable to
-`0`: the `env` keeps the memory off in every session.
+decides from that variable first, trimmed and in any case: `1`, `true`, `yes` and `on` turn its
+memory off and `0`, `false`, `no` and `off` on, whatever `autoMemoryEnabled` says; any other value,
+an empty one included, leaves it to `autoMemoryEnabled`. It lays the `env` of the user settings over
+the environment a session starts with, where a program that starts its sessions may set the
+variable to `0`: the memory stays off whatever that environment. The `env` of the settings of a
+project, of managed settings or of `--settings` lays over the user's in turn.
 
 Setup keeps what each value was, for `--remove` to put it back: the variable as it was, or its
 absence, and the absence of the `env` that holds it; a value the user changed since setup is theirs,
-and stays. Setup run again turns the memory off in full where an older setup set
-`autoMemoryEnabled` alone, which `remember doctor` asks for until then. The doctor counts the memory
-off only with the variable at `1`: setup sets a variable of another value to `1`, keeping the value
-of the user for `--remove`.
+and stays. A variable that already turns the memory off stays as it is, with nothing to put back;
+one of another value is set to `1`, its value kept for `--remove`. `remember doctor` counts the
+memory off when the variable turns it off, and asks for setup again where `autoMemoryEnabled` is
+`false` and the variable leaves the memory to it, as an older setup left them. Without the record of
+setup, `--remove` takes out the hooks and the MCP server of Remember but leaves the memory as it is,
+since nothing says what it was: `autoMemoryEnabled` at `false` and a variable that turns the memory
+off stay, and the command names them.
 
 ## The file of the server
 
