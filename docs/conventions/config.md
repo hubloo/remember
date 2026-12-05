@@ -55,7 +55,7 @@ path: one that breaks either is refused (`INVALID_HOME`).
 | `client/pairing.json`  | the server this machine is paired with, its pinned key, the machine (`0600`)            |
 | `client/recaps/`       | the last recap of each project                                                          |
 | `client/queue/`        | the queue of each session, until the server confirms it                                 |
-| `client/hooks.log`     | the log of the hooks                                                                    |
+| `client/hooks.log`     | the log of the hooks and of the MCP server of each session                              |
 | `client/agents/`       | what `remember setup` changed in the settings of each agent, for `--remove` to put back |
 
 ## The variables of a model call

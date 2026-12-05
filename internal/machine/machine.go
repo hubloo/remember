@@ -41,6 +41,7 @@ func Commands(deps Deps) []*cobra.Command {
 	return []*cobra.Command{
 		joinCommand(agentNames(deps.Agents)),
 		setupCommand(deps),
+		mcpCommand(),
 	}
 }
 
