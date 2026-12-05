@@ -14,7 +14,7 @@ import (
 )
 
 // machineColumns are the columns scanMachine reads, in its order.
-const machineColumns = "id, person_id, name, public_key, created_at"
+const machineColumns = "id, person_id, name, public_key, created_at, last_seen_at"
 
 // machines keeps the machines in the table machines, a removed one with its removed_at.
 type machines struct {
@@ -109,6 +109,27 @@ func (r *machines) Remove(ctx context.Context, id int64, removedAt time.Time) er
 	return nil
 }
 
+func (r *machines) MarkSeen(ctx context.Context, personID, id int64, seenAt time.Time) error {
+	if err := r.conn.Outside(ctx); err != nil {
+		return err
+	}
+	// MAX keeps the later of the two times, and still counts the row of the machine as changed,
+	// which tells it apart from a machine the person does not have.
+	res, err := r.conn.ExecContext(ctx, `UPDATE machines SET last_seen_at = MAX(IFNULL(last_seen_at, ?), ?)
+		WHERE id = ? AND person_id = ? AND removed_at IS NULL`, nanos(seenAt), nanos(seenAt), id, personID)
+	if err != nil {
+		return fmt.Errorf("mark a machine seen: %w", err)
+	}
+	marked, err := affected(res)
+	if err != nil {
+		return fmt.Errorf("mark a machine seen: %w", err)
+	}
+	if !marked {
+		return person.ErrMachineNotFound
+	}
+	return nil
+}
+
 // one returns the one machine where finds with args, or ErrMachineNotFound.
 func (r *machines) one(ctx context.Context, where string, args ...any) (person.Machine, error) {
 	if err := r.conn.Outside(ctx); err != nil {
@@ -128,9 +149,13 @@ func (r *machines) one(ctx context.Context, where string, args ...any) (person.M
 func scanMachine(scan func(dest ...any) error) (person.Machine, error) {
 	var m person.Machine
 	var joinedAt int64
-	if err := scan(&m.ID, &m.PersonID, &m.Name, &m.PublicKey, &joinedAt); err != nil {
+	var lastSeenAt sql.NullInt64
+	if err := scan(&m.ID, &m.PersonID, &m.Name, &m.PublicKey, &joinedAt, &lastSeenAt); err != nil {
 		return person.Machine{}, err //nolint:wrapcheck // its callers say what they read
 	}
 	m.JoinedAt = timeOf(joinedAt)
+	if lastSeenAt.Valid {
+		m.LastSeenAt = timeOf(lastSeenAt.Int64)
+	}
 	return m, nil
 }

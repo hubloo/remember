@@ -60,6 +60,7 @@ func failures(ctx context.Context, people person.PersonRepository, machines pers
 	_, ofPerson := machines.OfPerson(ctx, 1)
 	_, listMachines := machines.List(ctx)
 	removeMachine := machines.Remove(ctx, 1, at)
+	markSeen := machines.MarkSeen(ctx, 1, 1, at)
 	addCode := codes.Add(ctx, person.Code{ID: "code", PersonID: 1, ExpiresAt: at, UsedAt: at})
 	_, getCode := codes.Get(ctx, "code")
 	failCode := codes.Fail(ctx, "code")
@@ -68,7 +69,7 @@ func failures(ctx context.Context, people person.PersonRepository, machines pers
 	prune := codes.Prune(ctx, at)
 	return []error{
 		addPerson, getPerson, byName, listPeople,
-		addMachine, getMachine, byKey, own, ofPerson, listMachines, removeMachine,
+		addMachine, getMachine, byKey, own, ofPerson, listMachines, removeMachine, markSeen,
 		addCode, getCode, failCode, useCode, pending, prune,
 	}
 }
