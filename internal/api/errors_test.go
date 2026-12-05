@@ -66,6 +66,7 @@ func TestAnErrorIsAnsweredWithTheCodeItsDomainGave(t *testing.T) {
 	}{
 		{fmt.Errorf("read the recall: no recall for the turn: %w", errNoRecall), api.NotFound, "read the recall: no recall for the turn"},
 		{fmt.Errorf("%w: no recall for the turn", errNoRecall), api.NotFound, "no recall for the turn"},
+		{fmt.Errorf("turns[3]: %w: no recall for the turn", errNoRecall), api.NotFound, "turns[3]: no recall for the turn"},
 		{errNoRecall, api.NotFound, "not found"},
 		{fmt.Errorf("restore: %w", errUnknownPerson), api.NotFound, "no person goes by this name"},
 		{fmt.Errorf("make a code: %w", errNetworkOff), api.NetworkOff, "make a code"},
