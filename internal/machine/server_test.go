@@ -61,13 +61,14 @@ func serveSocket(t *testing.T, home config.Home, routes api) {
 	serve(t, ln, routes.handler())
 }
 
-// serve serves handler on ln until the test ends.
-func serve(t *testing.T, ln net.Listener, handler http.Handler) {
+// serve serves handler on ln until the test ends, and returns the server.
+func serve(t *testing.T, ln net.Listener, handler http.Handler) *http.Server {
 	t.Helper()
 	// The handshakes the tests refuse are no news.
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(func() { _ = srv.Close() })
+	return srv
 }
 
 // network is a server of the network in mutual TLS, through the transport of the server: it knows
@@ -85,6 +86,7 @@ type network struct {
 	// person is the name of the person a machine joins for: ada when nil.
 	person atomic.Pointer[string]
 	url    string
+	server *http.Server
 }
 
 // newNetwork serves routes to the machines over mutual TLS, and the join to a machine with the code
@@ -106,9 +108,15 @@ func newNetwork(t *testing.T, routes api) *network {
 	ln, err := n.transport.Listen(t.Context())
 	require.NoError(t, err)
 	l := transport.Listener{Name: "network", Transport: n.transport, Handler: routes.handler(), Join: http.HandlerFunc(n.join)}
-	serve(t, ln, transport.Handler(l, zerolog.Nop()))
+	n.server = serve(t, ln, transport.Handler(l, zerolog.Nop()))
 	n.url = "https://" + ln.Addr().String()
 	return n
+}
+
+// stop stops the server: nothing listens at its address any more.
+func (n *network) stop(t *testing.T) {
+	t.Helper()
+	require.NoError(t, n.server.Close())
 }
 
 // join pairs the machine that proves its key with the code of the tests, as the server does.
@@ -169,6 +177,13 @@ func (n *network) pairHome(t *testing.T, home config.Home) {
 		Machine: client.Machine{ID: uint64(laptop.ID), Name: "laptop"},
 		Person:  client.Person{ID: uint64(laptop.PersonID), Name: "ada"},
 	}))
+}
+
+// exposePairing pairs the machine of home with a server, then lets others write its pairing.
+func exposePairing(t *testing.T, home config.Home) {
+	t.Helper()
+	newNetwork(t, api{}).pairHome(t, home)
+	require.NoError(t, os.Chmod(filepath.Join(home.ClientDir(), client.PairingFile), 0o666)) //nolint:gosec // the test exposes it
 }
 
 // machineKeys is the key store of the machine of home, in the folder of its client.
