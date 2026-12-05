@@ -64,7 +64,7 @@ func (s *socket) Listen(ctx context.Context) (net.Listener, error) {
 		_ = ln.Close()
 		return nil, fmt.Errorf("restrict the socket to its owner: %w", err)
 	}
-	return &listener{Listener: ln, uid: os.Getuid(), peer: peerUID}, nil
+	return &listener{Listener: ln, uid: os.Getuid(), peer: PeerUID}, nil
 }
 
 // makeDir makes the folder of the socket for its owner alone, and refuses one that exists open to

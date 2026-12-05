@@ -10,6 +10,3 @@ func WithPeer(ln net.Listener, uid int, peer func(net.Conn) (int, error)) net.Li
 	l.peer = peer
 	return l
 }
-
-// PeerUID is peerUID, for the tests.
-var PeerUID = peerUID
