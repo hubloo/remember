@@ -115,7 +115,9 @@ func keepRecall(s *state, turn int, far bool) bool {
 
 // queueInterrupted queues the turn before turn when no hook queued it: the user interrupted it, and
 // the agent ran no hook at its end. It is queued by the hook of the message the agent waits for,
-// before the end of turn can run, so that the queue keeps the turns in their order.
+// before the end of turn can run, so that the queue keeps the turns in their order; and cleaned
+// within a budget of its own, short of the hook's, since the user waits for that hook: what it has
+// no time to clean is dropped.
 func (h *Hooks) queueInterrupted(ctx context.Context, r *run, turn agent.Turn) {
 	s, err := h.readState(r.event.SessionID)
 	if err != nil {
@@ -138,7 +140,9 @@ func (h *Hooks) queueInterrupted(ctx context.Context, r *run, turn agent.Turn) {
 		return
 	}
 	r.note(func(c zerolog.Context) zerolog.Context { return c.Int("interrupted", before.Index) })
-	if err := h.queueTurn(ctx, r, before); err != nil {
+	queue, cancel := context.WithTimeout(ctx, h.budgets.Interrupted)
+	defer cancel()
+	if err := h.queueTurn(queue, r, before); err != nil {
 		r.warn(err, "queue the turn before")
 	}
 }

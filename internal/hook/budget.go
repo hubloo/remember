@@ -32,6 +32,9 @@ type Budgets struct {
 	// recall is ready until it no longer is pending, Poll apart.
 	Watch time.Duration
 	Poll  time.Duration
+	// Interrupted bounds the cleaning of the turn the user interrupted by the hook of the next
+	// message the agent waits for, and the user with it: what it has no time to clean is dropped.
+	Interrupted time.Duration
 }
 
 // The default budgets. The agent gives its hooks 10 seconds, 30 at the end of a turn, 60 to the
@@ -45,6 +48,8 @@ const (
 	defaultAsync  = 5 * time.Second
 	defaultWatch  = 50 * time.Second
 	defaultPoll   = 250 * time.Millisecond
+	// defaultInterrupted holds the hook of a message well under the second the user feels.
+	defaultInterrupted = time.Second
 )
 
 // startSlack is what the start of a session takes past the budget of the recap: reading the recap
@@ -69,6 +74,7 @@ func (b Budgets) withDefaults() Budgets {
 		{&b.Async, defaultAsync},
 		{&b.Watch, defaultWatch},
 		{&b.Poll, defaultPoll},
+		{&b.Interrupted, defaultInterrupted},
 	} {
 		if *d.budget <= 0 {
 			*d.budget = d.fallback

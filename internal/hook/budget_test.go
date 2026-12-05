@@ -80,7 +80,7 @@ func TestTheEndOfASessionQueuesAHeavyTurnTheUserInterruptedWithinItsBudget(t *te
 	began := time.Now()
 	m.end("prompt_input_exit")
 
-	assert.Less(t, time.Since(began), 4*time.Second, "far within the time Claude Code gives the hook")
+	assert.Less(t, time.Since(began), 1500*time.Millisecond, "within the 1.5 s the agent gives the end of a session it waits for")
 	traces := m.queued(session)
 	require.Len(t, traces, 1, "the turn is queued")
 	require.Len(t, traces[0].GetActions(), 40)
@@ -161,4 +161,29 @@ func TestANameTheHookHasNoTimeToCleanIsDroppedRatherThanSent(t *testing.T) {
 	require.Len(t, traces[0].GetActions(), 2)
 	assert.Equal(t, "[dropped a text the hook had no time to clean]", traces[0].GetActions()[0].GetTool())
 	assert.Empty(t, traces[0].GetFilesTouched())
+}
+
+func TestTheHookOfAMessageQueuesAHeavyTurnTheUserInterruptedWithinABudgetOfItsOwn(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t)
+	m.message("Why do the logins fail?")
+	for i := range 40 {
+		m.tool("Bash", map[string]any{"command": fmt.Sprintf("cat logs/auth-%02d.json", i)}, authLog(i))
+	}
+	m.interrupt()
+	m.parts.Budgets.Hook = 2 * time.Second
+	m.parts.Budgets.Interrupted = 300 * time.Millisecond
+
+	began := time.Now()
+	m.keepTurn(m.prompt("Look at the tests instead.", "p-2"))
+	took := time.Since(began)
+	m.written("Look at the tests instead.", "p-2")
+	m.answer("They pass.")
+
+	assert.Less(t, took, m.parts.Budgets.Hook, "the hook the user waits for cleans the turn interrupted within a budget short of its own")
+	assert.Equal(t, []string{session + "/1", session + "/2"}, m.server.sent(), "the turn interrupted is queued before the next")
+	m.sentNone(bearer)
+	data, err := proto.Marshal(m.server.submitted[0])
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "[dropped a text the hook had no time to clean]", "the budget ran out before the last actions")
 }

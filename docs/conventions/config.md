@@ -147,16 +147,17 @@ a recall and the second of an end that the agent waits for.
 A message has two hooks, which Claude Code runs side by side. The one it waits for, `--local`, keeps
 the turn on the machine, and queues the turn before when the user interrupted it, without the
 server: it ends before the end of the turn can run, so that the queue keeps the turns in their
-order. The one it does not wait for, `--async --watch`, starts the recall, then watches it: it asks
-the server where the recall stands, 250 ms after each answer, until it is no longer pending, and
-keeps the answer in the state of the session (`client/sessions/`), for the actions to deliver. It
-watches for 50 s at most, under the 60 s setup gives it, and stops as soon as the state no longer
+order. It cleans that turn within a second, the user waiting for it: what it has no time to clean is
+dropped. The one it does not wait for, `--async --watch`, starts the recall, then watches it: it
+asks the server where the recall stands, 250 ms after each answer, until it is no longer pending,
+and keeps the answer in the state of the session (`client/sessions/`), for the actions to deliver.
+It watches for 50 s at most, under the 60 s setup gives it, and stops as soon as the state no longer
 awaits the recall: an action delivered it or let it go, or the session ended. A question the server
 leaves without an answer is asked again, and one it fails at (`INTERNAL`, `UNAVAILABLE`, any other
 5xx) up to 3 times; any other error it answers, `NOT_FOUND` included, is no recall. The answer kept
-holds 5 items at most, each text cut to 1 KiB, and as many as fit 16 KiB as the state writes them:
-a state holds 3 recalls at most, those of the turn before, of this one and of the next, under the
-64 KiB a state is read to.
+holds 5 items at most, each text cut to 1 KiB, and as many as fit 16 KiB as the state writes them: a
+state holds 3 recalls at most, those of the turn before, of this one and of the next, under the 64
+KiB a state is read to.
 
 An action asks the server itself for a recall, unless the server took longer to start it than the
 300 ms an action gives a question: that server is too far for the actions, which deliver the answer
