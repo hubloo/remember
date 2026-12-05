@@ -11,12 +11,16 @@ import (
 )
 
 // identifiers keeps the sequence of identifiers in the table identifiers, whose AUTOINCREMENT
-// never gives an identifier twice.
+// never gives an identifier twice. Outside a unit of work, it refuses the ctx of one.
 type identifiers struct {
-	conn database.Conn
+	conn   database.Conn
+	inside bool
 }
 
 func (r *identifiers) Next(ctx context.Context, personID int64, kind store.Kind) (int64, error) {
+	if err := r.outside(ctx); err != nil {
+		return 0, err
+	}
 	if !kind.Known() {
 		return 0, fmt.Errorf("give an identifier to a record of kind %q: %w", kind, store.ErrUnknownKind)
 	}
@@ -29,6 +33,9 @@ func (r *identifiers) Next(ctx context.Context, personID int64, kind store.Kind)
 }
 
 func (r *identifiers) Kind(ctx context.Context, personID, id int64) (store.Kind, error) {
+	if err := r.outside(ctx); err != nil {
+		return "", err
+	}
 	var kind string
 	err := r.conn.QueryRowContext(ctx, "SELECT kind FROM identifiers WHERE id = ? AND person_id = ?",
 		id, personID).Scan(&kind)
@@ -39,4 +46,12 @@ func (r *identifiers) Kind(ctx context.Context, personID, id int64) (store.Kind,
 		return "", fmt.Errorf("find the kind of an identifier: %w", err)
 	}
 	return store.Kind(kind), nil
+}
+
+// outside refuses the ctx of a unit of work when the identifiers run outside units of work.
+func (r *identifiers) outside(ctx context.Context) error {
+	if r.inside {
+		return nil
+	}
+	return store.Outside(ctx)
 }

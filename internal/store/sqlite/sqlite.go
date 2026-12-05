@@ -57,9 +57,29 @@ func (s *transactions) run(ctx context.Context, opts *sql.TxOptions, fn func(ctx
 	return nil
 }
 
+// Bind returns the store.Repository that builds with newRepo the repository R of a unit of work, on
+// the Conn of its transaction; R is the interface of the repository in its domain, which newRepo
+// returns. The SQLite package of a domain gives it to Fx with fx.Supply, never fx.Provide, which
+// would read the function it returns as a constructor:
+//
+//	fx.Supply(storesqlite.Bind(newEntries))
+func Bind[R any](newRepo func(conn Conn) R) store.Repository[R] {
+	return func(tx store.Tx) R { return newRepo(newConn(transaction(tx), true)) }
+}
+
+// transaction returns the transaction of a unit of work of this package. A unit of work of another
+// Store is a mistake in the wiring of the server, which fails at once.
+func transaction(tx store.Tx) *sql.Tx {
+	u, ok := tx.(*unit)
+	if !ok {
+		panic(fmt.Sprintf("a SQLite repository bound to a unit of work of another store: %T", tx))
+	}
+	return u.tx
+}
+
 // unit is a unit of work on a transaction.
 type unit struct {
 	tx *sql.Tx
 }
 
-func (u *unit) IDs() store.IDs { return &identifiers{conn: u.tx} }
+func (u *unit) IDs() store.IDs { return &identifiers{conn: u.tx, inside: true} }
