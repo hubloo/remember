@@ -73,16 +73,22 @@ func get(t *testing.T, home config.Home) string {
 // does, and returns its exit code and what it wrote on its stdout and its stderr.
 func run(ctx context.Context, sys app.System, stdin io.Reader, args ...string) (int, string, string) {
 	var stdout, stderr syncBuffer
+	code := runWith(ctx, sys, stdin, &stdout, &stderr, args...)
+	return code, stdout.String(), stderr.String()
+}
+
+// runWith is run, writing to stdout and stderr as it goes.
+func runWith(ctx context.Context, sys app.System, stdin io.Reader, stdout, stderr *syncBuffer, args ...string) int {
 	root := cli.Program{Name: "remember", Commands: app.CommandsOf(sys)}.Command()
 	root.SetArgs(args)
 	root.SetIn(stdin)
-	root.SetOut(&stdout)
-	root.SetErr(&stderr)
+	root.SetOut(stdout)
+	root.SetErr(stderr)
 	if err := root.ExecuteContext(ctx); err != nil {
-		_, _ = fmt.Fprintf(&stderr, "remember: %v\n", err)
-		return cli.Code(err), stdout.String(), stderr.String()
+		_, _ = fmt.Fprintf(stderr, "remember: %v\n", err)
+		return cli.Code(err)
 	}
-	return 0, stdout.String(), stderr.String()
+	return 0
 }
 
 // syncBuffer is a buffer two goroutines write and read.
