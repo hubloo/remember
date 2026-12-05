@@ -10,18 +10,20 @@ import (
 	"github.com/hubloo/remember/internal/session"
 )
 
-// endsFollowTheJournal wakes the work of the ends of the sessions each time the journal writes the
-// entry of a trace: the end of a session waits for its last pending trace, and would otherwise
-// wait for the next poll of the runner once that trace is written. The work of the ends reads which
-// ends are due, so that a wake with none due costs a read.
+// endsFollowTheJournal wakes the work of the ends of the sessions after each trace the journal
+// journals or finds trivial: the end of a session waits for its last pending trace, and would
+// otherwise wait for the next poll of the runner once that trace is done. The work of the ends
+// reads which ends are due, so that a wake with none due costs a read.
 var endsFollowTheJournal = fx.Decorate(wakeEnds)
 
-// wakeEnds returns w, which wakes the work of the ends with waker after each entry it writes.
+// wakeEnds returns w wrapped, so that it wakes the work of the ends with waker after each trace it
+// journals or finds trivial.
 func wakeEnds(w journal.Writer, waker jobs.Waker) journal.Writer {
 	return endWaker{writer: w, waker: waker}
 }
 
-// endWaker is a journal.Writer that wakes the work of the ends after each entry it writes.
+// endWaker is a journal.Writer that wakes the work of the ends after each trace it journals or
+// finds trivial.
 type endWaker struct {
 	writer journal.Writer
 	waker  jobs.Waker
