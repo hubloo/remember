@@ -95,11 +95,14 @@ func (m Message) Key() Key {
 	return Key{Session: m.Session.ID, Turn: m.Turn}
 }
 
-// Validate returns ErrInvalidRecall for a message without its session, its turn or its text.
+// Validate returns ErrInvalidRecall for a message without its session, the agent of its session,
+// its turn or its text.
 func (m Message) Validate() error {
 	switch {
 	case strings.TrimSpace(m.Session.ID) == "":
 		return fmt.Errorf("%w: the message has no session", ErrInvalidRecall)
+	case strings.TrimSpace(m.Session.Agent) == "":
+		return fmt.Errorf("%w: the session of the message names no agent", ErrInvalidRecall)
 	case m.Turn < 1:
 		return fmt.Errorf("%w: the turn index %d is below 1", ErrInvalidRecall, m.Turn)
 	case strings.TrimSpace(m.Text) == "":
