@@ -274,3 +274,53 @@ func redactCookieArrays(text string) string {
 		}, 1)
 	}, body)
 }
+
+// blockIndicator is the indicator of a block scalar after the colon of its key, a tag or an anchor
+// before it.
+const blockIndicator = `:[ \t]*(?:(?:![^ \t\r\n]*|&[^ \t\r\n]+)[ \t]+)*[|>][-+0-9]*[ \t]*(?:#[^\r\n]*)?\r?$`
+
+var (
+	// blockHeader is a key of YAML whose value is a block scalar, on the lines below it (password: |,
+	// password: !!str >-, password : |).
+	blockHeader = regexp.MustCompile(`^( *(?:- +)?)["']?(?P<name>[A-Za-z_][A-Za-z0-9_.-]*)["']?[ \t]*` + blockIndicator)
+	// anyBlock finds the indicator of a block scalar in a text.
+	anyBlock = regexp.MustCompile(`(?m)` + blockIndicator)
+)
+
+// redactBlockScalars redacts each line of the block scalar of a YAML key that says secret, every
+// line deeper than the key.
+func redactBlockScalars(text string) string {
+	if !anyBlock.MatchString(text) {
+		return text
+	}
+	lines := strings.SplitAfter(text, "\n")
+	inBlock, keyIndent, family := false, 0, ""
+	changed := false
+	for i, l := range lines {
+		body := strings.TrimRight(l, "\r\n")
+		content := strings.TrimLeft(body, " ")
+		indent := len(body) - len(content)
+		if inBlock {
+			if content == "" {
+				continue
+			}
+			if indent > keyIndent {
+				if !strings.HasPrefix(content, "[redacted ") {
+					lines[i] = body[:indent] + capture.Marker(family) + l[len(body):]
+					changed = true
+				}
+				continue
+			}
+			inBlock = false
+		}
+		if m := blockHeader.FindStringSubmatch(body); m != nil {
+			if f, strong := secretName(m[2]); strong {
+				inBlock, keyIndent, family = true, len(m[1]), f
+			}
+		}
+	}
+	if !changed {
+		return text
+	}
+	return strings.Join(lines, "")
+}
