@@ -1,0 +1,100 @@
+package capture
+
+import (
+	"strconv"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestTrimKeepsATextThatFits(t *testing.T) {
+	text := strings.Repeat("a", 64)
+
+	assert.Equal(t, text, trim(text, 64))
+	assert.Empty(t, trim("", 0))
+}
+
+func TestTrimKeepsTheHeadAndTheTail(t *testing.T) {
+	text := "go test ./...\n" + strings.Repeat("ok  \texample.com/app\n", 200) + "FAIL\texample.com/app/auth\n"
+
+	trimmed := trim(text, 200)
+
+	assert.LessOrEqual(t, len(trimmed), 200)
+	assert.True(t, strings.HasPrefix(trimmed, "go test ./...\n"), trimmed)
+	assert.True(t, strings.HasSuffix(trimmed, "FAIL\texample.com/app/auth\n"), trimmed)
+	head, rest, found := strings.Cut(trimmed, "\n[... ")
+	require.True(t, found, trimmed)
+	count, tail, found := strings.Cut(rest, " bytes cut ...]\n")
+	require.True(t, found, trimmed)
+	cut, err := strconv.Atoi(count)
+	require.NoError(t, err)
+	assert.Equal(t, len(text), len(head)+cut+len(tail))
+	assert.Equal(t, text[:len(head)], head)
+	assert.Equal(t, text[len(text)-len(tail):], tail)
+}
+
+func TestTrimNeverSplitsACharacter(t *testing.T) {
+	text := strings.Repeat("é", 100) + strings.Repeat("🙂", 100) + strings.Repeat("日本", 50)
+	for budget := 30; budget < 120; budget++ {
+		trimmed := trim(text, budget)
+
+		assert.True(t, utf8.ValidString(trimmed), "budget %d: %q", budget, trimmed)
+		assert.LessOrEqual(t, len(trimmed), budget, "budget %d", budget)
+	}
+}
+
+func TestTrimNeverSplitsAMarker(t *testing.T) {
+	text := strings.Repeat("a", 40) + Marker("jwt") + strings.Repeat("b", 200)
+	for budget := 60; budget < 160; budget++ {
+		trimmed := trim(text, budget)
+
+		assert.LessOrEqual(t, len(trimmed), budget, "budget %d", budget)
+		if strings.Contains(trimmed, "[redacted") || strings.Contains(trimmed, "jwt]") {
+			assert.Contains(t, trimmed, Marker("jwt"), "budget %d", budget)
+		}
+	}
+	trimmed := trim(text, 120)
+	assert.True(t, strings.HasPrefix(trimmed, strings.Repeat("a", 40)+Marker("jwt")), trimmed)
+}
+
+func TestTrimDropsWholeAMarkerTheTailWouldSplit(t *testing.T) {
+	text := strings.Repeat("a", 200) + Marker("jwt") + strings.Repeat("b", 40)
+
+	trimmed := trim(text, 120)
+
+	assert.LessOrEqual(t, len(trimmed), 120)
+	assert.NotContains(t, trimmed, "[redacted")
+	assert.NotContains(t, trimmed, "jwt]")
+	assert.True(t, strings.HasSuffix(trimmed, " bytes cut ...]\n"+strings.Repeat("b", 40)), trimmed)
+}
+
+func TestTrimGivesTheMarkerAloneForATinyBudget(t *testing.T) {
+	text := strings.Repeat("a", 500)
+
+	assert.Equal(t, "\n[... 500 bytes cut ...]\n", trim(text, 10))
+	assert.Equal(t, "\n[... 500 bytes cut ...]\n", trim(text, 0))
+}
+
+func TestTrimStopsOnInvalidUTF8(t *testing.T) {
+	text := strings.Repeat("\x80", 500)
+
+	assert.LessOrEqual(t, len(trim(text, 100)), 100)
+}
+
+func TestBudgetsTakeTheirDefaults(t *testing.T) {
+	var budgets Budgets
+
+	assert.Equal(t, DefaultInputBudget, budgets.input())
+	assert.Equal(t, DefaultOutputBudget, budgets.output())
+	assert.Equal(t, DefaultInputBudget, Budgets{Input: -1}.input())
+}
+
+func TestBudgetsKeepTheirSizes(t *testing.T) {
+	budgets := Budgets{Input: 100, Output: 300}
+
+	assert.Equal(t, 100, budgets.input())
+	assert.Equal(t, 300, budgets.output())
+}
