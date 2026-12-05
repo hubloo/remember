@@ -1,0 +1,242 @@
+// Package capturetest is the contract every SecretFilter passes.
+package capturetest
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/hubloo/remember/internal/capture"
+)
+
+// secret is a fake secret of a family, inside the text where an agent would meet it. The fakes are
+// built by concatenation, so that no scanner of secrets reads one in the sources.
+type secret struct {
+	family string
+	value  string
+	text   string
+}
+
+func secrets() []secret {
+	pem := "-----BEGIN " + "RSA PRIVATE KEY-----\n" + strings.Repeat("A", 64) + "\n" + strings.Repeat("B", 20) +
+		"==\n-----END " + "RSA PRIVATE KEY-----"
+	awsID := "AKIA" + strings.Repeat("FAKE", 4)
+	awsSecret := strings.Repeat("Fake/Secret+Key0", 3)[:40]
+	github := "ghp_" + strings.Repeat("a1B2", 9)
+	anthropic := "sk-ant-" + "api03-" + strings.Repeat("Fake_Key-0", 9)
+	openai := "sk-proj-" + strings.Repeat("Fake1Key2", 6)
+	slack := "xoxb-" + "1234567890-1234567890123-" + strings.Repeat("a", 24)
+	stripe := "sk_" + "live_" + strings.Repeat("51Fake", 8)
+	google := "AIza" + strings.Repeat("Fa-k_e1", 5)
+	jwt := "eyJ" + "hbGciOiJIUzI1NiJ9" + ".eyJ" + "zdWIiOiJmYWtlIn0" + "." + strings.Repeat("c2lnbmF0dXJl", 3)
+	bearer := strings.Repeat("Fake0Token", 3)
+	basic := "ZmFrZTpmYWtlcGFzc3dvcmQ="
+	urlPassword := "Fake-pass-1"
+	rawURLPassword := "Fake@pass2"
+	password := "hunter-fake"
+	symbols := "xK9&mP2q"
+	parentheses := "Tr0ub4dor(3)x"
+	return []secret{
+		{"private key", pem, "$ cat deploy_key\n" + pem + "\n"},
+		{"aws access key id", awsID, "aws_access_key_id = " + awsID},
+		{"aws secret key", awsSecret, "aws_secret_access_key = " + awsSecret},
+		{"github token", github, "GH_TOKEN=" + github + " gh pr create --fill"},
+		{"anthropic key", anthropic, "ANTHROPIC_API_KEY=" + anthropic},
+		{"openai key", openai, "client = OpenAI(api_key='" + openai + "')"},
+		{"slack token", slack, `{"token": "` + slack + `", "channel": "C024BE91L"}`},
+		{"stripe key", stripe, "Stripe::API.key = '" + stripe + "'"},
+		{"google api key", google, "https://maps.googleapis.com/maps/api/geocode/json?key=" + google + "&address=Paris"},
+		{"jwt", jwt, "Set-Cookie: session=" + jwt + "; HttpOnly"},
+		{"bearer token", bearer, `curl -H "Authorization: Bearer ` + bearer + `" https://api.example.com/v1/me`},
+		{"basic credentials", basic, "> Authorization: Basic " + basic},
+		{"url credentials", urlPassword, "DATABASE_URL=postgres://app:" + urlPassword + "@localhost:5432/app"},
+		{"url credentials", rawURLPassword, "mongosh mongodb://admin:" + rawURLPassword + "@db:27017/app"},
+		{"password", password, "database:\n  user: app\n  password: " + password + "\n"},
+		{"password", symbols, "DB_PASSWORD=" + symbols + " ./migrate"},
+		{"password", parentheses, "export PASSWORD=" + parentheses},
+	}
+}
+
+// ordinary is made-up code of the kinds an agent reads and writes, with nothing secret in it: none of
+// it is redacted.
+var ordinary = []string{
+	`package auth
+
+// Client signs the requests of the API with the token of its account.
+type Client struct {
+	BaseURL string
+	Token   string ` + "`json:\"token\"`" + `
+	http    *http.Client
+}
+
+const tokenHeader = "X-Token"
+
+func (c *Client) Do(ctx context.Context, path string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+path, nil)
+	if err != nil {
+		return nil, fmt.Errorf("build the request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	return c.http.Do(req)
+}
+
+func Load() (*Client, error) {
+	token := os.Getenv("API_TOKEN")
+	if token == "" {
+		return nil, errors.New("API_TOKEN is not set")
+	}
+	return &Client{BaseURL: "https://api.example.com", Token: token}, nil
+}
+`,
+	`export async function login(email: string, password: string): Promise<Session> {
+  const response = await fetch(` + "`${API_URL}/sessions`" + `, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: ` + "`Bearer ${token}`" + ` },
+    credentials: 'include',
+    body: JSON.stringify({ email, password }),
+  });
+  if (!response.ok) throw new Error(` + "`login failed: ${response.status}`" + `);
+  const { token, refreshToken } = await response.json();
+  localStorage.setItem('token', token);
+  return { token, refreshToken, expiresAt: Date.now() + 3600_000 };
+}
+`,
+	`class Settings(BaseSettings):
+    database_url: str = "sqlite:///./app.db"
+    secret_key: SecretStr
+    access_token_expire_minutes: int = 30
+
+
+def create_access_token(data: dict, secret_key: str) -> str:
+    to_encode = data.copy()
+    to_encode.update({"exp": datetime.utcnow() + timedelta(minutes=30)})
+    return jwt.encode(to_encode, secret_key, algorithm="HS256")
+`,
+	`name: release
+on:
+  push:
+    tags: ['v*']
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      - run: gh release create "$GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+`,
+	`#!/usr/bin/env bash
+set -euo pipefail
+: "${GITHUB_TOKEN:?set GITHUB_TOKEN}"
+curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
+  "https://api.github.com/repos/cli/cli/releases/latest" | jq -r .tag_name
+git clone git@github.com:cli/cli.git && cd cli && go test ./...
+`,
+	`commit 3f2a9c1e5b7d4a6f8e0c2b4d6f8a0c2e4b6d8f0a
+Author: Someone <someone@example.com>
+Date:   Mon Nov 30 10:12:44 2026 +0100
+
+    fix(auth): refresh the token before it expires
+
+--- PASS: TestRefreshToken (0.01s)
+ok  	example.com/app/auth	0.412s	request_id=6f1c2a7e-9b3d-4c5e-8f1a-2b3c4d5e6f70
+`,
+	`{
+  "name": "web",
+  "scripts": { "dev": "vite", "build": "tsc && vite build" },
+  "dependencies": { "jsonwebtoken": "^9.0.2", "bcrypt": "^5.1.1" },
+  "integrity": "sha512-9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+}
+`,
+	`services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+`,
+	`CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL, password_hash TEXT NOT NULL);
+UPDATE sessions SET token = ? WHERE user_id = ?;
+`,
+}
+
+// RunSecretFilter runs the contract against the SecretFilters newFilter returns.
+func RunSecretFilter(t *testing.T, newFilter func(t *testing.T) capture.SecretFilter) {
+	t.Helper()
+
+	t.Run("replaces each secret by the marker of its family", func(t *testing.T) {
+		filter := newFilter(t)
+		for _, s := range secrets() {
+			redacted := filter.Redact(s.text)
+
+			assert.Contains(t, redacted, capture.Marker(s.family), s.family)
+			assert.NotContains(t, redacted, s.value, s.family)
+			assert.NotContains(t, redacted, s.value[len(s.value)/2:], s.family)
+		}
+	})
+
+	t.Run("finds every secret of a text", func(t *testing.T) {
+		filter := newFilter(t)
+		all := secrets()
+		texts := make([]string, len(all))
+		for i, s := range all {
+			texts[i] = s.text
+		}
+
+		redacted := filter.Redact(strings.Join(texts, "\n"))
+
+		for _, s := range all {
+			assert.NotContains(t, redacted, s.value, s.family)
+		}
+	})
+
+	t.Run("changes nothing more when redacting twice", func(t *testing.T) {
+		filter := newFilter(t)
+		for _, s := range secrets() {
+			once := filter.Redact(s.text)
+
+			assert.Equal(t, once, filter.Redact(once), s.family)
+		}
+	})
+
+	t.Run("keeps ordinary code as it is", func(t *testing.T) {
+		filter := newFilter(t)
+		for _, text := range ordinary {
+			assert.Equal(t, text, filter.Redact(text))
+		}
+	})
+
+	t.Run("finds a .env file in the input of a tool", func(t *testing.T) {
+		filter := newFilter(t)
+		for _, input := range []string{
+			`{"file_path":"/home/someone/app/.env"}`,
+			`{"file_path":"/home/someone/app/.env","content":"API_KEY=x"}`,
+			`{"file_path":"/home/someone/app/.env.local","old_string":"a","new_string":"b"}`,
+			`{"file_path":"/home/someone/app/.env","edits":[{"old_string":"a","new_string":"b"}]}`,
+			`{"command":"cat .env.local"}`,
+			`{"pattern":"API_KEY","path":".env.production"}`,
+			`{"pattern":"API_KEY","glob":".env*"}`,
+			`{"pattern":"API_KEY","glob":"**/.env.*"}`,
+			`{"pattern":"API_KEY","glob":".env.{local,prod}"}`,
+		} {
+			assert.True(t, filter.NamesSecretFile(input), input)
+		}
+	})
+
+	t.Run("finds no secret file in the input of a tool on other files", func(t *testing.T) {
+		filter := newFilter(t)
+		for _, input := range []string{
+			`{"file_path":"/home/someone/app/src/config.ts"}`,
+			`{"command":"grep -rn process.env.API_URL src"}`,
+			`{"command":"cat .envrc"}`,
+			`{"pattern":"API_KEY","glob":"*.ts"}`,
+		} {
+			assert.False(t, filter.NamesSecretFile(input), input)
+		}
+	})
+}

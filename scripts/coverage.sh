@@ -9,6 +9,7 @@ threshold=90
 suites=(
   agent/agenttest/agenttest.go
   autostart/autostarttest/autostarttest.go
+  capture/capturetest/filter.go
   download/downloadtest/downloadtest.go
   embedding/embeddingtest/embeddingtest.go
   jobs/jobstest/ledger.go

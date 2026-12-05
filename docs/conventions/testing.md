@@ -15,13 +15,14 @@
   `GIT_DIR`, which would make it work on the repository of Remember itself, and the configuration
   of a person may rewrite the URLs it reads.
 - Each interface has a contract suite that every implementation runs: a package
-  `internal/<domain>/<domain>test` next to the interface whose `Run` takes a constructor.
+  `internal/<domain>/<domain>test` next to the interface whose `Run` takes a constructor; a domain
+  with several interfaces has a `Run<Interface>` for each.
 - The files of the contract suites are left out of the coverage, since the tests of the
   implementations run them, and listed one by one in `scripts/coverage.sh`. A new suite is added to
   that list and to this one; any other test helper counts. The suites: `agenttest`,
-  `autostarttest`, `downloadtest`, `embeddingtest`, `jobstest`, `journaltest`, `keystoretest`,
-  `mcptest`, `modeltest`, `persontest`, `projecttest`, `searchtest`, `secrettest`, `sessiontest`,
-  `storetest`, `transporttest`.
+  `autostarttest`, `capturetest`, `downloadtest`, `embeddingtest`, `jobstest`, `journaltest`,
+  `keystoretest`, `mcptest`, `modeltest`, `persontest`, `projecttest`, `searchtest`, `secrettest`,
+  `sessiontest`, `storetest`, `transporttest`.
 - A fake that the tests of other domains share sits in a file of its own in the package of the
   contract it passes (`secrettest.Fake`), whose own test runs the contract on it: it counts in the
   coverage.
