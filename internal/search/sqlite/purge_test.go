@@ -3,6 +3,7 @@ package sqlite_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -263,6 +264,32 @@ func TestAPurgeThatRebuildsNothingIsLoggedOnlyWhenSlow(t *testing.T) {
 
 	assert.JSONEq(t, fmt.Sprintf(`{"level":"warn","work":"search.purge","person":%d,"rebuilt":false,"held":2000,`+
 		`"waited":0,"message":"purge of the full-text index"}`, other), strings.TrimSpace(logs.String()))
+}
+
+func TestAPurgeWhoseCommitFailsIsLoggedAsNoRebuild(t *testing.T) {
+	f := newFixture(t)
+	f.ask(t, f.Owner)
+	// The drop of the ask writes a row that names no person, which SQLite checks at the commit
+	// alone: the commit fails after the rebuild, and undoes it.
+	_, err := f.db.ExecContext(t.Context(), "CREATE TABLE trap (person_id INTEGER REFERENCES people (id) "+
+		"DEFERRABLE INITIALLY DEFERRED); CREATE TRIGGER trap AFTER DELETE ON index_purges "+
+		"BEGIN INSERT INTO trap (person_id) VALUES (-1); END")
+	require.NoError(t, err)
+	var logs bytes.Buffer
+	// Held two seconds, so that the purge is logged though it rebuilt nothing.
+	index := sqlite.NewIndexWithClock(f.db, zerolog.New(&logs), clock(0, 2*time.Second))
+
+	err = index.Purge(t.Context(), f.Owner)
+
+	require.ErrorContains(t, err, "purge the full-text index")
+	var line map[string]any
+	require.NoError(t, json.Unmarshal(logs.Bytes(), &line), logs.String())
+	assert.Equal(t, "warn", line["level"])
+	assert.Equal(t, false, line["rebuilt"], "the rebuild was undone")
+	assert.Contains(t, line["error"], "FOREIGN KEY constraint failed")
+	people, err := f.Index.Purging(t.Context(), 10)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{f.Owner}, people, "the ask stays")
 }
 
 func TestAnAskForAPurgeWakesThePurgeOnceKept(t *testing.T) {
