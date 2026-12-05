@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx/fxtest"
 
+	"github.com/hubloo/remember/internal/jobs"
 	"github.com/hubloo/remember/internal/model"
 	"github.com/hubloo/remember/internal/project"
 	"github.com/hubloo/remember/internal/recall"
@@ -52,6 +53,18 @@ func TestARecallGivesThePicksOfTheSelectorInItsOrder(t *testing.T) {
 			Takeaway: "Use the existing commitlint config, do not hand-write scopes.",
 		},
 	}}, w.settled(t, person, m.Key()))
+}
+
+func TestTheModelsServeARecallBeforeAnyOtherWork(t *testing.T) {
+	fast, strong := answering(queries), answering(picks)
+	w := newWorld(t, fast, strong, finding(t, hits...))
+	m := turn(3, "pourquoi le commit est refusé ?")
+
+	w.start(t, person, m)
+	recall.Settle(w.recalls)
+
+	assert.Equal(t, []jobs.Priority{jobs.PriorityRecall}, fast.Priorities())
+	assert.Equal(t, []jobs.Priority{jobs.PriorityRecall}, strong.Priorities())
 }
 
 func TestTheRewriterReadsTheProjectThePreviousMessageTheSessionAndTheMessage(t *testing.T) {

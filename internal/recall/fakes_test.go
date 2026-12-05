@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx/fxtest"
 
+	"github.com/hubloo/remember/internal/jobs"
 	"github.com/hubloo/remember/internal/model"
 	"github.com/hubloo/remember/internal/project"
 	"github.com/hubloo/remember/internal/recall"
@@ -82,19 +83,29 @@ func (c *clock) Advance(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
-// fakeModel answers each request with its answer, and keeps the requests it got.
+// fakeModel answers each request with its answer, and keeps the requests it got and the priority
+// of each.
 type fakeModel struct {
 	answer func(ctx context.Context, req model.Request) (model.Response, error)
 
-	mu       sync.Mutex
-	requests []model.Request
+	mu         sync.Mutex
+	requests   []model.Request
+	priorities []jobs.Priority
 }
 
 func (f *fakeModel) Complete(ctx context.Context, req model.Request) (model.Response, error) {
 	f.mu.Lock()
 	f.requests = append(f.requests, req)
+	f.priorities = append(f.priorities, jobs.PriorityOf(ctx))
 	f.mu.Unlock()
 	return f.answer(ctx, req)
+}
+
+// Priorities returns the priority of each request the model got.
+func (f *fakeModel) Priorities() []jobs.Priority {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]jobs.Priority{}, f.priorities...)
 }
 
 // Requests returns the requests the model got.
