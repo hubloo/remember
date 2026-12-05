@@ -16,16 +16,22 @@ import (
 // serverKeySize is the size of the key of the server, in bytes: 256 bits, for AES-256.
 const serverKeySize = 32
 
-// loadServerKey reads the key of the server at path, making it when the file does not exist yet.
-func loadServerKey(path string) ([]byte, error) {
+// loadServerKey reads the key of the server at path, making it when the file does not exist yet,
+// and reports whether this call made it.
+func loadServerKey(path string) ([]byte, bool, error) {
 	key, err := readServerKey(path)
 	if !errors.Is(err, fs.ErrNotExist) {
-		return key, err
+		return key, false, err
 	}
-	if err := createServerKey(path); err != nil {
-		return nil, err
+	made, err := createServerKey(path)
+	if err != nil {
+		return nil, false, err
 	}
-	return readServerKey(path)
+	key, err = readServerKey(path)
+	if err != nil {
+		return nil, false, err
+	}
+	return key, made, nil
 }
 
 // readServerKey reads the key of the server at path, refusing a file open to others than its owner
@@ -59,28 +65,29 @@ func readServerKey(path string) ([]byte, error) {
 
 // createServerKey writes a new key to a temporary file, then links it into place: the link fails
 // when another process made the key meanwhile, so a key is never overwritten nor seen half written.
-func createServerKey(path string) error {
+// It reports whether its own key took the place.
+func createServerKey(path string) (bool, error) {
 	key := make([]byte, serverKeySize)
 	_, _ = rand.Read(key)
 	defer clear(key)
 	dir := filepath.Dir(path)
 	if err := makeDir(dir); err != nil {
-		return err
+		return false, err
 	}
 	tmp, err := writeTemp(dir, filepath.Base(path), key)
 	if err != nil {
-		return fmt.Errorf("write the key of the server: %w", err)
+		return false, fmt.Errorf("write the key of the server: %w", err)
 	}
 	defer func() { _ = os.Remove(tmp) }()
 	if err := os.Link(tmp, path); err != nil {
 		// Another process linked its key first, maybe not synced yet: the key read next must
 		// survive a power loss as much as one made here.
 		if errors.Is(err, fs.ErrExist) {
-			return syncDir(dir)
+			return false, syncDir(dir)
 		}
-		return fmt.Errorf("store the key of the server: %w", err)
+		return false, fmt.Errorf("store the key of the server: %w", err)
 	}
-	return syncDir(dir)
+	return true, syncDir(dir)
 }
 
 // sweepServerKey removes the temporary files that a making of the key of the server at path left
