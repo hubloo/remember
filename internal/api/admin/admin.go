@@ -1,6 +1,6 @@
 // Package admin serves AdminService (proto/remember/v1/admin.proto): the people of the server, the
-// pairing codes of their machines and the restore of a memory, served on the Unix socket alone, for
-// the account of the server.
+// pairing codes of their machines, the restore of a memory and how the server stands, served on the
+// Unix socket alone, for the account of the server.
 package admin
 
 import (
@@ -9,10 +9,13 @@ import (
 	"fmt"
 	"net/http"
 
+	"go.uber.org/fx"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/hubloo/remember/internal/api"
 	"github.com/hubloo/remember/internal/api/convert"
+	"github.com/hubloo/remember/internal/download"
+	"github.com/hubloo/remember/internal/embedding"
 	"github.com/hubloo/remember/internal/person"
 	"github.com/hubloo/remember/internal/records"
 	"github.com/hubloo/remember/internal/transport"
@@ -32,15 +35,30 @@ type admin struct {
 	pairing   person.Pairing
 	directory person.Directory
 	records   records.Records
+	embedder  embedding.Embedder
+	fetches   *download.Fetches
+}
+
+// params are what the routes of AdminService take from Fx.
+type params struct {
+	fx.In
+
+	Pairing   person.Pairing
+	Directory person.Directory
+	Records   records.Records
+	Embedder  embedding.Embedder
+	// Fetches are the fetches of the downloads running; none when the server downloads nothing.
+	Fetches *download.Fetches `optional:"true"`
 }
 
 // routes returns the routes of AdminService.
-func routes(p person.Pairing, d person.Directory, r records.Records) []api.Route {
-	a := &admin{pairing: p, directory: d, records: r}
+func routes(in params) []api.Route {
+	a := &admin{pairing: in.Pairing, directory: in.Directory, records: in.Records, embedder: in.Embedder, fetches: in.Fetches}
 	return []api.Route{
 		api.Handle(http.MethodPost, "/v1/admin/pairings", local(a.createPairing)),
 		api.Handle(http.MethodGet, "/v1/admin/people", local(a.listPeople)),
 		api.Handle(http.MethodDelete, "/v1/admin/machines/{machine_id}", local(a.removeMachine)),
+		api.Handle(http.MethodGet, "/v1/admin/status", local(a.getStatus)),
 		api.Handle(http.MethodPost, "/v1/admin/restore", local(a.restore), api.MaxBody(MaxRestore)),
 	}
 }
