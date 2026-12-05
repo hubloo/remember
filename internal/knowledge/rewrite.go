@@ -75,6 +75,12 @@ func (m *memory) rewrite(ctx context.Context, person, id int64) error {
 				return err
 			}
 		}
+		// The end of the rewrite takes the last copies of what was forgotten out of the records and
+		// their documents, and drops the forgotten text it kept: the purge of the index of the
+		// forget, and of what the rewrite changed, waits for it, however it ends.
+		if err := m.documents(tx).Forgotten(ctx, person); err != nil {
+			return err
+		}
 		return m.rewrites(tx).Delete(ctx, person, id)
 	}); err != nil {
 		return err

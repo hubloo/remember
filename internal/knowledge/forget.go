@@ -57,7 +57,15 @@ func (m *memory) Forget(ctx context.Context, person, id int64) (Forgotten, error
 				return err
 			}
 		}
-		if len(rewritten) > 0 || len(drafts) > 0 {
+		// The full-text index keeps the first letters of some of its words until a purge, asked for
+		// with the forget so that no stop of the server loses it. A forget that queues a rewrite
+		// leaves the ask to its end: until then the rewrite keeps the forgotten text, and the
+		// records it rewrites hold it, which a purge would index again as they are.
+		if len(rewritten) == 0 && len(drafts) == 0 {
+			if err := m.documents(tx).Forgotten(ctx, person); err != nil {
+				return err
+			}
+		} else {
 			w := Rewrite{Forgotten: forgotten, Records: rewritten, Drafts: drafts}
 			if _, err := m.rewrites(tx).Add(ctx, person, w); err != nil {
 				return err
