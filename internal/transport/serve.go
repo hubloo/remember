@@ -34,6 +34,10 @@ type Listener struct {
 	// nothing of the keys or the machines of the server reaches the answer. Nil answers 401
 	// Unauthorized and 503 Service Unavailable, each without a body.
 	Refuse func(w http.ResponseWriter, r *http.Request, reason error)
+	// Sightings is told the machine of each request Handler serves, before Handler hands it on: the
+	// server's own machine for the server's own account, the paired machine for one of the network;
+	// never a machine joining, which is none yet. Nil is told nothing.
+	Sightings Sightings
 }
 
 // ServeExitCode is the exit code of the process when a server stops on its own.
@@ -57,8 +61,9 @@ var shutdownTimeout = 10 * time.Second
 
 // Handler returns the handler of l: each request reaches the handler of l, or its join for a
 // joining machine, with the identity its transport proved in its context, or is refused, its
-// connection closed, before any route reads it. The context of a request ends once the time of its
-// answer is up, for its transport and its route to stop the work no one will read.
+// connection closed, before any route reads it; the sightings of l are told the machine of each
+// request the handler of l serves. The context of a request ends once the time of its answer is
+// up, for its transport and its route to stop the work no one will read.
 func Handler(l Listener, log zerolog.Logger) http.Handler {
 	log = log.With().Str("listener", l.Name).Logger()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -74,8 +79,11 @@ func Handler(l Listener, log zerolog.Logger) http.Handler {
 			return
 		}
 		next := l.Handler
-		if id.Kind == KindJoining {
+		switch {
+		case id.Kind == KindJoining:
 			next = l.Join
+		case l.Sightings != nil:
+			l.Sightings.Seen(id.Machine)
 		}
 		next.ServeHTTP(w, r.WithContext(WithIdentity(r.Context(), id)))
 	})

@@ -67,3 +67,11 @@ type Machines interface {
 	// server does not know yet is let in to join, and to do nothing else.
 	PairingPending(ctx context.Context) (bool, error)
 }
+
+// Sightings records the requests of the machines of the server, for the administration to tell
+// when each was last seen. The people domain implements it.
+type Sightings interface {
+	// Seen records that m made a request just now. It returns at once: no request waits on what it
+	// records, nor fails because of it.
+	Seen(m Machine)
+}
