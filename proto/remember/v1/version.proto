@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+package remember.v1;
+
+import "google/api/annotations.proto";
+
+// VersionService tells which Remember the server is and which versions of the API it serves.
+service VersionService {
+  // GetVersion returns the version of the server and the versions of the API it serves: a client
+  // reads it with its first request of a process, and refuses a server whose list lacks its own
+  // version (INCOMPATIBLE_API) rather than misread it.
+  rpc GetVersion(GetVersionRequest) returns (GetVersionResponse) {
+    option (google.api.http) = {get: "/v1/version"};
+  }
+}
+
+// GetVersionRequest asks for the version of the server.
+message GetVersionRequest {}
+
+// GetVersionResponse is the version of the server.
+message GetVersionResponse {
+  // The version of Remember the server runs: a release tag, a pseudo-version, or the short commit
+  // of a development build.
+  string version = 1;
+  // The commit it was built from; empty when the build recorded none.
+  string commit = 2;
+  // The version of Go that built it.
+  string go = 3;
+  // The versions of the API the server serves, such as v1.
+  repeated string api_versions = 4;
+}
