@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	clientmocks "github.com/hubloo/remember/internal/client/mocks"
 	rememberv1 "github.com/hubloo/remember/pkg/gen/remember/v1"
@@ -140,6 +141,20 @@ func TestActionWritesEachItemOnce(t *testing.T) {
 
 	assert.Equal(t, "Memory for the previous message:\n"+strings.SplitN(readyBlock, "\n", 2)[1]+
 		"\n\nMemory for this message:\n- #1204 (fact) Prefers small commits.", added)
+}
+
+func TestActionWritesTheYearOfAnItemOfAnotherYear(t *testing.T) {
+	m := newMachine(t)
+	m.message("Why does the planner skip the beds?")
+	m.server.answerRecall(1, &rememberv1.GetRecallResponse{
+		State: rememberv1.RecallState_RECALL_STATE_READY,
+		Items: []*rememberv1.RecallItem{{
+			Id: 1204, Kind: rememberv1.Kind_KIND_FACT, FirstLine: "Prefers small commits.",
+			CreatedAt: timestamppb.New(time.Date(2025, 12, 30, 18, 0, 0, 0, time.UTC)),
+		}},
+	})
+
+	assert.Equal(t, "Memory for this message:\n- #1204 (fact · 30 Dec 2025) Prefers small commits.", m.action())
 }
 
 func TestAQuestionOfARecallThatPanicsDoesNotFailTheAgent(t *testing.T) {

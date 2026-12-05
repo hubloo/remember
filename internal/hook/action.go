@@ -145,14 +145,21 @@ func recallBlock(ready []delivery, now func() time.Time) string {
 }
 
 // itemLine reads "- #91002 (journal · 3 Dec) Commitlint scopes are discovered… → Use the existing
-// commitlint config.", leaving out what the item does not say.
+// commitlint config.", leaving out what the item does not say. The day of an item of another year
+// than this one says its year.
 func itemLine(item *rememberv1.RecallItem, now func() time.Time) string {
 	var about []string
 	if kind := kinds[item.GetKind()]; kind != "" {
 		about = append(about, kind)
 	}
 	if item.GetCreatedAt().IsValid() {
-		about = append(about, item.GetCreatedAt().AsTime().In(now().Location()).Format("2 Jan"))
+		today := now()
+		day := item.GetCreatedAt().AsTime().In(today.Location())
+		layout := "2 Jan"
+		if day.Year() != today.Year() {
+			layout = "2 Jan 2006"
+		}
+		about = append(about, day.Format(layout))
 	}
 	line := "- #" + strconv.FormatUint(item.GetId(), 10)
 	if len(about) > 0 {

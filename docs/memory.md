@@ -328,7 +328,7 @@ it once is the machine's business, which may ask again for an answer it never re
   once. A recall not delivered by the end of its turn is asked for once more at the first action
   of the next turn, and printed there under "Memory for the previous message:".
 - The machine prints one line per item: its id, its kind (`journal`, `summary`, `thread`, `fact`)
-  and its date, its first line, then its takeaway.
+  and its date, with its year when it is not this one, its first line, then its takeaway.
 
   ```
   Memory for this message:
