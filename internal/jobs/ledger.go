@@ -6,7 +6,7 @@ import (
 )
 
 // MaxAttempts is how many failures of an item set it aside: the runner no longer runs it, and the
-// doctor reports it.
+// doctor reports it, for 30 days.
 const MaxAttempts = 5
 
 // Attempts are the runs of an item that did not succeed, the one under way among them, which the

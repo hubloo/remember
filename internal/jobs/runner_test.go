@@ -171,7 +171,7 @@ func TestAFailureRunsAgainAfterItsBackoffUntilItIsSetAside(t *testing.T) {
 	assert.Contains(t, h.logs.String(), `"message":"item set aside"`)
 	h.clock.advance(24 * time.Hour)
 	h.clock.idle(t)
-	assert.Empty(t, w.runs, "an item set aside never runs again")
+	assert.Empty(t, w.runs, "an item set aside does not run again")
 }
 
 func TestASuccessForgetsTheAttemptsOfItsItem(t *testing.T) {
@@ -210,6 +210,29 @@ func TestARestartPicksUpWhereTheRunnerWas(t *testing.T) {
 	h.clock.advance(time.Second)
 
 	assert.Equal(t, "a", w.next(t).key)
+}
+
+func TestAnItemSetAsideIsReleasedAfterThirtyDays(t *testing.T) {
+	now := newFakeClock().Now()
+	setAside := attempts("x", jobs.MaxAttempts, now)
+	setAside.SetAsideAt = now.Add(-jobs.SetAsideFor + jobs.PollEvery)
+	// The work leaves x out while it is set aside.
+	w := newFakeWork("journal")
+	h := start(t, newFakeLedger(setAside), jobs.Register(w))
+	require.Equal(t, jobs.PollEvery, h.clock.idle(t))
+	require.Equal(t, []jobs.Attempts{setAside}, h.ledger.all())
+
+	h.clock.advance(jobs.PollEvery)
+
+	h.clock.idle(t)
+	assert.Empty(t, h.ledger.all())
+	assert.Contains(t, h.logs.String(), `"message":"item set aside released"`)
+	w.setDue("x")
+	h.waker.Wake("journal")
+	assert.Equal(t, "x", w.next(t).key, "the work gives x again, for new tries")
+	h.clock.idle(t)
+	require.Len(t, h.ledger.all(), 1)
+	assert.Equal(t, 1, h.ledger.all()[0].Count)
 }
 
 func TestTheRunnerAsksForNoPlaceForTheItemsSetAside(t *testing.T) {

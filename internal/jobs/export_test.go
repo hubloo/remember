@@ -53,6 +53,8 @@ const (
 	PollEvery = pollEvery
 	// StopGrace is how long a stop lets the items that run end before it cancels them.
 	StopGrace = stopGrace
+	// SetAsideFor is how long an item stays set aside.
+	SetAsideFor = setAsideFor
 )
 
 var (
