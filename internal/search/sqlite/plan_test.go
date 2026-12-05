@@ -66,3 +66,10 @@ func TestThePeopleSetAsideAreReadOnce(t *testing.T) {
 
 	assert.Contains(t, steps, "LIST SUBQUERY 2\nSEARCH a USING INDEX sqlite_autoindex_job_attempts_1 (work=?)", steps)
 }
+
+func TestThePeopleSetAsideFromThePurgesAreReadOnce(t *testing.T) {
+	steps := plan(t, purgingSQL, search.PurgeWorkName, 10)
+
+	assert.Contains(t, steps, "LIST SUBQUERY 1\nSEARCH a USING INDEX sqlite_autoindex_job_attempts_1 (work=?)", steps)
+	assert.NotContains(t, steps, "TEMP B-TREE", "the asks are read in their order")
+}

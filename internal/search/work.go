@@ -39,11 +39,7 @@ func (w *embedWork) Due(ctx context.Context, limit int) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	keys := make([]string, len(people))
-	for i, person := range people {
-		keys[i] = strconv.FormatInt(person, 10)
-	}
-	return keys, nil
+	return keysOf(people), nil
 }
 
 // Run embeds a batch of the documents of the person key; a person with none left, or removed, is
@@ -52,15 +48,71 @@ func (w *embedWork) Run(ctx context.Context, key string) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("embed the documents: %w", err)
 	}
-	// A key is the id of a person as Due writes it, and no other way of writing it, so that the
-	// runner never keeps the attempts of one person under two keys.
-	person, err := strconv.ParseInt(key, 10, 64)
-	if err != nil || person <= 0 || strconv.FormatInt(person, 10) != key {
-		return fmt.Errorf("%w: %q", records.ErrInvalidJob, key)
+	person, err := personOf(key)
+	if err != nil {
+		return err
 	}
 	err = w.searcher.Embed(ctx, person)
 	if errors.Is(err, embedding.ErrNotReady) {
 		return fmt.Errorf("%w: %w", jobs.ErrLater, err)
 	}
 	return err
+}
+
+// PurgeWorkName names the work in the background that purges the full-text index after a forget,
+// which Documents.Forgotten wakes.
+const PurgeWorkName = "search.purge"
+
+// purgeWork is search.purge: each item a person who asked for a purge of the full-text index,
+// keyed by the id of the person alone, each run purging it (Index.Purge).
+type purgeWork struct {
+	index Index
+}
+
+// NewPurgeWork returns the work in the background that purges the full-text index of index.
+func NewPurgeWork(index Index) jobs.Work {
+	return &purgeWork{index: index}
+}
+
+func (w *purgeWork) Name() string {
+	return PurgeWorkName
+}
+
+// Due returns the keys of the people who wait for a purge the longest, limit at most, those set
+// aside left out (Index.Purging).
+func (w *purgeWork) Due(ctx context.Context, limit int) ([]string, error) {
+	people, err := w.index.Purging(ctx, limit)
+	if err != nil {
+		return nil, err
+	}
+	return keysOf(people), nil
+}
+
+// Run purges the index for the person key; a person who waits for none, or removed, is done.
+func (w *purgeWork) Run(ctx context.Context, key string) error {
+	person, err := personOf(key)
+	if err != nil {
+		return err
+	}
+	return w.index.Purge(ctx, person)
+}
+
+// keysOf returns the keys of people.
+func keysOf(people []int64) []string {
+	keys := make([]string, len(people))
+	for i, person := range people {
+		keys[i] = strconv.FormatInt(person, 10)
+	}
+	return keys
+}
+
+// personOf returns the person a key names. A key is the id of a person as keysOf writes it, and no
+// other way of writing it, so that the runner never keeps the attempts of one person under two
+// keys.
+func personOf(key string) (int64, error) {
+	person, err := strconv.ParseInt(key, 10, 64)
+	if err != nil || person <= 0 || strconv.FormatInt(person, 10) != key {
+		return 0, fmt.Errorf("%w: %q", records.ErrInvalidJob, key)
+	}
+	return person, nil
 }

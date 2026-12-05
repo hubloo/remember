@@ -34,12 +34,13 @@ type server struct {
 	Store     store.Store
 	Documents store.Repository[search.Documents]
 	Searcher  search.Searcher
+	Index     search.Index
 	Vectors   search.Vectors
 	Droppers  []knowledge.Dropper `group:"knowledge.droppers"`
 	Runner    jobs.Runner
 }
 
-func TestModuleGivesTheIndexToTheDomainsTheSearcherToForgetAndTheEmbedderToTheRunner(t *testing.T) {
+func TestModuleGivesTheIndexToTheDomainsTheSearcherToForgetAndItsWorksToTheRunner(t *testing.T) {
 	var s server
 	embedder := embeddingtest.NewFake("fake", 8)
 	app := fxtest.New(t,
@@ -56,21 +57,40 @@ func TestModuleGivesTheIndexToTheDomainsTheSearcherToForgetAndTheEmbedderToTheRu
 	defer app.RequireStop()
 	person := sqlitetest.AddPerson(t, s.DB, "owner")
 
+	var forgotten int64
 	require.NoError(t, s.Store.WithTx(t.Context(), func(ctx context.Context, tx store.Tx) error {
 		id, err := tx.IDs().Next(ctx, person, store.KindJournalEntry)
 		if err != nil {
+			return err
+		}
+		if forgotten, err = tx.IDs().Next(ctx, person, store.KindJournalEntry); err != nil {
+			return err
+		}
+		if err := s.Documents(tx).Put(ctx, person, search.Document{
+			ID: forgotten, Kind: store.KindJournalEntry, Text: "The secret codename.", Live: true,
+		}); err != nil {
 			return err
 		}
 		return s.Documents(tx).Put(ctx, person, search.Document{
 			ID: id, Kind: store.KindJournalEntry, Text: "The scheduler preempts.", FirstLine: "The scheduler.", Live: true,
 		})
 	}))
+	require.NoError(t, s.Store.WithTx(t.Context(), func(ctx context.Context, tx store.Tx) error {
+		if err := s.Documents(tx).Delete(ctx, person, forgotten); err != nil {
+			return err
+		}
+		return s.Documents(tx).Forgotten(ctx, person)
+	}))
 
-	// The document woke the embedder, which the runner ran without waiting for its next poll.
+	// The document woke the embedder, and the forget the purge, which the runner ran without
+	// waiting for its next poll.
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
 		waiting, err := s.Vectors.Unembedded(t.Context(), person, embedder.Model(), 10)
 		assert.NoError(c, err)
 		assert.Empty(c, waiting)
+		purging, err := s.Index.Purging(t.Context(), 10)
+		assert.NoError(c, err)
+		assert.Empty(c, purging)
 	}, 10*time.Second, 10*time.Millisecond)
 	results, err := s.Searcher.Search(t.Context(), person, search.Query{Message: "The scheduler preempts.", Limit: 5})
 	require.NoError(t, err)

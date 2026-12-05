@@ -106,6 +106,23 @@ func (r *documents) Delete(ctx context.Context, person, id int64) error {
 	return nil
 }
 
+// Forgotten writes the ask in the unit of work, so that a purge asked for outlives a stop of the
+// server between the forget and the purge: the purge writes the whole index again, a second on an
+// index of twenty thousand documents, far longer than a unit of work may hold the write lock, and
+// runs in the background once the unit of work is kept. An ask a purge has already covered asks
+// again, keeping its place.
+func (r *documents) Forgotten(ctx context.Context, person int64) error {
+	if err := r.conn.Outside(ctx); err != nil {
+		return err
+	}
+	if _, err := r.conn.ExecContext(ctx, "INSERT INTO index_purges (person_id) VALUES (?) "+
+		"ON CONFLICT (person_id) DO UPDATE SET purged = 0", person); err != nil {
+		return fmt.Errorf("ask for a purge of the full-text index: %w", err)
+	}
+	r.conn.Kept(func() { r.waker.Wake(search.PurgeWorkName) })
+	return nil
+}
+
 // scanDocument reads with scan, the Scan of a row, the columns of a document, then into extra the
 // columns that follow them.
 func scanDocument(scan func(dest ...any) error, extra ...any) (search.Document, error) {

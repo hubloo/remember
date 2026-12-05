@@ -134,7 +134,7 @@ func newWorld(t *testing.T, vectors map[string][]float32) *world {
 	w := &world{
 		store:     storesqlite.New(db, zerolog.Nop()),
 		documents: sqlite.BindDocuments(asleep{}),
-		index:     &recording{Index: sqlite.NewIndex(db)},
+		index:     &recording{Index: sqlite.NewIndex(db, zerolog.Nop())},
 		vectors:   sqlite.NewVectors(db),
 		embedder:  newFixed(vectors),
 		person:    sqlitetest.AddPerson(t, db, "owner"),
@@ -754,7 +754,7 @@ func thirtyThousand(b *testing.B) (search.Searcher, search.Vectors, int64) {
 		}
 		require.NoError(b, vectors.Put(b.Context(), person, embedder.Model(), kept))
 	}
-	return search.NewSearcher(sqlite.NewIndex(db), vectors, embedder), vectors, person
+	return search.NewSearcher(sqlite.NewIndex(db, zerolog.Nop()), vectors, embedder), vectors, person
 }
 
 // BenchmarkSearch searches a scope of 30,000 documents of dimension 1024 on SQLite as the recall

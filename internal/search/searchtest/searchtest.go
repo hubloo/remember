@@ -30,7 +30,7 @@ type Repositories struct {
 	// Vectors keeps the vectors of the documents; RunIndex leaves it unused.
 	Vectors search.Vectors
 	// Ledger is the ledger of the runner of the work in the background over the same database,
-	// where RunVectors sets people aside; RunIndex leaves it unused.
+	// where RunVectors and RunIndex set people aside.
 	Ledger jobs.Ledger
 	// Owner and Other are two people the database knows, who have nothing yet.
 	Owner, Other int64
@@ -299,6 +299,95 @@ func RunIndex(t *testing.T, open func(t *testing.T) Repositories) {
 		assert.Empty(t, documents(t, r, r.Owner))
 	})
 
+	t.Run("asks for a purge with the unit of work that forgets", func(t *testing.T) {
+		r := open(t)
+		id := put(t, r, r.Other, entry(goProject, "The secret project codename."))[0]
+
+		err := write(t, r, func(ctx context.Context, docs search.Documents) error {
+			require.NoError(t, docs.Delete(ctx, r.Other, id))
+			require.NoError(t, docs.Forgotten(ctx, r.Other))
+			return context.Canceled
+		})
+
+		require.ErrorIs(t, err, context.Canceled)
+		assert.Empty(t, purging(t, r, 10), "a unit of work undone asks for nothing")
+		require.NoError(t, forgotten(t, r, r.Owner))
+		assert.Equal(t, []int64{r.Owner}, purging(t, r, 10))
+	})
+
+	t.Run("returns limit people at most, the longest waiting first", func(t *testing.T) {
+		r := open(t)
+		require.NoError(t, forgotten(t, r, r.Other))
+		require.NoError(t, forgotten(t, r, r.Owner))
+		require.NoError(t, forgotten(t, r, r.Other))
+
+		assert.Equal(t, []int64{r.Other}, purging(t, r, 1))
+		assert.Equal(t, []int64{r.Other, r.Owner}, purging(t, r, 10), "an ask again keeps its place")
+		assert.Empty(t, purging(t, r, 0))
+	})
+
+	t.Run("purges the index of a person, and keeps the words of the documents left", func(t *testing.T) {
+		r := open(t)
+		ids := put(t, r, r.Owner, entry(goProject, "The cgo pointer rules."), entry(goProject, "The cgo call overhead."))
+		theirs := put(t, r, r.Other, entry(goProject, "Their cgo notes."))[0]
+		require.NoError(t, write(t, r, func(ctx context.Context, docs search.Documents) error {
+			require.NoError(t, docs.Delete(ctx, r.Owner, ids[0]))
+			return docs.Forgotten(ctx, r.Owner)
+		}))
+
+		require.NoError(t, r.Index.Purge(t.Context(), r.Owner))
+
+		assert.Empty(t, purging(t, r, 10))
+		assert.Equal(t, []int64{ids[1]}, match(t, r, r.Owner, search.Filter{All: true}, "cgo"))
+		assert.Empty(t, match(t, r, r.Owner, search.Filter{All: true}, "pointer"))
+		assert.Equal(t, []int64{theirs}, match(t, r, r.Other, search.Filter{All: true}, "cgo"))
+		require.NoError(t, r.Index.Purge(t.Context(), r.Owner), "a person purged already")
+		require.NoError(t, r.Index.Purge(t.Context(), r.Other), "a person who asked for nothing")
+		assert.Empty(t, purging(t, r, 10))
+	})
+
+	t.Run("purges a person and leaves the others waiting", func(t *testing.T) {
+		r := open(t)
+		require.NoError(t, forgotten(t, r, r.Owner))
+		require.NoError(t, forgotten(t, r, r.Other))
+
+		require.NoError(t, r.Index.Purge(t.Context(), r.Owner))
+
+		assert.Equal(t, []int64{r.Other}, purging(t, r, 10))
+		require.NoError(t, r.Index.Purge(t.Context(), r.Other))
+		assert.Empty(t, purging(t, r, 10))
+	})
+
+	t.Run("fails a purge cancelled before it begins, and keeps the ask", func(t *testing.T) {
+		r := open(t)
+		require.NoError(t, forgotten(t, r, r.Owner))
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		require.ErrorIs(t, r.Index.Purge(ctx, r.Owner), context.Canceled)
+		assert.Equal(t, []int64{r.Owner}, purging(t, r, 10))
+	})
+
+	t.Run("leaves out the people set aside from the purges, not those that wait for their next try", func(t *testing.T) {
+		r := open(t)
+		require.NoError(t, forgotten(t, r, r.Other))
+		require.NoError(t, forgotten(t, r, r.Owner))
+		now := day.Add(time.Hour)
+		setAside := func(work string, person int64, count int, aside time.Time) {
+			require.NoError(t, r.Ledger.Put(t.Context(), jobs.Attempts{
+				Work: work, Key: strconv.FormatInt(person, 10), Count: count, Error: "PURGE_FAILED",
+				NextAt: now.Add(time.Hour), SetAsideAt: aside,
+			}))
+		}
+
+		setAside(search.PurgeWorkName, r.Other, 1, time.Time{})
+		setAside("another."+search.PurgeWorkName, r.Owner, jobs.MaxAttempts, now)
+		assert.Equal(t, []int64{r.Other, r.Owner}, purging(t, r, 10))
+		setAside(search.PurgeWorkName, r.Other, jobs.MaxAttempts, now)
+		assert.Equal(t, []int64{r.Owner}, purging(t, r, 10))
+		assert.Equal(t, []int64{r.Owner}, purging(t, r, 1), "the people set aside take no place")
+	})
+
 	t.Run("refuses the context of a unit of work", func(t *testing.T) {
 		r := open(t)
 
@@ -306,9 +395,13 @@ func RunIndex(t *testing.T, open func(t *testing.T) Repositories) {
 			_, matchErr := r.Index.Match(ctx, r.Owner, search.Filter{All: true}, "word", 1)
 			_, documentsErr := r.Index.Documents(ctx, r.Owner, []int64{1})
 			_, projectsErr := r.Index.Projects(ctx, r.Owner)
+			_, purgingErr := r.Index.Purging(ctx, 1)
+			purgeErr := r.Index.Purge(ctx, r.Owner)
 			require.ErrorIs(t, matchErr, store.ErrNested)
 			require.ErrorIs(t, documentsErr, store.ErrNested)
 			require.ErrorIs(t, projectsErr, store.ErrNested)
+			require.ErrorIs(t, purgingErr, store.ErrNested)
+			require.ErrorIs(t, purgeErr, store.ErrNested)
 			return nil
 		}))
 	})
@@ -637,6 +730,22 @@ func remove(t *testing.T, r Repositories, person, id int64) error {
 	return write(t, r, func(ctx context.Context, docs search.Documents) error {
 		return docs.Delete(ctx, person, id)
 	})
+}
+
+// forgotten asks for a purge of the index of person, in a unit of work of its own.
+func forgotten(t *testing.T, r Repositories, person int64) error {
+	t.Helper()
+	return write(t, r, func(ctx context.Context, docs search.Documents) error {
+		return docs.Forgotten(ctx, person)
+	})
+}
+
+// purging returns the people who wait for a purge, limit at most.
+func purging(t *testing.T, r Repositories, limit int) []int64 {
+	t.Helper()
+	people, err := r.Index.Purging(t.Context(), limit)
+	require.NoError(t, err)
+	return people
 }
 
 // documents returns the documents of ids, ordered by id.
