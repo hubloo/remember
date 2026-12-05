@@ -102,7 +102,10 @@ func (l line) prompt() (string, bool) {
 	}
 	var text string
 	content := false
-	if json.Unmarshal(l.Message.Content, &text) == nil {
+	if raw := bytes.TrimSpace(l.Message.Content); len(raw) > 0 && raw[0] == '"' {
+		if json.Unmarshal(raw, &text) != nil {
+			return "", false
+		}
 		content = strings.TrimSpace(text) != ""
 	} else {
 		var parts []string
@@ -200,6 +203,12 @@ func readBackward(ctx context.Context, path string, add func(data []byte)) error
 	}
 }
 
+// results says, without reading it, whether a line carries the results of tools, which make most
+// of a transcript and start no turn: Claude Code writes its lines without spaces. A line of the
+// agent is read whatever its tools were given.
+func results(data []byte) bool {
+	return bytes.Contains(data, []byte(`"type":"tool_result"`)) && !bytes.Contains(data, []byte(`"role":"assistant"`))
+}
 
 // reading gathers the last turn of a transcript from its lines, read from the end: the lines after
 // the message that started it, then the turns before it.
@@ -244,6 +253,9 @@ type before struct {
 }
 
 func (b *before) add(data []byte) {
+	if results(data) {
+		return
+	}
 	l, ok := parseLine(data)
 	if !ok {
 		return
