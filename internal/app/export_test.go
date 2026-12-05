@@ -1,6 +1,7 @@
 package app
 
 import (
+	"io"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -18,13 +19,15 @@ type System struct {
 	Check        func(config.Server) error
 	StartTimeout time.Duration
 	Poll         time.Duration
+	Terminal     func(r io.Reader) (int, bool)
+	ReadHidden   func(fd int) ([]byte, error)
 }
 
 // CommandsOf are the commands of the server on s.
 func CommandsOf(s System) []*cobra.Command {
 	return commands(system{
 		serve: s.Serve, autostart: s.Autostart, program: s.Program, check: s.Check,
-		startTimeout: s.StartTimeout, poll: s.Poll,
+		startTimeout: s.StartTimeout, poll: s.Poll, terminal: s.Terminal, readHidden: s.ReadHidden,
 	})
 }
 
@@ -34,6 +37,9 @@ const (
 	ListeningMessage = listeningMessage
 	RunningMessage   = runningMessage
 )
+
+// Terminal is the terminal of the commands.
+var Terminal = terminal
 
 // OpenAutostart opens the Autostart of the system the program runs on.
 var OpenAutostart = openAutostart
