@@ -77,7 +77,10 @@ type aRoute struct {
 	query  string
 	// request is the body the server reads; nil for a route without one.
 	request proto.Message
-	answer  proto.Message
+	// fields is the request the server reads from the path and the query of a route without a
+	// body.
+	fields proto.Message
+	answer proto.Message
 }
 
 func routes() []aRoute {
@@ -144,7 +147,7 @@ func routes() []aRoute {
 			call: func(ctx context.Context, c client.Client, _ client.Admin) (proto.Message, error) {
 				return c.GetRecall(ctx, &rememberv1.GetRecallRequest{SessionId: "s 1", TurnIndex: 3})
 			},
-			method: http.MethodGet, path: "/v1/recalls/s%201/3",
+			method: http.MethodGet, path: "/v1/recalls/s%201/3", fields: &rememberv1.GetRecallRequest{SessionId: "s 1", TurnIndex: 3},
 			answer: &rememberv1.GetRecallResponse{State: rememberv1.RecallState_RECALL_STATE_READY, Items: []*rememberv1.RecallItem{{
 				Id: 91002, Kind: rememberv1.Kind_KIND_JOURNAL_ENTRY, CreatedAt: at, FirstLine: "Scopes come from the folders.", Takeaway: "Do not hand-write scopes.",
 			}}},
@@ -156,6 +159,7 @@ func routes() []aRoute {
 			},
 			method: http.MethodGet, path: "/v1/recap",
 			query:  "project.key=github.com%2Fgolang%2Fgo&project.name=go&project.organization=github.com%2Fgolang",
+			fields: &rememberv1.GetRecapRequest{Project: goRef},
 			answer: &rememberv1.GetRecapResponse{Text: "# Memory (Remember)\n", BuiltAt: at},
 		},
 		{
@@ -163,7 +167,7 @@ func routes() []aRoute {
 			call: func(ctx context.Context, c client.Client, _ client.Admin) (proto.Message, error) {
 				return c.GetRecap(ctx, &rememberv1.GetRecapRequest{})
 			},
-			method: http.MethodGet, path: "/v1/recap",
+			method: http.MethodGet, path: "/v1/recap", fields: &rememberv1.GetRecapRequest{},
 			answer: &rememberv1.GetRecapResponse{BuiltAt: at},
 		},
 		{
@@ -219,7 +223,7 @@ func routes() []aRoute {
 			call: func(ctx context.Context, _ client.Client, a client.Admin) (proto.Message, error) {
 				return a.ListPeople(ctx, &rememberv1.ListPeopleRequest{})
 			},
-			method: http.MethodGet, path: "/v1/admin/people",
+			method: http.MethodGet, path: "/v1/admin/people", fields: &rememberv1.ListPeopleRequest{},
 			answer: &rememberv1.ListPeopleResponse{People: []*rememberv1.AdminPerson{{
 				Person:   &rememberv1.Person{Id: 1, Name: "ada"},
 				Machines: []*rememberv1.Machine{{Id: 2, Name: "laptop", KeyId: "abc", JoinedAt: at, LastSeenAt: at}},
@@ -230,7 +234,7 @@ func routes() []aRoute {
 			call: func(ctx context.Context, _ client.Client, a client.Admin) (proto.Message, error) {
 				return a.RemoveMachine(ctx, &rememberv1.RemoveMachineRequest{MachineId: 7})
 			},
-			method: http.MethodDelete, path: "/v1/admin/machines/7",
+			method: http.MethodDelete, path: "/v1/admin/machines/7", fields: &rememberv1.RemoveMachineRequest{MachineId: 7},
 			answer: &rememberv1.RemoveMachineResponse{},
 		},
 		{
