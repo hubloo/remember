@@ -137,3 +137,24 @@ func TestTheNameOfAToolNeverSendsASecret(t *testing.T) {
 	m.sentNone(githubToken)
 	assert.Equal(t, "mcp__[redacted github token]__list_issues", m.lastTrace().GetActions()[0].GetTool())
 }
+
+func TestAKeyANotebookKeepsLineByLineNeverReachesTheServer(t *testing.T) {
+	m := newMachine(t)
+	lines := base64Lines(7, 12)
+	source := []string{"import os\n", "KEY = \"\"\"\n", "-----BEGIN " + "RSA PRIVATE KEY-----\n"}
+	for _, l := range lines {
+		source = append(source, l+"\n")
+	}
+	source = append(source, "-----END "+"RSA PRIVATE KEY-----\n", "\"\"\"\n")
+	notebook, err := json.MarshalIndent(map[string]any{
+		"cells":    []any{map[string]any{"cell_type": "code", "execution_count": nil, "metadata": map[string]any{}, "outputs": []any{}, "source": source}},
+		"metadata": map[string]any{}, "nbformat": 4, "nbformat_minor": 5,
+	}, "", " ")
+	require.NoError(t, err)
+	m.message("What does the notebook load?")
+	m.tool("Bash", map[string]any{"command": "cat analysis.ipynb"}, string(notebook))
+
+	m.answer("A key.")
+
+	m.sentNone(prefixes(lines, 32)...)
+}

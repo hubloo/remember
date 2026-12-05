@@ -1,6 +1,7 @@
 package capture_test
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -47,6 +48,37 @@ func TestActionRedactsEachStringOfAJSONDecoded(t *testing.T) {
 		input, output := cleaner.Action(c.text, c.text)
 
 		assert.Equal(t, c.want, input, c.name)
+		assert.Equal(t, c.want, output, c.name)
+	}
+}
+
+// spanning is fakeFilter that redacts as well what lies between << and >>, across lines but not
+// across the quotes of a JSON, as a private key in PEM from its first line to its last.
+type spanning struct{ fakeFilter }
+
+var span = regexp.MustCompile(`<<[^"\n>]*(?:\n[^"\n>]*)*>>`)
+
+func (s spanning) Redact(text string) string {
+	return span.ReplaceAllString(s.fakeFilter.Redact(text), capture.Marker("span"))
+}
+
+func TestActionRedactsTheStringsOfAnArrayOfStringsAloneAsTheirWholeToo(t *testing.T) {
+	cleaner := capture.NewCleaner(spanning{}, capture.Budgets{})
+	for _, c := range []struct{ name, text, want string }{
+		{
+			"a secret its lines split", `{"source":["a\n","<<b\n","c\n",">>d\n","e s3cret\n"],"n":1}`,
+			`{"source":["a\n","[redacted span]d\n","e [redacted fake]\n"],"n":1}`,
+		},
+		{"two secrets", `["<<a","b>>","c","<<d","e>>","f"]`, `["[redacted span]\nc\n[redacted span]","f"]`},
+		{"a secret within a line", `["a <<b>> c","d"]`, `["a [redacted span] c","d"]`},
+		{"no secret across its lines", `["a","b s3cret"]`, `["a","b [redacted fake]"]`},
+		{"a line of json", `["{\"token\":\"s\\u0033cret\"}","<<b"]`, `["{\"token\":\"[redacted fake]\"}","<<b"]`},
+		{"strings and more", `["<<a",1,"b>>"]`, `["<<a",1,"b>>"]`},
+		{"one string", `["<<a"]`, `["<<a"]`},
+		{"none", `[]`, `[]`},
+	} {
+		_, output := cleaner.Action("{}", c.text)
+
 		assert.Equal(t, c.want, output, c.name)
 	}
 }
