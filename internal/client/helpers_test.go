@@ -141,6 +141,15 @@ func (n *network) pairHome(t *testing.T, home config.Home) {
 	}))
 }
 
+// readMessage reads the body of r into m, in its Content-Type.
+func readMessage(r *http.Request, m proto.Message) error {
+	data, err := io.ReadAll(r.Body)
+	if err != nil {
+		return err
+	}
+	return decodeMessage(r.Header.Get("Content-Type"), data, m)
+}
+
 // decodeMessage reads data into m, in the media type of contentType.
 func decodeMessage(contentType string, data []byte, m proto.Message) error {
 	mediaType, _, err := mime.ParseMediaType(contentType)
