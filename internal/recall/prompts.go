@@ -2,7 +2,15 @@ package recall
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"strconv"
+	"strings"
+	"time"
+
+	"github.com/hubloo/remember/internal/model"
+	"github.com/hubloo/remember/internal/search"
 )
 
 // rewriter is the system prompt of the rewriter (docs/memory.md), as the benchmark measured it:
@@ -57,3 +65,144 @@ var selectorSchema = json.RawMessage(`{"type":"object","properties":{"picks":{"t
 	`"items":{"type":"object","properties":{"id":{"type":"string"},"takeaway":{"type":"string"}},` +
 	`"required":["id","takeaway"],"additionalProperties":false},"maxItems":` + strconv.Itoa(Picks) +
 	`}},"required":["picks"],"additionalProperties":false}`)
+
+// situation is what both prompts read of a message, in the order they name it: the key of the
+// project, empty for none; the last answer of the agent; the earlier messages of the user in the
+// session, oldest first; the message.
+type situation struct {
+	Project         string   `json:"project"`
+	PreviousMessage string   `json:"previous_message"`
+	SessionSoFar    []string `json:"session_so_far"`
+	Message         string   `json:"message"`
+}
+
+// situationOf returns the situation of m.
+func situationOf(m Message) situation {
+	return situation{
+		Project:         m.Project.Key,
+		PreviousMessage: m.Previous,
+		// An empty list rather than null for none.
+		SessionSoFar: append([]string{}, m.SessionSoFar...),
+		Message:      m.Text,
+	}
+}
+
+// selection is what the selector reads: the situation, then the candidates.
+type selection struct {
+	situation
+	Candidates []candidate `json:"candidates"`
+}
+
+// candidate is a record the selector sees: its id as a string, the day it was written and its
+// first line.
+type candidate struct {
+	ID        string `json:"id"`
+	Date      string `json:"date"`
+	FirstLine string `json:"first_line"`
+}
+
+// candidateOf returns what the selector sees of hit.
+func candidateOf(hit search.Hit) candidate {
+	return candidate{
+		ID:        strconv.FormatInt(hit.ID, 10),
+		Date:      hit.CreatedAt.UTC().Format(time.DateOnly),
+		FirstLine: hit.FirstLine,
+	}
+}
+
+// prompt returns the prompt of v, as JSON, which keeps apart what the messages hold, whatever it
+// is.
+func prompt(v any) string {
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	// The messages are read by a model, not a browser: <, > and & stay as they are.
+	enc.SetEscapeHTML(false)
+	// Strings and lists of strings always encode.
+	_ = enc.Encode(v)
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// rewritten is the answer of the rewriter.
+type rewritten struct {
+	Queries *[]string `json:"queries"`
+}
+
+// queriesOf returns the queries of the answer text of the rewriter, the blank ones left out, or
+// an error wrapping model.ErrFailed when the answer does not follow its schema.
+func queriesOf(text string) ([]string, error) {
+	var answer rewritten
+	if !decode(text, &answer) || answer.Queries == nil || len(*answer.Queries) > Queries {
+		return nil, outsideSchema("rewriter")
+	}
+	var queries []string
+	for _, q := range *answer.Queries {
+		if q = strings.TrimSpace(q); q != "" {
+			queries = append(queries, q)
+		}
+	}
+	return queries, nil
+}
+
+// selected is the answer of the selector.
+type selected struct {
+	Picks *[]pick `json:"picks"`
+}
+
+// pick is a candidate the selector kept, with its takeaway.
+type pick struct {
+	ID       *string `json:"id"`
+	Takeaway *string `json:"takeaway"`
+}
+
+// itemsOf returns the items the answer text of the selector picks among hits, in its order: a
+// pick of an id it was not given, of an id picked already or without a takeaway is left out. An
+// error wrapping model.ErrFailed when the answer does not follow its schema.
+func itemsOf(text string, hits []search.Hit) ([]Item, error) {
+	var answer selected
+	if !decode(text, &answer) || answer.Picks == nil || len(*answer.Picks) > Picks {
+		return nil, outsideSchema("selector")
+	}
+	given := make(map[string]search.Hit, len(hits))
+	for _, hit := range hits {
+		given[strconv.FormatInt(hit.ID, 10)] = hit
+	}
+	var items []Item
+	for _, p := range *answer.Picks {
+		if p.ID == nil || p.Takeaway == nil {
+			return nil, outsideSchema("selector")
+		}
+		id, takeaway := strings.TrimSpace(*p.ID), strings.TrimSpace(*p.Takeaway)
+		hit, ok := given[id]
+		if !ok || takeaway == "" {
+			continue
+		}
+		delete(given, id)
+		items = append(items, Item{
+			ID:        hit.ID,
+			Kind:      hit.Kind,
+			CreatedAt: hit.CreatedAt,
+			FirstLine: hit.FirstLine,
+			Takeaway:  takeaway,
+		})
+	}
+	return items, nil
+}
+
+// outsideSchema is the error of an answer of the model of role that does not follow its schema: a
+// failure of the model.
+func outsideSchema(role string) error {
+	return fmt.Errorf("%w: the answer of the %s does not follow its schema", model.ErrFailed, role)
+}
+
+// decode reads the one JSON value of text into v, and tells whether it could: a key v does not
+// have, a value of another type or a second value is refused. Why it could not is left out, since
+// the error of the decoder may quote the answer.
+func decode(text string, v any) bool {
+	dec := json.NewDecoder(strings.NewReader(text))
+	dec.DisallowUnknownFields()
+	if dec.Decode(v) != nil {
+		return false
+	}
+	_, err := dec.Token()
+	return errors.Is(err, io.EOF)
+}
