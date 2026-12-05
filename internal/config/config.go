@@ -20,12 +20,16 @@ type Client struct {
 	Log  Log
 }
 
-// environment is what every command reads from the environment. A variable left empty counts as
+// environment is what Remember reads from the environment: what every command reads, and the
+// settings of the network of the server, which win over its file. A variable left empty counts as
 // unset.
 type environment struct {
 	Home      string `env:"REMEMBER_HOME"`
 	LogLevel  string `env:"REMEMBER_LOG_LEVEL" envDefault:"info"`
 	LogPretty bool   `env:"REMEMBER_LOG_PRETTY"`
+	Network   string `env:"REMEMBER_NETWORK"`
+	Address   string `env:"REMEMBER_ADDRESS"`
+	PublicURL string `env:"REMEMBER_PUBLIC_URL"`
 }
 
 // LoadClient reads the configuration of a command from the environment, and refuses a home folder
