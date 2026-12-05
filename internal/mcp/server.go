@@ -36,6 +36,7 @@ func NewServer(memory Memory, p project.Project, log zerolog.Logger) *Server {
 	})
 	s.addSearch()
 	s.addGet()
+	s.addRemember()
 	return s
 }
 
