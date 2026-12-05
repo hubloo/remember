@@ -227,8 +227,8 @@ func commonSuffix(a, b string) int {
 	return n
 }
 
-// redactString redacts a string of a JSON: as JSON when it holds an object or an array, as a text
-// otherwise.
+// redactString redacts a string of a JSON: as JSON when it holds an object, an array or a string
+// (what a command printed in JSON), as a text otherwise.
 func (c Cleaner) redactString(text string) string {
 	if holdsJSON(text) {
 		return c.redactJSON(text)
@@ -236,11 +236,11 @@ func (c Cleaner) redactString(text string) string {
 	return c.filter.Redact(text)
 }
 
-// holdsJSON says whether a string of a JSON holds an object or an array, which redactString
-// redacts as JSON.
+// holdsJSON says whether a string of a JSON holds an object, an array or a string, which
+// redactString redacts as JSON.
 func holdsJSON(text string) bool {
 	start := strings.TrimLeft(text, " \t\r\n")
-	return start != "" && (start[0] == '{' || start[0] == '[')
+	return start != "" && strings.IndexByte(`{["`, start[0]) >= 0
 }
 
 // writeJSONString writes text to out as a JSON string, its <, > and & as they are.
