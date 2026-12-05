@@ -55,7 +55,7 @@ func TestSessionStartPrintsTheRecapKeptWithItsAgeWhenTheServerIsLate(t *testing.
 	began := time.Now()
 	added := m.start()
 
-	assert.Less(t, time.Since(began), 5*time.Second, "the hook waits for the budget of the recap alone")
+	assert.Less(t, time.Since(began), m.parts.Budgets.Hook, "the hook waits for the budget of the recap alone, not of the hook")
 	assert.Equal(t, "# Memory (Remember)\n_Cached 3 h ago: the memory server did not answer in time._\n\n## This project\n- The service listens on a Unix socket only.  #88123\n", added)
 }
 

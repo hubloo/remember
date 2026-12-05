@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 
 	"github.com/hubloo/remember/internal/agent"
 	"github.com/hubloo/remember/internal/capture"
+	"github.com/hubloo/remember/internal/capture/patterns"
 	rememberv1 "github.com/hubloo/remember/pkg/gen/remember/v1"
 )
 
@@ -27,6 +29,22 @@ func (plain) Redact(text string) string { return text }
 func (plain) NamesSecretFile(string) bool { return false }
 
 var _ capture.SecretFilter = plain{}
+
+// widest is a secret filter that keeps the length of the longest text it was given to redact.
+type widest struct {
+	capture.SecretFilter
+	longest atomic.Int64
+}
+
+func (w *widest) Redact(text string) string {
+	for n := int64(len(text)); ; {
+		seen := w.longest.Load()
+		if n <= seen || w.longest.CompareAndSwap(seen, n) {
+			break
+		}
+	}
+	return w.SecretFilter.Redact(text)
+}
 
 // lastTrace returns the last trace the server was sent.
 func (m *machine) lastTrace() *rememberv1.TurnTrace {
@@ -263,19 +281,29 @@ func TestTheSendingStopsWhenTheServerCannotBeReached(t *testing.T) {
 	assert.Equal(t, 1, sends, "the queues after the first are not tried")
 }
 
-func TestTurnEndQueuesATurnOfHugeOutputsWellWithinItsBudget(t *testing.T) {
-	m := newMachine(t)
+// hugeOutput is what a tool prints of a log of 2 MiB, a secret at each end.
+var hugeOutput = githubToken + " " + strings.Repeat("log line of the planner\n", 2<<20/24) + " " + githubToken
+
+// dumpLogs writes in the transcript a turn of 12 actions that each print hugeOutput.
+func (m *machine) dumpLogs() {
+	m.t.Helper()
 	m.message("Dump the logs.")
 	for i := range 12 {
-		huge := githubToken + " " + strings.Repeat("log line of the planner\n", 2<<20/24) + " " + githubToken
-		m.tool("Bash", map[string]any{"command": fmt.Sprintf("cat logs/%d.log", i)}, huge)
+		m.tool("Bash", map[string]any{"command": fmt.Sprintf("cat logs/%d.log", i)}, hugeOutput)
 	}
-	m.flush()
+}
 
-	began := time.Now()
+func TestTurnEndQueuesATurnOfHugeOutputsRedactingThemOnlyOnceBound(t *testing.T) {
+	m := newMachine(t)
+	filter := &widest{SecretFilter: patterns.New()}
+	m.parts.Filter = filter
+	m.dumpLogs()
+
 	m.answer("Dumped.")
 
-	assert.Less(t, time.Since(began), 4*time.Second, "the outputs are bound before their secrets are redacted")
+	// The redaction of megabytes would spend the budget of the hook: the filter reads only what
+	// the bound keeps of each output, around its cut.
+	assert.Less(t, filter.longest.Load(), int64(len(hugeOutput)/16), "the outputs are bound before their secrets are redacted")
 	trace := m.lastTrace()
 	require.Len(t, trace.GetActions(), 12)
 	for _, a := range trace.GetActions() {

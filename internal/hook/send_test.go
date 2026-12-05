@@ -199,7 +199,7 @@ func TestTheSendingAtTheStartOfASessionTakesWhatTheRecapLeft(t *testing.T) {
 	began := time.Now()
 	m.start()
 
-	assert.Less(t, time.Since(began), 5*time.Second, "the budget of the recap, 200 ms, bounds the sending")
+	assert.Less(t, time.Since(began), m.parts.Budgets.Send, "the budget of the recap, 200 ms, bounds the sending, not the budget of the sending")
 	assert.Equal(t, 1, m.pending(session))
 }
 
