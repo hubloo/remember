@@ -318,6 +318,7 @@ var redactors = []func(text string) string{
 	ifAnyFold([]string{"value"}, ifAnyFold([]string{"name", "key"}, redactSiblings)),
 	ifAnyFold(secretWords, redactSecretObjects),
 	ifAnyFold([]string{"cookies"}, redactCookieArrays),
+	redactBlockScalars,
 	ifAny([]string{"</"}, redactXML),
 	ifAnyFold([]string{"password", "identified"}, redactSQLPasswords),
 	ifAnyFold([]string{"insert", "replace"}, redactSQLInserts),

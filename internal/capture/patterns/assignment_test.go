@@ -369,3 +369,22 @@ func TestRedactAKeyThatProseNames(t *testing.T) {
 		{"a key of a map", "the key user-42 is cached", "the key user-42 is cached"},
 	})
 }
+
+func TestRedactTheBlockScalarOfASecretName(t *testing.T) {
+	runLeaks(t, []leak{
+		{"a literal block", "db:\n  password: |\n    hunter2xyz\n  user: app\n", "hunter2xyz"},
+		{"a folded block", "db_password: >-\n  Xy7(abc)!\n", "Xy7(abc)!"},
+		{"a block in a list", "- token: |\n    t0ken-fake-value\n", "t0ken-fake-value"},
+		{"a block of lines", "secret: |\n  first-fake-line\n  second-fake-line\n", "second-fake-line"},
+		{"a tab before the indicator", "password:\t|\n  hunter2xyz\n", "hunter2xyz"},
+		{"spaces before the indicator", "password:   |\n  hunter2xyz\n", "hunter2xyz"},
+		{"a tag", "password: !!str |\n  hunter2xyz\n", "hunter2xyz"},
+		{"an anchor", "password: &db >-\n  hunter2xyz\n", "hunter2xyz"},
+		{"a tag and an anchor", "password: &db !!str |-\n  hunter2xyz\n", "hunter2xyz"},
+		{"a blank before the colon", "password : |\n  hunter2xyz\n", "hunter2xyz"},
+	})
+	runRedacts(t, []redacts{
+		{"the lines after the block", "password: |\n  hunter2xyz\nuser: app\n", "password: |\n  [redacted password]\nuser: app\n"},
+		{"a description", "description: |\n  Rotate the password monthly.\n", "description: |\n  Rotate the password monthly.\n"},
+	})
+}
