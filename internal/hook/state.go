@@ -25,11 +25,23 @@ const lockRetry = 2 * time.Millisecond
 // removed and made again would let two processes hold it at once.
 const lockFile = ".lock"
 
-// state is what the hooks of a session leave for its next ones: the project of its folder.
+// state is what the hooks of a session leave for its next ones: the project of its folder, the
+// last turn its user started, and the recalls still to deliver.
 type state struct {
 	// Folder is the folder Project was read from.
 	Folder  string           `json:"folder,omitempty"`
 	Project *project.Project `json:"project,omitempty"`
+	// Turn is the index of the last turn of the session a hook saw.
+	Turn int `json:"turn,omitempty"`
+	// Recalls are the turns whose recall was started and is not delivered yet, oldest first.
+	Recalls []pendingRecall `json:"recalls,omitempty"`
+}
+
+// pendingRecall is a recall started and not delivered yet.
+type pendingRecall struct {
+	Turn int `json:"turn"`
+	// Misses counts the questions the server did not answer.
+	Misses int `json:"misses,omitempty"`
 }
 
 // statePath is the file of the state of session, an id capture.CheckSession accepted.
@@ -38,7 +50,7 @@ func (h *Hooks) statePath(session string) string {
 }
 
 // readState returns the state of session, empty for a session without one, or whose file does
-// not read: what a state lost held is told again.
+// not read: a state lost costs a recall at most.
 func (h *Hooks) readState(session string) (state, error) {
 	data, err := readLimited(h.statePath(session), maxState)
 	if errors.Is(err, fs.ErrNotExist) {
