@@ -49,7 +49,7 @@ func TestATextIsCutAtTheEndOfALineElseAtABlank(t *testing.T) {
 }
 
 func TestATextIsCutBeforeAKeyItsCutWouldLeaveOpen(t *testing.T) {
-	opened := "the key:\n-----BEGIN " + "EC PRIVATE KEY-----\n" + strings.Repeat("S2V5TGluZQ\n", 10)
+	opened := "the key:\n-----BEGIN " + "EC PRIVATE KEY-----\n" + strings.Repeat(strings.Repeat("S2V5TGluZQ", 6)+"\n", 10)
 	closed := opened + "-----END " + "EC PRIVATE KEY-----\n"
 
 	assert.Equal(t, "the key:\n", cut(closed+"and the rest", len(opened)))

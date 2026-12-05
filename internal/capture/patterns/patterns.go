@@ -155,7 +155,7 @@ var redactors = []func(text string) string{
 	// search prints them. A block whose start was cut away is redacted back from its last line.
 	ifAny(pemBegin, format("private key", `(?s:-----BEGIN `+pemHeader+`.*?-----END `+pemHeader+`)`, 0, nil)),
 	ifAny(pemBegin, format("private key", `-----BEGIN `+pemHeader+
-		`(?:(?:\r?\n|(?:\\r)?\\n)+`+pemLinePrefix+`(?:[A-Za-z0-9+/=]+|(?:Proc-Type|DEK-Info|Comment): [^\r\n\\]*))*`, 0, nil)),
+		`(?:[ \t]*(?:\r?\n|(?:\\r)?\\n)+`+pemLinePrefix+`(?:[A-Za-z0-9+/=]+|(?:Proc-Type|DEK-Info|Comment): [^\r\n\\]*))*`, 0, nil)),
 	ifAny(pemEnd, redactKeyTails),
 	// A key in PEM encoded once more in base64, as the client-key-data of a kubeconfig: the
 	// base64 of its first line starts it.

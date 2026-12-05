@@ -74,7 +74,13 @@ const (
 	blockBegin = "-----BEGIN "
 	blockEnd   = "-----END "
 	blockDash  = "-----"
+	// longestLabel bounds the label of a block, a few words.
+	longestLabel = 64
 )
+
+// publicLabels are what the label of a block that holds nothing secret holds: a certificate, its
+// request or its revocations, a public key, a signature, a message signed in clear.
+var publicLabels = []string{"CERTIFICATE", "PUBLIC KEY", "SIGNATURE", "SIGNED MESSAGE", "CRL"}
 
 // ClosedHead returns end, or where a head of text cut at end ends instead so that it closes every
 // block it opens: before the first line of the block it leaves open. Between its first line and
@@ -82,11 +88,11 @@ const (
 // other, and a cut that leaves one of them out leaves the rest to no filter.
 func ClosedHead(text string, end int) int {
 	from := 0
-	if i := strings.LastIndex(text[:end], blockEnd); i >= 0 {
-		from = i + len(blockEnd)
+	if i, lineEnd := lastBlockLine(text, 0, end, blockEnd); i >= 0 {
+		from = min(lineEnd, end)
 	}
-	if i := strings.Index(text[from:end], blockBegin); i >= 0 {
-		return from + i
+	if i := firstBlockLine(text, from, end, blockBegin); i >= 0 {
+		return i
 	}
 	return end
 }
@@ -94,24 +100,103 @@ func ClosedHead(text string, end int) int {
 // OpenedTail returns start, or where a tail of text cut at start starts instead so that it opens
 // every block it closes: after the last line of the last block it closes without opening it.
 func OpenedTail(text string, start int) int {
-	tail := text[start:]
-	if i := strings.Index(tail, blockBegin); i >= 0 {
-		tail = tail[:i]
+	to := len(text)
+	if i := firstBlockLine(text, start, to, blockBegin); i >= 0 {
+		to = i
 	}
-	i := strings.LastIndex(tail, blockEnd)
-	if i < 0 {
-		return start
+	if i, lineEnd := lastBlockLine(text, start, to, blockEnd); i >= 0 {
+		return lineEnd
 	}
-	// The last line ends with its dashes, or with the line, or the text, when it lacks them.
-	rest := text[start+i+len(blockEnd):]
-	line := rest
-	if n := strings.IndexByte(rest, '\n'); n >= 0 {
-		line = rest[:n]
+	return start
+}
+
+// blockLine returns where the line of a block whose marker (blockBegin or blockEnd) starts at i of
+// text ends, past its closing dashes, and whether it is the first or the last line of a block that
+// may hold a secret. Such a line holds a label of letters, digits and spaces between its marker and
+// its dashes, whatever comes before it or after them: a cut through a block left open sends the
+// lines of a key to no filter, so a line fails closed. Only two open no block: a label of something
+// public (publicLabels), and prose that names the line (prose).
+func blockLine(text string, i int, marker string) (int, bool) {
+	rest := text[i+len(marker):]
+	n := 0
+	for n < len(rest) && n <= longestLabel && isLabel(rest[n]) {
+		n++
 	}
-	if d := strings.Index(line, blockDash); d >= 0 {
-		line = line[:d+len(blockDash)]
+	label := rest[:n]
+	if n == 0 || !strings.HasPrefix(rest[n:], blockDash) {
+		return 0, false
 	}
-	return start + i + len(blockEnd) + len(line)
+	end := i + len(marker) + n + len(blockDash)
+	upper := strings.ToUpper(label)
+	for _, public := range publicLabels {
+		if strings.Contains(upper, public) {
+			return end, false
+		}
+	}
+	return end, !prose(text[end:])
+}
+
+// proseReach bounds how far prose reads for the words after a line of a block.
+const proseReach = 256
+
+// prose says whether after, what follows the dashes of a line of a block, tells that the line is
+// named in prose rather than written: a backtick closes it, and words follow on its line, as in
+// "starts with `-----BEGIN OPENSSH PRIVATE KEY-----`, then".
+func prose(after string) bool {
+	if after == "" || after[0] != '`' {
+		return false
+	}
+	for i := 1; i < min(len(after), proseReach); i++ {
+		switch c := after[i]; {
+		case c == '\n' || c == '\r' || c == '\\':
+			// The end of the line, or an escape that may be one.
+			return false
+		case 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z':
+			return true
+		}
+	}
+	return false
+}
+
+func isLabel(c byte) bool {
+	return c == ' ' || '0' <= c && c <= '9' || 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z'
+}
+
+// maxBlockLines bounds how many markers a cut reads past for the line of a block it looks for: a
+// text full of markers is read in a time its length bounds, and the marker past the bound counts
+// as a line of a block.
+const maxBlockLines = 1 << 10
+
+// firstBlockLine returns where the first line of a block (blockLine) whose marker lies within
+// text[from:to] starts, or -1.
+func firstBlockLine(text string, from, to int, marker string) int {
+	for read := 0; from < to; read++ {
+		j := strings.Index(text[from:to], marker)
+		if j < 0 {
+			return -1
+		}
+		if _, ok := blockLine(text, from+j, marker); ok || read == maxBlockLines {
+			return from + j
+		}
+		from += j + len(marker)
+	}
+	return -1
+}
+
+// lastBlockLine returns where the last line of a block (blockLine) whose marker lies within
+// text[from:to] starts and ends, or -1.
+func lastBlockLine(text string, from, to int, marker string) (int, int) {
+	for read := 0; from < to; read++ {
+		j := strings.LastIndex(text[from:to], marker)
+		if j < 0 {
+			return -1, 0
+		}
+		if end, ok := blockLine(text, from+j, marker); ok || read == maxBlockLines {
+			return from + j, max(end, from+j+len(marker))
+		}
+		to = from + j
+	}
+	return -1, 0
 }
 
 // cutMarker is the line that takes the place of n bytes cut.

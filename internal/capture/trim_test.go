@@ -171,3 +171,91 @@ func TestTrimKeepsABlockItsHeadOrItsTailHoldsWhole(t *testing.T) {
 	assert.True(t, strings.HasPrefix(head, certificate), head)
 	assert.True(t, strings.HasSuffix(tail, certificate), tail)
 }
+
+func TestAHeadThatNamesTheFirstLineOfAKeyInProseKeepsItsText(t *testing.T) {
+	text := "Save it in a file that starts with `-----BEGIN " + "OPENSSH PRIVATE KEY-----`, then run ssh-add on it. " + strings.Repeat("More prose. ", 100)
+
+	assert.Equal(t, 600, ClosedHead(text, 600))
+	assert.Contains(t, trim(text, 400), "Save it in a file")
+}
+
+func TestTheCertificatesOfAnOutputAreKeptAtItsCuts(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("CONNECTED(00000003)\n---\nCertificate chain\n")
+	for i := range 2 {
+		fmt.Fprintf(&b, " %d s:CN = example.com\n-----BEGIN CERTIFICATE-----\n%s\n-----END CERTIFICATE-----\n", i, strings.Join(keyLines(30), "\n"))
+	}
+	b.WriteString("---\nServer certificate\nsubject=CN = example.com\n")
+	text := b.String()
+	inFirst, inSecond := strings.Index(text, "010"), strings.LastIndex(text, "020")
+
+	assert.Equal(t, inFirst, ClosedHead(text, inFirst), "a head that cuts a certificate")
+	assert.Equal(t, inSecond, OpenedTail(text, inSecond), "a tail that cuts a certificate")
+}
+
+func TestTheFirstLineOfAKeyWithinAJSONOpensABlock(t *testing.T) {
+	text := `{"key": "-----BEGIN ` + `RSA PRIVATE KEY-----\n` + strings.Join(keyLines(30), `\n`) + `\n-----END ` + `RSA PRIVATE KEY-----\n"}`
+	begin := strings.Index(text, "-----BEGIN")
+
+	assert.Equal(t, begin, ClosedHead(text, begin+200))
+	assert.Equal(t, len(text)-len(`\n"}`), OpenedTail(text, begin+200))
+}
+
+func TestAnyFirstLineOfAKeyBeforeItsLinesOpensABlock(t *testing.T) {
+	lines := strings.Join(keyLines(30), "\n")
+	for name, text := range map[string]string{
+		"a blank after its dashes":  "-----BEGIN " + "RSA PRIVATE KEY----- \n" + lines,
+		"a tab after its dashes":    "-----BEGIN " + "RSA PRIVATE KEY-----\t\n" + lines,
+		"a CRLF":                    "-----BEGIN " + "RSA PRIVATE KEY-----\r\n" + strings.ReplaceAll(lines, "\n", "\r\n"),
+		"a quote after its dashes":  `KEY="-----BEGIN ` + `RSA PRIVATE KEY-----'` + "\n" + lines,
+		"its lines on its own line": "-----BEGIN " + "RSA PRIVATE KEY----- " + strings.ReplaceAll(lines, "\n", " "),
+		"its lines in a json list":  `["-----BEGIN ` + `RSA PRIVATE KEY-----", "` + strings.ReplaceAll(lines, "\n", `", "`) + `"]`,
+		"numbered lines":            "1\t-----BEGIN " + "RSA PRIVATE KEY-----\n" + "2\t" + strings.ReplaceAll(lines, "\n", "\n3\t"),
+		"armor with its headers":    "-----BEGIN " + "PGP PRIVATE KEY BLOCK-----\nVersion: GnuPG v2\nComment: the deploy key\n\n" + lines,
+		"nothing after it":          "the key:\n-----BEGIN " + "RSA PRIVATE KEY-----",
+		"a diff":                    "+-----BEGIN " + "RSA PRIVATE KEY-----\n+" + strings.ReplaceAll(lines, "\n", "\n+"),
+		"an email quote":            "> -----BEGIN " + "RSA PRIVATE KEY-----\n> " + strings.ReplaceAll(lines, "\n", "\n> "),
+		"a comment of go":           "// -----BEGIN " + "RSA PRIVATE KEY-----\n// " + strings.ReplaceAll(lines, "\n", "\n// "),
+		"a comment of a shell":      "# -----BEGIN " + "RSA PRIVATE KEY-----\n# " + strings.ReplaceAll(lines, "\n", "\n# "),
+		"words after it":            "-----BEGIN " + "RSA PRIVATE KEY----- is the start\n" + lines,
+	} {
+		begin := strings.Index(text, "-----BEGIN")
+
+		assert.Equal(t, begin, ClosedHead(text, len(text)-1), name)
+	}
+}
+
+func TestAnyLastLineOfAKeyAfterItsLinesClosesABlock(t *testing.T) {
+	lines := strings.Join(keyLines(30), "\n")
+	for name, text := range map[string]string{
+		"a blank before it":         lines + "\n -----END " + "RSA PRIVATE KEY-----\nthe end",
+		"a quote before it":         lines + "\n\"-----END " + "RSA PRIVATE KEY-----\"\nthe end",
+		"a short line before it":    lines + "\n=AbCd\n-----END " + "RSA PRIVATE KEY-----\nthe end",
+		"its lines on its own line": strings.ReplaceAll(lines, "\n", " ") + " -----END " + "RSA PRIVATE KEY-----\nthe end",
+		"numbered lines":            lines + "\n31\t-----END " + "RSA PRIVATE KEY-----\nthe end",
+		"a diff":                    "+" + strings.ReplaceAll(lines, "\n", "\n+") + "\n+-----END " + "RSA PRIVATE KEY-----\nthe end",
+		"an email quote":            "> " + strings.ReplaceAll(lines, "\n", "\n> ") + "\n> -----END " + "RSA PRIVATE KEY-----\nthe end",
+		"a comment of go":           "// " + strings.ReplaceAll(lines, "\n", "\n// ") + "\n// -----END " + "RSA PRIVATE KEY-----\nthe end",
+		"a comment of a shell":      "# " + strings.ReplaceAll(lines, "\n", "\n# ") + "\n# -----END " + "RSA PRIVATE KEY-----\nthe end",
+		"words before it":           lines + "\nthe key ends -----END " + "RSA PRIVATE KEY-----\nthe end",
+	} {
+		end := strings.LastIndex(text, blockDash) + len(blockDash)
+
+		assert.Equal(t, end, OpenedTail(text, 10), name)
+	}
+}
+
+func TestATailThatNamesTheLastLineOfAKeyInProseKeepsItsText(t *testing.T) {
+	text := strings.Repeat("More prose. ", 100) + "The file ends with `-----END " + "OPENSSH PRIVATE KEY-----`, then a line break."
+
+	assert.Equal(t, 600, OpenedTail(text, 600))
+}
+
+func TestACutReadsABoundedNumberOfLinesOfBlocks(t *testing.T) {
+	// A megabyte of lines of certificates, without a line break.
+	begins := strings.Repeat("-----BEGIN CERTIFICATE----- ", 1<<20/28)
+	ends := strings.Repeat("-----END CERTIFICATE----- ", 1<<20/26)
+
+	assert.Equal(t, maxBlockLines*28, ClosedHead(begins, len(begins)), "the marker past the bound counts")
+	assert.Equal(t, len(ends)-maxBlockLines*26-1, OpenedTail(ends, 0), "the marker past the bound counts")
+}

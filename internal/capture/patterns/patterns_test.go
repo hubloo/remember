@@ -55,6 +55,11 @@ func TestRedactPrivateKeys(t *testing.T) {
 			"[redacted private key]\n[... 812 bytes cut ...]\ntail",
 		},
 		{
+			"a key whose end was cut, blanks after its first line",
+			"-----BEGIN " + "EC PRIVATE KEY----- \t\n" + pemBody + "\n[... 812 bytes cut ...]\ntail",
+			"[redacted private key]\n[... 812 bytes cut ...]\ntail",
+		},
+		{
 			"a text full of first lines without their last", strings.Repeat("-----BEGIN "+"PRIVATE KEY-----\n", 1<<15),
 			strings.Repeat("[redacted private key]\n", 1<<15),
 		},
