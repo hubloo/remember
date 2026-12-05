@@ -21,10 +21,21 @@ func TestValidateAcceptsAFullRequest(t *testing.T) {
 		Prompt:          "ping",
 		MaxOutputTokens: 64,
 		Schema:          json.RawMessage(` {"type":"object"}`),
+		Effort:          model.EffortHigh,
 		Timeout:         time.Second,
 	}
 
 	require.NoError(t, req.Validate())
+}
+
+func TestEffortsGoFromTheLeastToTheMost(t *testing.T) {
+	assert.Equal(t, []model.Effort{model.EffortLow, model.EffortMedium, model.EffortHigh}, model.Efforts())
+}
+
+func TestValidateAcceptsEveryEffort(t *testing.T) {
+	for _, effort := range model.Efforts() {
+		require.NoError(t, model.Request{Prompt: "ping", Effort: effort}.Validate())
+	}
 }
 
 func TestValidateAcceptsAPromptAlone(t *testing.T) {
@@ -44,6 +55,7 @@ func TestValidateRefusesWhatCannotBeSent(t *testing.T) {
 		{"a schema that is not JSON", model.Request{Prompt: "ping", Schema: json.RawMessage(`{"type":`)}, "schema"},
 		{"a schema that is not an object", model.Request{Prompt: "ping", Schema: json.RawMessage(`["type"]`)}, "schema"},
 		{"an empty schema", model.Request{Prompt: "ping", Schema: json.RawMessage{}}, "schema"},
+		{"an effort of another vocabulary", model.Request{Prompt: "ping", Effort: "xhigh"}, `the effort "xhigh" is none of low, medium, high`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
