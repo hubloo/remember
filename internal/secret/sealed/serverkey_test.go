@@ -179,3 +179,52 @@ func TestLoadServerKeyFailsWhenItsFolderIsReadOnly(t *testing.T) {
 	require.ErrorContains(t, err, "write the key of the server")
 	require.ErrorIs(t, err, fs.ErrPermission)
 }
+
+func TestSweepServerKeyRemovesWhatAMakingOfTheKeyLeft(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "server")
+	path := filepath.Join(dir, "key")
+	_, err := loadServerKey(path)
+	require.NoError(t, err)
+	for _, name := range []string{".key-123", ".key-abc", ".other-123", "keys", "secrets"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte("left"), 0o600))
+	}
+	require.NoError(t, os.Mkdir(filepath.Join(dir, ".key-folder"), 0o700))
+
+	require.NoError(t, sweepServerKey(path))
+
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	assert.ElementsMatch(t, []string{"key", ".key-folder", ".other-123", "keys", "secrets"}, names)
+}
+
+func TestSweepServerKeyTakesAFolderNotMadeYet(t *testing.T) {
+	require.NoError(t, sweepServerKey(filepath.Join(t.TempDir(), "server", "key")))
+}
+
+func TestSweepServerKeyFailsWhenItsFolderCannotBeListed(t *testing.T) {
+	skipAsRoot(t)
+	dir := filepath.Join(t.TempDir(), "server")
+	require.NoError(t, os.Mkdir(dir, 0o300))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+	err := sweepServerKey(filepath.Join(dir, "key"))
+
+	require.ErrorContains(t, err, "list the folder")
+}
+
+func TestSweepServerKeyFailsWhenALeftoverCannotBeRemoved(t *testing.T) {
+	skipAsRoot(t)
+	dir := filepath.Join(t.TempDir(), "server")
+	require.NoError(t, os.Mkdir(dir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".key-123"), []byte("left"), 0o600))
+	require.NoError(t, os.Chmod(dir, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+	err := sweepServerKey(filepath.Join(dir, "key"))
+
+	require.ErrorContains(t, err, "remove what a making of the key of the server left")
+}

@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/hubloo/remember/internal/secret"
 )
@@ -80,6 +81,29 @@ func createServerKey(path string) error {
 		return fmt.Errorf("store the key of the server: %w", err)
 	}
 	return syncDir(dir)
+}
+
+// sweepServerKey removes the temporary files that a making of the key of the server at path left
+// when its process died before it could: each holds a key of the server, never used. A process
+// making the key at that very moment loses its link, and fails rather than make another key.
+func sweepServerKey(path string) error {
+	dir, prefix := filepath.Dir(path), "."+filepath.Base(path)+"-"
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("list the folder %s: %w", dir, err)
+	}
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() || !strings.HasPrefix(entry.Name(), prefix) {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("remove what a making of the key of the server left: %w", err)
+		}
+	}
+	return nil
 }
 
 // makeDir makes dir, readable by its owner alone, and syncs its parent: a folder made here must
