@@ -113,8 +113,24 @@ func TestTheEndOfASession(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, agent.Event{
 		Moment: agent.MomentSessionEnd, Name: "SessionEnd", SessionID: sessionID,
-		Folder: "/work/garden", Transcript: transcript,
+		Folder: "/work/garden", Transcript: transcript, Reason: agent.EndExited,
 	}, event)
+}
+
+func TestTheEndOfASessionSaysWhyItEnded(t *testing.T) {
+	for reason, want := range map[string]agent.EndReason{
+		"prompt_input_exit":           agent.EndExited,
+		"logout":                      agent.EndExited,
+		"clear":                       agent.EndCleared,
+		"resume":                      agent.EndExited,
+		"other":                       "",
+		"bypass_permissions_disabled": "",
+	} {
+		event, ok := parse(t, agent.MomentSessionEnd, input(t, agent.MomentSessionEnd, "/t.jsonl", map[string]any{"reason": reason}))
+
+		require.True(t, ok, reason)
+		assert.Equal(t, want, event.Reason, reason)
+	}
 }
 
 func TestAnEventOfAnotherMomentIsNoEvent(t *testing.T) {

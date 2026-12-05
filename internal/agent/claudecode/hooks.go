@@ -19,6 +19,16 @@ var sources = map[string]agent.Source{
 	"compact": agent.SourceCompact,
 }
 
+// reasons maps why Claude Code says a session ended to its reason. A session the user left for
+// another with /resume is left as one they exited; a session ended for another reason has none
+// Remember tells apart.
+var reasons = map[string]agent.EndReason{
+	"prompt_input_exit": agent.EndExited,
+	"logout":            agent.EndExited,
+	"resume":            agent.EndExited,
+	"clear":             agent.EndCleared,
+}
+
 // input is what Claude Code gives a hook on its standard input, read field by field: a field of
 // another type than Remember expects is left empty rather than failing the hook.
 type input map[string]json.RawMessage
@@ -92,7 +102,7 @@ func (c *claudeCode) Parse(_ context.Context, moment agent.Moment, r io.Reader) 
 			event.Answer = in.text("last_assistant_message")
 		}
 	case agent.MomentSessionEnd:
-		// The end of a session carries nothing more Remember reads.
+		event.Reason = reasons[in.text("reason")]
 	}
 	return event, true, nil
 }

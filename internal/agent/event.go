@@ -23,7 +23,20 @@ type Event struct {
 	// Answer is the final answer of the agent as it gives it at the end of a turn; empty when it
 	// gives none, and the transcript tells it.
 	Answer string
+	// Reason is why the session ended, at the end of a session; empty for a reason Remember does
+	// not tell apart.
+	Reason EndReason
 }
+
+// EndReason is why a session ended.
+type EndReason string
+
+const (
+	// EndExited is a session the user left.
+	EndExited EndReason = "exited"
+	// EndCleared is a session the user cleared: what follows is a new session.
+	EndCleared EndReason = "cleared"
+)
 
 // Turn is what happened between a message that started a turn and the end of the turn, as the
 // transcript of the session tells it.
