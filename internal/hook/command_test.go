@@ -239,3 +239,15 @@ func TestTheCommandGivesAHookTheAgentDoesNotWaitForTheSecondsOfAFarServer(t *tes
 	}
 	assert.Equal(t, []bool{false, true}, started, "the hook the agent waits for gives up within the budget of a recall")
 }
+
+func TestTheCommandGivesTheHookOfAMessageTheAgentWaitsForItsTurnAlone(t *testing.T) {
+	m := newCommandMachine(t)
+
+	_, err := m.command(m.event("UserPromptSubmit", map[string]any{"prompt": "Why does the planner skip the beds?"}), "user-message", "--local")
+
+	require.NoError(t, err)
+	assert.Empty(t, m.server.started, "the recall is left to the hook the agent does not wait for")
+	states, err := filepath.Glob(filepath.Join(m.home.ClientDir(), "sessions", "*.json"))
+	require.NoError(t, err)
+	assert.Len(t, states, 1, "the turn is kept")
+}

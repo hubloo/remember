@@ -28,32 +28,77 @@ const (
 	maxRecallRequest = 256<<10 - 16<<10
 )
 
-// userMessage starts the recall of the turn the message of the user starts, and keeps in the state
-// of the session the turn and its recall for the actions that follow. It returns at once: a recall
-// the server does not start in its budget is one the turn goes without.
+// userMessage keeps in the state of the session the turn the message of the user starts, for the
+// actions that follow, then starts its recall and keeps it. The agent runs it as two hooks, told
+// apart by their flags: the one it waits for keeps the turn (Local), before the end of the turn can
+// run; the one it does not wait for starts the recall (Async), which a server far away takes
+// seconds to. Without either flag, as an older setup installed it, the hook does both. A recall the
+// server does not start in its budget is one the turn goes without.
 func (h *Hooks) userMessage(ctx context.Context, r *run, _ io.Writer) error {
 	turn, err := h.agent.LastTurn(ctx, r.event)
 	if err != nil {
 		return fmt.Errorf("read the turn: %w", err)
 	}
 	r.note(func(c zerolog.Context) zerolog.Context { return c.Int("turn", turn.Index) })
-	p := h.project(ctx, r)
-	h.queueInterrupted(ctx, r, turn)
-	started := h.startRecall(ctx, r, turn, p)
-	return h.updateState(ctx, r.event.SessionID, func(s *state) bool {
+	if h.local || !h.async {
+		h.keepTurn(ctx, r, turn)
+	}
+	if h.local {
+		return nil
+	}
+	return h.recall(ctx, r, turn)
+}
+
+// keepTurn keeps the turn of the message in the state of the session, then queues the turn before
+// it when the user interrupted that one. The turn is kept first, so that an action never takes the
+// recall of the turn before for this one's; a hook of an earlier message that runs late keeps
+// nothing, the turn of a session never going back. The turn stays the same for a message the user
+// sends while the agent works, which joins the turn at work.
+func (h *Hooks) keepTurn(ctx context.Context, r *run, turn agent.Turn) {
+	err := h.updateState(ctx, r.event.SessionID, func(s *state) bool {
+		if turn.Index < s.Turn {
+			return false
+		}
 		s.Turn = turn.Index
 		// The recall of the turn before is carried to this one, the older ones no longer.
-		s.Recalls = slices.DeleteFunc(s.Recalls, func(p pendingRecall) bool { return p.Turn != turn.Index-1 })
-		if started {
-			s.Recalls = append(s.Recalls, pendingRecall{Turn: turn.Index})
-		}
+		s.Recalls = slices.DeleteFunc(s.Recalls, func(p pendingRecall) bool { return p.Turn < turn.Index-1 })
 		return true
 	})
+	if err != nil {
+		r.warn(err, "keep the turn")
+	}
+	h.queueInterrupted(ctx, r, turn)
+}
+
+// recall starts the recall of the turn, and keeps it in the state of the session once the server
+// started it.
+func (h *Hooks) recall(ctx context.Context, r *run, turn agent.Turn) error {
+	if !h.startRecall(ctx, r, turn, h.project(ctx, r)) {
+		return nil
+	}
+	return h.updateState(ctx, r.event.SessionID, func(s *state) bool { return keepRecall(s, turn.Index) })
+}
+
+// keepRecall keeps in s the recall of turn the server started, and says whether it did. It does
+// not when s holds it already, or once an action delivered it, the recall started again by a
+// message the user sent while the agent worked; nor once the session went on past the turn after,
+// a recall being carried to that turn and no further; nor in a state that holds neither a turn nor
+// a project, which the end of the session forgot: a recall kept there would outlive the session.
+func keepRecall(s *state, turn int) bool {
+	switch {
+	case s.Turn == 0 && s.Folder == "",
+		turn < s.Turn-1,
+		turn <= s.Delivered,
+		slices.ContainsFunc(s.Recalls, func(p pendingRecall) bool { return p.Turn == turn }):
+		return false
+	}
+	s.Recalls = append(s.Recalls, pendingRecall{Turn: turn})
+	return true
 }
 
 // queueInterrupted queues the turn before turn when no hook queued it: the user interrupted it, and
-// the agent ran no hook at its end. It is queued before the recall of turn starts, so that the
-// queue keeps the turns in their order.
+// the agent ran no hook at its end. It is queued by the hook of the message the agent waits for,
+// before the end of turn can run, so that the queue keeps the turns in their order.
 func (h *Hooks) queueInterrupted(ctx context.Context, r *run, turn agent.Turn) {
 	s, err := h.readState(r.event.SessionID)
 	if err != nil {

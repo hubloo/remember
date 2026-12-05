@@ -69,6 +69,7 @@ func (h *Hooks) action(ctx context.Context, r *run, out io.Writer) error {
 				}
 			case a.answer.GetState() == rememberv1.RecallState_RECALL_STATE_READY:
 				ready = append(ready, delivery{items: a.answer.GetItems(), previous: past})
+				s.Delivered = max(s.Delivered, a.recall.Turn)
 			case a.answer.GetState() == rememberv1.RecallState_RECALL_STATE_PENDING && !past:
 				continue
 			}

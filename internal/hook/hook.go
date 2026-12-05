@@ -47,8 +47,12 @@ type Parts struct {
 	// Budgets bound the time of each hook; a budget left zero takes its default.
 	Budgets Budgets
 	// Async says that the agent runs the hooks without waiting for them: those of the message and
-	// of the end of a session then take the budget Async.
+	// of the end of a session then take the budget Async, and that of the message only starts its
+	// recall, the hook told Local keeping its turn.
 	Async bool
+	// Local says that the hook does the work of its moment on the machine alone: that of the
+	// message keeps its turn, and leaves its recall to the hook told Async.
+	Local bool
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
 	Log zerolog.Logger
@@ -68,6 +72,7 @@ type Hooks struct {
 	userHome string
 	budgets  Budgets
 	async    bool
+	local    bool
 	now      func() time.Time
 	log      zerolog.Logger
 }
@@ -92,6 +97,7 @@ func New(parts Parts) *Hooks {
 		userHome: parts.UserHome,
 		budgets:  parts.Budgets.withDefaults(),
 		async:    parts.Async,
+		local:    parts.Local,
 		now:      now,
 		log:      parts.Log,
 	}

@@ -31,3 +31,27 @@ func TestLockRefusesAFolderThatIsNot(t *testing.T) {
 
 	assert.Error(t, err)
 }
+
+func TestARecallIsKeptForItsTurnAndTheTurnAfter(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		state   state
+		turn    int
+		kept    bool
+		recalls []pendingRecall
+	}{
+		{"its turn", state{Turn: 2}, 2, true, []pendingRecall{{Turn: 2}}},
+		{"the turn after", state{Turn: 3}, 2, true, []pendingRecall{{Turn: 2}}},
+		{"two turns after", state{Turn: 4}, 2, false, nil},
+		{"kept already", state{Turn: 2, Recalls: []pendingRecall{{Turn: 2, Misses: 1}}}, 2, false, []pendingRecall{{Turn: 2, Misses: 1}}},
+		{"delivered already", state{Turn: 2, Delivered: 2}, 2, false, nil},
+		{"before the hook that keeps its turn", state{Turn: 1, Folder: "/code/go"}, 2, true, []pendingRecall{{Turn: 2}}},
+		{"of the first turn before the hook that keeps it", state{Folder: "/code/go"}, 1, true, []pendingRecall{{Turn: 1}}},
+		{"of a session that ended", state{}, 1, false, nil},
+	} {
+		s := c.state
+
+		assert.Equal(t, c.kept, keepRecall(&s, c.turn), c.name)
+		assert.Equal(t, c.recalls, s.Recalls, c.name)
+	}
+}
