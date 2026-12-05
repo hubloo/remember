@@ -21,10 +21,12 @@ const (
 	// the deletion until it is emptied: what a person forgets lives there at most that long, unless
 	// a reader holds the checkpoint back.
 	checkpointEvery = 30 * time.Second
-	// checkpointWait is how long a checkpoint waits for each lock it needs: the write lock a writer
-	// holds, then each reader of the WAL to let go. It holds the new writes back while it waits for
-	// the readers, so it waits far less than the second past which a unit of work that waits is
-	// logged as slow, and one held back gives up and is tried again at the next tick.
+	// checkpointWait is how long a checkpoint waits for the locks it needs, together: the write lock
+	// a writer holds, then each reader of the WAL to let go. SQLite counts the calls to the busy
+	// handler once for the whole checkpoint, and the driver measures the wait from the first of
+	// them, so one bound covers every lock. It holds the new writes back while it waits for the
+	// readers, so it waits far less than the second past which a unit of work that waits is logged
+	// as slow, and one held back gives up and is tried again at the next tick.
 	checkpointWait = 200 * time.Millisecond
 	// stuckTicks is how many ticks in a row the WAL may stay written before the checkpoints warn,
 	// once: five minutes, past which a reader that holds it back is stuck.
@@ -51,7 +53,7 @@ type checkpoints struct {
 	db    *sql.DB
 	wal   string
 	clock clock
-	// wait is how long a checkpoint waits for each lock: checkpointWait.
+	// wait is how long a checkpoint waits for the locks it needs, together: checkpointWait.
 	wait time.Duration
 	log  zerolog.Logger
 
@@ -64,7 +66,7 @@ type checkpoints struct {
 }
 
 // newCheckpoints returns the checkpoints of db, the database at path, on the time of c, each
-// waiting wait for a lock.
+// waiting wait for its locks.
 func newCheckpoints(db *sql.DB, path string, c clock, wait time.Duration, log zerolog.Logger) *checkpoints {
 	return &checkpoints{db: db, wal: path + "-wal", clock: c, wait: wait, log: log, done: make(chan struct{})}
 }
@@ -132,9 +134,10 @@ func (c *checkpoints) checkpoint(ctx context.Context) {
 	}
 }
 
-// truncate runs the checkpoint on a connection of its own, whose waits for a lock it bounds by
-// c.wait, and by ctx, which the stop ends. Nothing bounds the copy into the database and its syncs,
-// which run to their end however long they take: stopping them would leave the WAL as it was.
+// truncate runs the checkpoint on a connection of its own, whose waits for its locks it bounds by
+// c.wait, together, and by ctx, which the stop ends. Nothing bounds the copy into the database and
+// its syncs, which run to their end however long they take: stopping them would leave the WAL as
+// it was.
 func (c *checkpoints) truncate(ctx context.Context) error {
 	conn, err := c.db.Conn(ctx)
 	if err != nil {
