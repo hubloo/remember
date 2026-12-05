@@ -35,3 +35,9 @@ func Home() (string, error) {
 	}
 	return home, nil
 }
+
+// TempDir returns the folder of the temporary files of the user, where `go run` builds the program
+// it runs.
+func TempDir() string {
+	return os.TempDir()
+}
