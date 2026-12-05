@@ -630,3 +630,15 @@ func TestRedactAuthorizationsThatWrapTheirCredentials(t *testing.T) {
 		{"a token of rails and its email", `Authorization: Token token="` + token + `", email="someone@example.com"`, token},
 	})
 }
+
+func TestRedactTheTokensOfTelegramAndTheWebhooksOfTeams(t *testing.T) {
+	telegram := "123456789" + ":" + "AAH" + strings.Repeat("Fake_t0k3n-", 3)
+	guid := "0f8fad5b-d9cb-469f-a165-70867728950e"
+	teams := "https://example.webhook.office.com/webhookb2/" + guid + "@" + guid + "/IncomingWebhook/" +
+		strings.Repeat("f4ke", 8) + "/" + guid
+	runLeaks(t, []leak{
+		{"a bot of telegram", "curl https://api.telegram.org/bot" + telegram + "/sendMessage -d chat_id=1", telegram},
+		{"a webhook of teams", "TEAMS_URL=" + teams, teams},
+		{"a webhook of teams in a call", `requests.post("` + teams + `", json=card)`, teams},
+	})
+}
