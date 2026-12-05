@@ -362,6 +362,42 @@ func TestAWorkWhoseItemsPanicIsAskedAgainAtTheNextPoll(t *testing.T) {
 	assert.Equal(t, "a", w.next(t).key)
 }
 
+func TestAnItemPastTheDeadlineOfItsWorkIsCancelledAndFails(t *testing.T) {
+	w := newFakeWork("journal", "a")
+	h := start(t, newFakeLedger(), jobs.Register(w, jobs.Deadline(30*time.Second)))
+	a := w.next(t)
+	require.Equal(t, 30*time.Second, h.clock.idle(t), "the runner looks again at the deadline")
+	require.NoError(t, a.ctx.Err())
+
+	h.clock.advance(30 * time.Second)
+
+	assert.Equal(t, jobs.PollEvery, h.clock.idle(t))
+	require.Error(t, a.ctx.Err(), "the item is cancelled")
+	assert.Contains(t, h.logs.String(), `"message":"item past its deadline"`)
+	h.clock.advance(jobs.PollEvery)
+	h.clock.idle(t)
+	assert.Empty(t, w.runs, "an item that goes on past its deadline holds its worker")
+	a.finish(fmt.Errorf("call the model: %w: %w", jobs.ErrLater, a.ctx.Err()))
+	h.clock.idle(t)
+	overdue := attempts("a", 1, h.clock.Now().Add(jobs.Backoff(1)))
+	overdue.Error = "JOB_DEADLINE"
+	assert.Equal(t, []jobs.Attempts{overdue}, h.ledger.all(), "a deadline is a failure, an outage or not")
+}
+
+func TestTheDeadlineOfAnItemComesWhileItsWorkIsHeld(t *testing.T) {
+	w := newFakeWork("journal", "a", "b")
+	h := start(t, newFakeLedger(), jobs.Register(w, jobs.Workers(2), jobs.Deadline(30*time.Second)))
+	h.clock.idle(t)
+	first, second := w.next(t), w.next(t)
+
+	first.finish(jobs.ErrLater)
+
+	assert.Equal(t, 30*time.Second, h.clock.idle(t), "the deadline comes before the end of the hold")
+	h.clock.advance(30 * time.Second)
+	h.clock.idle(t)
+	require.Error(t, second.ctx.Err())
+}
+
 func TestCodeFindsTheCodeOfAnError(t *testing.T) {
 	for want, err := range map[string]error{
 		"ITEM_BROKEN":       errBroken,

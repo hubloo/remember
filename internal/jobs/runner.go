@@ -47,6 +47,8 @@ var (
 	// errUnfinished is the failure the runner counts as an item begins to run, and replaces with
 	// how the run ended: an item whose run never ended took the server down with it.
 	errUnfinished = errors.New("JOB_UNFINISHED")
+	// errDeadline is the failure of an item that ran past the deadline of its work.
+	errDeadline = errors.New("JOB_DEADLINE")
 )
 
 // workName is the form of the name of a work: lowercase words joined by dots or hyphens.
@@ -68,10 +70,11 @@ type runner struct {
 // lane is a work and what the runner knows of it, which the dispatcher of the work alone reads and
 // writes.
 type lane struct {
-	work    Work
-	name    string
-	workers int
-	wake    <-chan struct{}
+	work     Work
+	name     string
+	workers  int
+	deadline time.Duration
+	wake     <-chan struct{}
 	// ended receives the end of each item the lane runs, never more than it has workers.
 	ended   chan ended
 	running map[string]*inFlight
@@ -89,6 +92,10 @@ type inFlight struct {
 	// failed tells whether it had any.
 	before Attempts
 	failed bool
+	// deadline is when the runner cancels the run with cancel; overdue tells it did.
+	deadline time.Time
+	cancel   context.CancelCauseFunc
+	overdue  bool
 }
 
 // waiting returns how many items of l wait for their next try, those that run aside.
@@ -126,12 +133,13 @@ func newRunner(works []registration, w *waker, ledger Ledger, c clock, log zerol
 		}
 		seen[name] = true
 		r.lanes = append(r.lanes, &lane{
-			work:    reg.work,
-			name:    name,
-			workers: reg.workers,
-			wake:    w.signal(name),
-			ended:   make(chan ended, reg.workers),
-			running: make(map[string]*inFlight, reg.workers),
+			work:     reg.work,
+			name:     name,
+			workers:  reg.workers,
+			deadline: reg.deadline,
+			wake:     w.signal(name),
+			ended:    make(chan ended, reg.workers),
+			running:  make(map[string]*inFlight, reg.workers),
 		})
 	}
 	return r, nil
@@ -192,10 +200,35 @@ func (r *runner) dispatch(ctx, runs context.Context, l *lane) {
 	}
 }
 
-// step starts the items of l that are ready, as many as l has free workers, and returns how long
-// the dispatcher may wait before it asks l again.
+// step starts the items of l that are ready, as many as l has free workers, cancels those past
+// their deadline, and returns how long the dispatcher may wait before it looks at l again.
 func (r *runner) step(ctx, runs context.Context, l *lane) time.Duration {
 	now := r.clock.Now()
+	wait := r.startReady(ctx, runs, l, now)
+	return r.cancelOverdue(l, now, wait)
+}
+
+// cancelOverdue cancels the items of l that run past their deadline, and returns wait, or how long
+// until the next deadline when it comes sooner. The run of an item cancelled ends as a failure.
+func (r *runner) cancelOverdue(l *lane, now time.Time, wait time.Duration) time.Duration {
+	for key, run := range l.running {
+		if run.overdue {
+			continue
+		}
+		if until := run.deadline.Sub(now); until > 0 {
+			wait = min(wait, until)
+			continue
+		}
+		run.overdue = true
+		run.cancel(errDeadline)
+		r.log.Warn().Str("work", l.name).Str("key", key).Dur("deadline", l.deadline).Msg("item past its deadline")
+	}
+	return wait
+}
+
+// startReady starts the items of l that are ready, as many as l has free workers, and returns how
+// long the dispatcher may wait before it asks l again.
+func (r *runner) startReady(ctx, runs context.Context, l *lane, now time.Time) time.Duration {
 	if now.Before(l.heldUntil) {
 		return l.heldUntil.Sub(now)
 	}
@@ -315,10 +348,10 @@ func (r *runner) nextTry(l *lane, now time.Time) time.Duration {
 	return wait
 }
 
-// launch runs the item key of l with the context runs. It counts the run as a failure before it
-// begins, which its end replaces: an item that takes the server down with it, a native crash or
-// the memory of the machine run out, is counted all the same, and set aside after MaxAttempts
-// restarts rather than taking the server down for good.
+// launch runs the item key of l with a context of runs, which the deadline of l cancels. It counts
+// the run as a failure before it begins, which its end replaces: an item that takes the server
+// down with it, a native crash or the memory of the machine run out, is counted all the same, and
+// set aside after MaxAttempts restarts rather than taking the server down for good.
 func (r *runner) launch(runs context.Context, l *lane, key string, now time.Time) {
 	before, failed := l.attempts[key]
 	a := before
@@ -328,8 +361,16 @@ func (r *runner) launch(runs context.Context, l *lane, key string, now time.Time
 	a.NextAt = now.Add(backoff(a.Count))
 	l.attempts[key] = a
 	r.keep(context.WithoutCancel(runs), a)
-	l.running[key] = &inFlight{before: before, failed: failed}
-	go func() { l.ended <- ended{key: key, err: r.run(runs, l, key)} }()
+	ctx, cancel := context.WithCancelCause(runs)
+	l.running[key] = &inFlight{before: before, failed: failed, deadline: now.Add(l.deadline), cancel: cancel}
+	go func() {
+		err := r.run(ctx, l, key)
+		if err != nil && errors.Is(context.Cause(ctx), errDeadline) {
+			err = errDeadline
+		}
+		cancel(nil)
+		l.ended <- ended{key: key, err: err}
+	}()
 }
 
 // due asks l for its items ready, and turns a panic into an error, which the dispatcher logs and

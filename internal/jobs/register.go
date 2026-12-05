@@ -3,6 +3,7 @@ package jobs
 import (
 	"fmt"
 	"reflect"
+	"time"
 
 	"go.uber.org/fx"
 )
@@ -10,10 +11,15 @@ import (
 // works is the group of Fx the works join, each with how the runner runs it.
 const works = `group:"jobs.works"`
 
-// registration is a Work, and how many of its items the runner runs at once.
+// defaultDeadline is how long the runner lets an item run by default.
+const defaultDeadline = 15 * time.Minute
+
+// registration is a Work, how many of its items the runner runs at once, and how long it lets one
+// run.
 type registration struct {
-	work    Work
-	workers int
+	work     Work
+	workers  int
+	deadline time.Duration
 }
 
 // Option sets how the runner runs a work.
@@ -26,6 +32,17 @@ func Workers(n int) Option {
 		panic(fmt.Sprintf("jobs: a work needs one worker at least, not %d", n))
 	}
 	return func(r *registration) { r.workers = n }
+}
+
+// Deadline has the runner cancel the context of an item of the work that runs for longer than d,
+// and count it as a failure; it lets an item run for 15 minutes by default. A Run that goes on
+// past the end of its context holds its worker until it returns. It panics when d is not above
+// zero, a mistake of the wiring of the server.
+func Deadline(d time.Duration) Option {
+	if d <= 0 {
+		panic(fmt.Sprintf("jobs: a work needs a deadline above zero, not %s", d))
+	}
+	return func(r *registration) { r.deadline = d }
 }
 
 var (
@@ -77,7 +94,7 @@ func AsWork(constructor any, opts ...Option) any {
 
 // register returns the registration of w, as opts say.
 func register(w Work, opts []Option) registration {
-	r := registration{work: w, workers: 1}
+	r := registration{work: w, workers: 1, deadline: defaultDeadline}
 	for _, opt := range opts {
 		opt(&r)
 	}
