@@ -112,9 +112,10 @@ var redactors = []func(text string) string{
 	// The id of a long-term key (AKIA) or of temporary credentials (ASIA), and the like.
 	format("aws access key id", `\b(?:AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}\b`, 0, nil),
 	// A secret key has no prefix of its own: 40 characters of base64 that only the name before
-	// them tells from a commit hash, in a credentials file, a variable or a JSON answer of the
-	// AWS command line.
-	format("aws secret key", `(?i)(?:aws_?secret_?(?:access_?)?key|secret_?access_?key)`+quote+`[ \t]*[:=][ \t]*`+quote+
+	// them tells from a commit hash, in a credentials file, a variable, a JSON answer of the AWS
+	// command line or its configure set.
+	format("aws secret key", `(?i)(?:aws_?secret_?(?:access_?)?key|secret_?access_?key)`+quote+
+		`(?:[ \t]*[:=][ \t]*|[ \t]+)`+quote+
 		`([A-Za-z0-9/+]{40})(?:[^A-Za-z0-9/+=]|$)`, 1, nil),
 	// The tokens of a person, of OAuth, of a user to server or server to server App, refresh
 	// tokens, and the fine-grained tokens of a person.
@@ -165,6 +166,9 @@ var redactors = []func(text string) string{
 	// a variable holds.
 	format("url credentials", "\\b[A-Za-z][A-Za-z0-9+.-]*://([^\\s/?#@:\"'`<>\\[\\]]*:([^\\s/?#\"'`<>\\[\\]]+))@", 1,
 		func(subs []string) bool { return !reference(subs[2]) }),
+	// The flags of a command line given their value after a blank, and the password of curl.
+	redactFlags,
+	redactCurlUser,
 	// Last, what only a name says is a secret, wherever no rule above recognized it.
 	redactAssignments,
 }
