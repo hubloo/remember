@@ -38,7 +38,8 @@ const (
 const errorPrefix = "remember: "
 
 // installCommand is `remember install`: it checks the configuration, makes the server start with
-// the session of the account, now and at each login, and waits for it to say it listens.
+// the session of the account, now and at each login, waits for it to say it listens, then shows
+// its embedder getting ready.
 func installCommand(sys system) *cobra.Command {
 	var (
 		mode  string
@@ -116,7 +117,7 @@ func install(ctx context.Context, sys system, flags config.Network, out io.Write
 		_, _ = fmt.Fprintf(out, "The machines reach it at %s\n", cfg.Network.PublicURL)
 	}
 	_, _ = fmt.Fprintf(out, "Its log: %s\n", server.Log())
-	return nil
+	return watchEmbedder(ctx, sys.admin(cfg.Home), sys.statusPoll, out)
 }
 
 // installedNetwork returns the settings of the network of the server the session starts already

@@ -12,6 +12,7 @@ import (
 
 	"github.com/hubloo/remember/internal/autostart"
 	"github.com/hubloo/remember/internal/autostart/launchagent"
+	"github.com/hubloo/remember/internal/client"
 	"github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/pkg/kit/cli"
 )
@@ -24,6 +25,8 @@ func Commands() []*cobra.Command {
 		check:        Check,
 		startTimeout: installStartTimeout,
 		poll:         installPoll,
+		admin:        admin,
+		statusPoll:   statusPoll,
 		terminal:     terminal,
 		readHidden:   term.ReadPassword,
 	})
@@ -51,10 +54,19 @@ type system struct {
 	// startTimeout bounds the wait of the install for the server to say it listens; poll is how
 	// often it reads the log meanwhile.
 	startTimeout, poll time.Duration
+	// admin is the administration of the server of a home folder, over its socket; statusPoll is
+	// how often the install asks it how it stands while its embedder gets ready.
+	admin      func(config.Home) client.Admin
+	statusPoll time.Duration
 	// terminal returns the descriptor of r when r is a terminal.
 	terminal func(r io.Reader) (int, bool)
 	// readHidden reads a line from the terminal fd without showing it.
 	readHidden func(fd int) ([]byte, error)
+}
+
+// admin is the administration of the server of home, over its socket.
+func admin(home config.Home) client.Admin {
+	return client.NewAdmin(home)
 }
 
 // openAutostart opens the Autostart of the system the program runs on.

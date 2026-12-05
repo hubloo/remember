@@ -8,6 +8,7 @@ import (
 	"go.uber.org/fx"
 
 	"github.com/hubloo/remember/internal/autostart"
+	"github.com/hubloo/remember/internal/client"
 	"github.com/hubloo/remember/internal/config"
 )
 
@@ -19,6 +20,8 @@ type System struct {
 	Check        func(config.Server) error
 	StartTimeout time.Duration
 	Poll         time.Duration
+	Admin        func(config.Home) client.Admin
+	StatusPoll   time.Duration
 	Terminal     func(r io.Reader) (int, bool)
 	ReadHidden   func(fd int) ([]byte, error)
 }
@@ -27,7 +30,7 @@ type System struct {
 func CommandsOf(s System) []*cobra.Command {
 	return commands(system{
 		serve: s.Serve, autostart: s.Autostart, program: s.Program, check: s.Check,
-		startTimeout: s.StartTimeout, poll: s.Poll, terminal: s.Terminal, readHidden: s.ReadHidden,
+		startTimeout: s.StartTimeout, poll: s.Poll, admin: s.Admin, statusPoll: s.StatusPoll, terminal: s.Terminal, readHidden: s.ReadHidden,
 	})
 }
 
@@ -49,3 +52,9 @@ var OwnerOf = ownerOf
 
 // NewLock returns the Lock of a home folder.
 var NewLock = newLock
+
+// WatchEmbedder watches the embedder of the server until it is ready.
+var WatchEmbedder = watchEmbedder
+
+// Size writes a number of bytes.
+var Size = size

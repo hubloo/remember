@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,7 +16,11 @@ import (
 
 	"github.com/hubloo/remember/internal/app"
 	"github.com/hubloo/remember/internal/autostart"
+	"github.com/hubloo/remember/internal/client"
 	"github.com/hubloo/remember/internal/config"
+	"github.com/hubloo/remember/internal/download"
+	"github.com/hubloo/remember/internal/embedding"
+	"github.com/hubloo/remember/internal/embedding/embeddingtest"
 	"github.com/hubloo/remember/pkg/kit/cli"
 )
 
@@ -142,6 +147,8 @@ func installing(t *testing.T, s *session) app.System {
 		Check:        app.Check,
 		StartTimeout: 30 * time.Second,
 		Poll:         10 * time.Millisecond,
+		Admin:        func(home config.Home) client.Admin { return client.NewAdmin(home) },
+		StatusPoll:   10 * time.Millisecond,
 	}
 }
 
@@ -449,4 +456,65 @@ type brokenUninstall struct {
 
 func (b *brokenUninstall) Uninstall(context.Context) error {
 	return errors.New("bootout")
+}
+
+// downloading is a server whose embedder gets ready once the test says so, fetching its model.
+func downloading(t *testing.T) (*session, *embeddingtest.Fake, *download.Fetches) {
+	t.Helper()
+	pending := embeddingtest.NewPending("bge-m3", 8)
+	fetches := download.NewFetches()
+	fetches.Report(download.Progress{Path: "bge-m3/model.onnx", Done: 100_000_000, Total: 200_000_000})
+	return &session{t: t, serve: []fx.Option{
+		fx.Decorate(func() embedding.Embedder { return pending }),
+		fx.Decorate(func() *download.Fetches { return fetches }),
+	}}, pending, fetches
+}
+
+// installing runs remember install on s until the test ends, and returns what it wrote, and its
+// end.
+func installingInBackground(ctx context.Context, t *testing.T, s *session) (*syncBuffer, chan int) {
+	t.Helper()
+	var stdout, stderr syncBuffer
+	done := make(chan int, 1)
+	sys := installing(t, s)
+	go func() { done <- runWith(ctx, sys, nil, &stdout, &stderr, "install") }()
+	return &stdout, done
+}
+
+func TestInstallShowsTheEmbedderGettingReady(t *testing.T) {
+	home(t)
+	s, pending, fetches := downloading(t)
+	stdout, done := installingInBackground(t.Context(), t, s)
+
+	require.Eventually(t, func() bool { return strings.Contains(stdout.String(), "bge-m3/model.onnx: 50 % of 200 MB") },
+		30*time.Second, 10*time.Millisecond, stdout.String())
+	fetches.End("bge-m3/model.onnx")
+	pending.MakeReady()
+
+	select {
+	case code := <-done:
+		assert.Equal(t, 0, code)
+	case <-time.After(30 * time.Second):
+		t.Fatal("install never ended")
+	}
+	assert.Contains(t, stdout.String(), "The embedding model bge-m3 is ready.")
+}
+
+func TestInstallStopsWatchingTheEmbedderOnCtrlC(t *testing.T) {
+	home := home(t)
+	s, _, _ := downloading(t)
+	ctx, interrupt := context.WithCancel(t.Context())
+	stdout, done := installingInBackground(ctx, t, s)
+
+	require.Eventually(t, func() bool { return strings.Contains(stdout.String(), "50 %") }, 30*time.Second, 10*time.Millisecond)
+	interrupt()
+
+	select {
+	case code := <-done:
+		assert.Equal(t, 0, code)
+	case <-time.After(30 * time.Second):
+		t.Fatal("install never ended")
+	}
+	assert.Contains(t, stdout.String(), "The server goes on in the background")
+	assert.Contains(t, get(t, home), "api_versions", "the server goes on")
 }
