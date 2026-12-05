@@ -86,4 +86,11 @@ var rules = []rule{
 	format("private key", `(?s:-----BEGIN `+pemHeader+`.*?-----END `+pemHeader+`)`, 0, nil),
 	format("private key", `-----BEGIN `+pemHeader+
 		`(?:(?:\r?\n|\\r?\\n)+(?:[A-Za-z0-9+/=]+|(?:Proc-Type|DEK-Info|Comment): [^\r\n\\]*))*`, 0, nil),
+	// The id of a long-term key (AKIA) or of temporary credentials (ASIA), and the like.
+	format("aws access key id", `\b(?:AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}\b`, 0, nil),
+	// A secret key has no prefix of its own: 40 characters of base64 that only the name before
+	// them tells from a commit hash, in a credentials file, a variable or a JSON answer of the
+	// AWS command line.
+	format("aws secret key", `(?i)(?:aws_?secret_?(?:access_?)?key|secret_?access_?key)["']?[ \t]*[:=][ \t]*["']?`+
+		`([A-Za-z0-9/+]{40})(?:[^A-Za-z0-9/+=]|$)`, 1, nil),
 }
