@@ -2,7 +2,9 @@ package hook_test
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -26,11 +28,65 @@ func TestSessionStartPrintsTheRecapOfTheProject(t *testing.T) {
 	assert.Equal(t, "go", m.server.recapAsked[0].GetProject().GetName())
 }
 
+func TestSessionStartKeepsTheRecapForItsOwnerAlone(t *testing.T) {
+	m := newMachine(t)
+	m.server.answerRecap(&rememberv1.GetRecapResponse{Text: recapText, BuiltAt: timestamppb.New(now)})
+
+	m.start()
+
+	kept, err := filepath.Glob(filepath.Join(m.home.Recaps(), "*.json"))
+	require.NoError(t, err)
+	require.Len(t, kept, 1)
+	info, err := os.Stat(kept[0])
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	dir, err := os.Stat(m.home.Recaps())
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o700), dir.Mode().Perm())
+}
+
+func TestSessionStartPrintsTheRecapKeptWithItsAgeWhenTheServerIsLate(t *testing.T) {
+	m := newMachine(t)
+	m.server.answerRecap(&rememberv1.GetRecapResponse{Text: recapText, BuiltAt: timestamppb.New(now.Add(-3 * time.Hour))})
+	m.start()
+	m.server.holdRoute("recap", true)
+	m.parts.Budgets.Recap = 200 * time.Millisecond
+
+	began := time.Now()
+	added := m.start()
+
+	assert.Less(t, time.Since(began), 5*time.Second, "the hook waits for the budget of the recap alone")
+	assert.Equal(t, "# Memory (Remember)\n_Cached 3 h ago: the memory server did not answer in time._\n\n## This project\n- The service listens on a Unix socket only.  #88123\n", added)
+}
+
+func TestSessionStartPrintsTheRecapKeptWhenTheServerIsDown(t *testing.T) {
+	m := newMachine(t)
+	m.server.answerRecap(&rememberv1.GetRecapResponse{Text: recapText, BuiltAt: timestamppb.New(now.Add(-50 * time.Hour))})
+	m.start()
+	require.NoError(t, os.Remove(m.home.Socket()))
+
+	added := m.start()
+
+	assert.Contains(t, added, "_Cached 2 days ago: the memory server did not answer in time._")
+	assert.Contains(t, added, "#88123")
+}
+
 func TestSessionStartPrintsNothingWithoutServerNorRecapKept(t *testing.T) {
 	m := newMachine(t)
 	require.NoError(t, os.Remove(m.home.Socket()))
 
 	assert.Empty(t, m.run("session-start", m.event("SessionStart", nil)))
+}
+
+func TestSessionStartKeepsTheRecapOfEachProjectApart(t *testing.T) {
+	m := newMachine(t)
+	m.server.answerRecap(&rememberv1.GetRecapResponse{Text: recapText, BuiltAt: timestamppb.New(now)})
+	m.start()
+	m.projects.p.Key = "folder:notes"
+	m.folder = filepath.Join(m.userHome, "notes")
+	require.NoError(t, os.Remove(m.home.Socket()))
+
+	assert.Empty(t, m.start(), "the recap of another project is not this one's")
 }
 
 func TestSessionStartPrintsNothingForAnEmptyRecap(t *testing.T) {
@@ -40,4 +96,27 @@ func TestSessionStartPrintsNothingForAnEmptyRecap(t *testing.T) {
 
 	require.NoError(t, os.Remove(m.home.Socket()))
 	assert.Empty(t, m.start(), "an empty recap kept prints nothing either")
+}
+
+func TestSessionStartTakesTheAgeOfARecapWithoutDateFromItsArrival(t *testing.T) {
+	m := newMachine(t)
+	m.server.answerRecap(&rememberv1.GetRecapResponse{Text: "- A line without a heading.  #12\n"})
+	m.start()
+	require.NoError(t, os.Remove(m.home.Socket()))
+
+	added := m.start()
+
+	assert.Equal(t, "_Cached less than a minute ago: the memory server did not answer in time._\n\n- A line without a heading.  #12\n", added)
+}
+
+func TestSessionStartIgnoresARecapKeptThatDoesNotRead(t *testing.T) {
+	m := newMachine(t)
+	m.server.answerRecap(&rememberv1.GetRecapResponse{Text: recapText, BuiltAt: timestamppb.New(now)})
+	m.start()
+	kept, err := filepath.Glob(filepath.Join(m.home.Recaps(), "*.json"))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(kept[0], []byte("{not json"), 0o600))
+	require.NoError(t, os.Remove(m.home.Socket()))
+
+	assert.Empty(t, m.start())
 }
