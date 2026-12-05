@@ -40,7 +40,8 @@ their comments are its documentation; how it changes without breaking an older p
   message it should hold, a field that does not read with its name alone.
 - The server logs each request it answers with its method, the pattern of its route, its status
   and how long it took; never its path, its query nor its body. A request whose caller left before
-  its answer is logged with the status 499, and answered nothing.
+  its answer is logged with the status 499, and answered nothing. An answer of status 500 or above
+  is logged with its error as well, which never holds what the request held.
 
 ## The transports and the people
 
