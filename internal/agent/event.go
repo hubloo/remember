@@ -49,8 +49,10 @@ type Turn struct {
 	// keeps it, so that its trace replaces the earlier one.
 	ID string
 	// Index is the place of the turn in its session, 1 for the first, counting every turn since
-	// the session began, across its resumes and compactions. A message the agent never answered
-	// started no turn: the next message takes its place.
+	// the session began, across its resumes and compactions. A message takes a place once anything
+	// of the agent follows it: a reply, an error of the API, the notice of an interruption. A
+	// command that only ran in the agent, such as one that changed its model, takes none, nor a
+	// message the user took back before the agent replied: the next message takes its place.
 	Index int
 	// Message is the message that started the turn: what the user wrote, or what the agent was told
 	// when it started a turn on its own (a task of the background that ended).

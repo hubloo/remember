@@ -145,23 +145,86 @@ func TestTheAnswerBeforeIsWhatTheAgentWroteAfterItsLastTool(t *testing.T) {
 	assert.Equal(t, "In bed.go,\n\nnext to their crops.", turn.PreviousAnswer)
 }
 
-func TestAMessageTheAgentNeverAnsweredGivesItsPlaceToTheNext(t *testing.T) {
-	path := transcript(t,
-		prompt("u1", "Plant beans."),
-		text("Planted."),
-		prompt("u2", "Water them."),
-		`{"type":"assistant","isApiErrorMessage":true,"message":{"model":"<synthetic>","content":[{"type":"text","text":"API Error"}]}}`,
-		prompt("u3", "Water them, please."),
-		text("Watered."),
+// apiError is the line Claude Code writes when a request to the model fails.
+const apiError = `{"type":"assistant","isApiErrorMessage":true,"message":{"role":"assistant","model":"<synthetic>",` +
+	`"content":[{"type":"text","text":"API Error: 400 overloaded"}]}}`
+
+// placesOf returns the place of the last turn of a transcript at each moment that reads one, and
+// the place of the turn a new message would start.
+func placesOf(t *testing.T, path string) (turnEnd, sessionEnd, next int) {
+	t.Helper()
+	cc := claudecode.New(agent.Folders{})
+	places := make([]int, 0, 3)
+	for _, moment := range []agent.Moment{agent.MomentTurnEnd, agent.MomentSessionEnd, agent.MomentUserMessage} {
+		turn, err := cc.LastTurn(t.Context(), agent.Event{Moment: moment, Transcript: path, Message: "Next."})
+		require.NoError(t, err, moment)
+		places = append(places, turn.Index)
+	}
+	return places[0], places[1], places[2]
+}
+
+func TestAMessageAnErrorAnsweredTakesAPlace(t *testing.T) {
+	failed := transcript(t, prompt("u1", "Plant beans."), text("Planted."), prompt("u2", "Water them."), apiError)
+	after := transcript(t, prompt("u1", "Plant beans."), text("Planted."), prompt("u2", "Water them."), apiError,
+		prompt("u3", "Water them, please."), text("Watered."))
+
+	turnEnd, sessionEnd, next := placesOf(t, failed)
+	assert.Equal(t, []int{2, 2, 3}, []int{turnEnd, sessionEnd, next})
+	turnEnd, sessionEnd, next = placesOf(t, after)
+	assert.Equal(t, []int{3, 3, 4}, []int{turnEnd, sessionEnd, next})
+
+	turn, err := claudecode.New(agent.Folders{}).LastTurn(t.Context(), agent.Event{Moment: agent.MomentTurnEnd, Transcript: after})
+	require.NoError(t, err)
+	assert.Equal(t, "Water them.", turn.Previous)
+	assert.Empty(t, turn.PreviousAnswer, "an error of the API is no answer")
+	assert.Equal(t, []string{"Plant beans.", "Water them."}, turn.Earlier)
+}
+
+func TestAMessageInterruptedBeforeAnyReplyTakesAPlace(t *testing.T) {
+	path := transcript(t, prompt("u1", "Plant beans."), text("Planted."), prompt("u2", "Draw the plan."),
+		`{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}`,
+		prompt("u3", "List the beds instead."), text("North, south."))
+
+	turnEnd, sessionEnd, next := placesOf(t, path)
+
+	assert.Equal(t, []int{3, 3, 4}, []int{turnEnd, sessionEnd, next})
+}
+
+func TestAMessageTakenBackTakesNoPlace(t *testing.T) {
+	// Esc before the agent replied gives the message back to the user, and leaves it alone in the
+	// transcript: the message the user sends then takes its place.
+	path := transcript(t, prompt("u1", "Plant beans."), text("Planted."), prompt("u2", "Draw"),
+		prompt("u3", "Draw the plan."), text("Drawn."))
+
+	turnEnd, sessionEnd, next := placesOf(t, path)
+
+	assert.Equal(t, []int{2, 2, 3}, []int{turnEnd, sessionEnd, next})
+}
+
+func TestASessionThatEndsOnACommandEndsOnItsLastTurn(t *testing.T) {
+	path := transcript(t, prompt("u1", "Plant beans."), text("Planted."),
+		`{"type":"user","isMeta":true,"message":{"role":"user","content":"<local-command-caveat>Caveat</local-command-caveat>"}}`,
+		prompt("u2", "<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>haiku</command-args>"),
+		prompt("u3", "<local-command-stdout>Set model to Haiku</local-command-stdout>"),
+		`{"type":"system","subtype":"local_command"}`,
 	)
 
-	turn, err := claudecode.New(agent.Folders{}).LastTurn(t.Context(), agent.Event{Transcript: path})
+	turn, err := claudecode.New(agent.Folders{}).LastTurn(t.Context(), agent.Event{Moment: agent.MomentSessionEnd, Transcript: path})
 
 	require.NoError(t, err)
-	assert.Equal(t, 2, turn.Index)
-	assert.Equal(t, "Plant beans.", turn.Previous)
-	assert.Equal(t, "Planted.", turn.PreviousAnswer)
-	assert.Equal(t, []string{"Plant beans."}, turn.Earlier)
+	assert.Equal(t, 1, turn.Index)
+	assert.Equal(t, "Plant beans.", turn.Message)
+	assert.Equal(t, "Planted.", turn.Answer)
+	_, _, next := placesOf(t, path)
+	assert.Equal(t, 2, next)
+}
+
+func TestASessionWithoutATranscriptEndsWithoutATurn(t *testing.T) {
+	_, err := claudecode.New(agent.Folders{}).LastTurn(t.Context(), agent.Event{
+		Moment: agent.MomentSessionEnd, Transcript: filepath.Join(t.TempDir(), "gone.jsonl"),
+	})
+
+	require.ErrorIs(t, err, agent.ErrNoTurn)
 }
 
 func TestALineOfTheAgentCountsWhateverItsToolWasGiven(t *testing.T) {
