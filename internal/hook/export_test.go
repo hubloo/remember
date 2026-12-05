@@ -17,6 +17,14 @@ func PanicWiring(t testing.TB) {
 	t.Cleanup(func() { wireHooks = before })
 }
 
+// SetUserID makes the hooks run as the user id until the test ends.
+func SetUserID(t testing.TB, id int) {
+	t.Helper()
+	before := userID
+	userID = func() int { return id }
+	t.Cleanup(func() { userID = before })
+}
+
 // TurnRecord returns the record of a queue that holds trace.
 func TurnRecord(trace *rememberv1.TurnTrace) []byte {
 	data, err := encode(turnRecord, trace)

@@ -27,14 +27,22 @@ type keptRecap struct {
 	BuiltAt time.Time `json:"built_at"`
 }
 
-// sessionStart prints the recap of the project of the session, then sends the queues the sessions
-// of the machine left in what the budget of the recap left: the session never waits for them longer
-// than it would for a server late with the recap.
+// sessionStart prints the recap of the project of the session, forgets the states of the sessions
+// left for a week, then sends the queues the sessions of the machine left in what the budget of the
+// recap left: the session never waits for them longer than it would for a server late with the
+// recap.
 func (h *Hooks) sessionStart(ctx context.Context, r *run, out io.Writer) error {
 	p := h.project(ctx, r)
 	text, answered := h.recap(ctx, r, p)
 	if err := h.agent.Answer(ctx, out, r.event, text); err != nil {
 		return fmt.Errorf("answer the recap: %w", err)
+	}
+	forgot, err := h.sweepStates(ctx, r.event.SessionID)
+	if err != nil {
+		r.warn(err, "forget the old states")
+	}
+	if forgot > 0 {
+		r.note(func(c zerolog.Context) zerolog.Context { return c.Int("forgot", forgot) })
 	}
 	if !answered {
 		return nil
