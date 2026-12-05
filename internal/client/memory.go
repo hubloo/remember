@@ -25,8 +25,8 @@ const (
 	forgetBound   = 30 * time.Second
 )
 
-// maxGet is the most ids one get of the API reads.
-const maxGet = 50
+// MaxGet is the most ids one get of the API reads.
+const MaxGet = 50
 
 // memory is the Memory of the tools over the client of the server.
 type memory struct {
@@ -117,7 +117,7 @@ func (m *memory) Get(ctx context.Context, ids []mcp.ID) ([]mcp.Entry, error) {
 		}
 	}
 	var entries []mcp.Entry
-	for batch := range slices.Chunk(asked, maxGet) {
+	for batch := range slices.Chunk(asked, MaxGet) {
 		found, err := m.client.Get(ctx, &rememberv1.GetRequest{Ids: batch})
 		if err != nil {
 			return nil, memoryError(err, false)
