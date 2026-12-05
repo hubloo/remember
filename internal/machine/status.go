@@ -9,8 +9,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 
+	"github.com/hubloo/remember/internal/capture"
+	"github.com/hubloo/remember/internal/capture/files"
 	"github.com/hubloo/remember/internal/client"
 	"github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/internal/keystore/file"
@@ -26,9 +29,10 @@ const statusBound = 10 * time.Second
 func statusCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
-		Short: "Tell which server this machine reaches, for whom, and whether it answers",
+		Short: "Tell which server this machine reaches, for whom, whether it answers, and what waits for it",
 		Long: "Tell which server this machine reaches, for whom, and whether it answers: its version, and " +
-			"whether it serves the api of this remember. Exits 4 when the server is unreachable.",
+			"whether it serves the api of this remember; then what the hooks of the agent have not sent it yet. " +
+			"Exits 4 when the server is unreachable.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := loadConfig()
@@ -40,10 +44,15 @@ func statusCommand() *cobra.Command {
 				return err
 			}
 			failure := s.ask(cmd.Context())
+			// What waits is told even when the server does not answer: it is when it matters.
+			unread := s.count(cmd.Context(), files.New(cfg.Home.Queue(), 0, zerolog.Nop()))
 			if err := s.write(cmd.OutOrStdout()); err != nil {
 				return err
 			}
-			return failure
+			if failure != nil {
+				return failure
+			}
+			return unread
 		},
 	}
 }
@@ -101,6 +110,36 @@ func (s *status) ask(ctx context.Context) error {
 	}
 	s.add("answers", fmt.Sprintf("%s, api %s", running, strings.Join(apis, ", ")))
 	return nil
+}
+
+// count tells what waits in the queues of the sessions of this machine: what the hooks of the
+// agent have not sent the server yet. It returns why the queues cannot be read, a problem of the
+// machine.
+func (s *status) count(ctx context.Context, queue capture.Queue) error {
+	sessions, err := queue.Sessions(ctx)
+	if err != nil {
+		return s.unreadable(err)
+	}
+	records := 0
+	for _, session := range sessions {
+		batch, err := queue.Pending(ctx, session)
+		if err != nil {
+			return s.unreadable(err)
+		}
+		records += len(batch.Records)
+	}
+	if records == 0 {
+		s.add("queued", "nothing")
+		return nil
+	}
+	s.add("queued", fmt.Sprintf("%d records of %d sessions wait for the server", records, len(sessions)))
+	return nil
+}
+
+// unreadable tells that the queues cannot be read, and why the command fails.
+func (s *status) unreadable(err error) error {
+	s.add("queued", "unknown: the queues cannot be read")
+	return &cli.ExitError{Code: cli.ExitMachine, Err: fmt.Errorf("read the queues of the sessions: %w", err)}
 }
 
 // why says in a few words why the server did not answer.
