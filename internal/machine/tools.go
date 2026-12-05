@@ -105,6 +105,58 @@ func getCommand() *cobra.Command {
 	}
 }
 
+func rememberCommand() *cobra.Command {
+	var why, replaces string
+	cmd := &cobra.Command{
+		Use:   "remember <statement> --why <why> [--replaces <id>]",
+		Short: "Write a fact to the memory, as the tool remember of an agent does",
+		Long: "Write a fact to the memory, as the tool remember of an agent does, which every later session " +
+			"reads, on every machine. The statement says whom it concerns (\"The user prefers…\", \"In this " +
+			"project…\"): the memory places it from what it says, for the project of the working folder, its " +
+			"organization or you. --why says what it prevents or explains; --replaces corrects a fact, which " +
+			"stops holding. Never a secret: a key, a token, a password.",
+		Args: cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			statement := strings.TrimSpace(strings.Join(args, " "))
+			fact := mcp.Fact{Statement: statement, Why: strings.TrimSpace(why)}
+			switch {
+			case fact.Statement == "":
+				return refuse("give a statement and why to remember it")
+			case fact.Why == "":
+				return refuse("give why the statement is worth remembering, with --why")
+			case replaces != "":
+				id, err := parseID("--replaces", replaces)
+				if err != nil {
+					return err
+				}
+				fact.Replaces = id
+			}
+			cfg, err := loadConfig()
+			if err != nil {
+				return err
+			}
+			memory, server, err := openMemory(cfg.Home)
+			if err != nil {
+				return err
+			}
+			if fact.Project, err = currentProject(cmd.Context()); err != nil {
+				return &cli.ExitError{Code: cli.ExitMachine, Err: err}
+			}
+			done, err := memory.Remember(cmd.Context(), fact)
+			if errors.Is(err, mcp.ErrNotFound) && fact.Replaces != 0 {
+				return refuse(mcp.Ref(fact.Replaces) + " is not in the memory; nothing was written")
+			}
+			if err != nil {
+				return memoryError(err, server, mcp.Writing)
+			}
+			return say(cmd.OutOrStdout(), "%s\n", done)
+		},
+	}
+	cmd.Flags().StringVar(&why, "why", "", "Why it matters: what it prevents or explains, who decided it")
+	cmd.Flags().StringVar(&replaces, "replaces", "", "The id of the fact the statement corrects, which stops holding")
+	return cmd
+}
+
 // noneFound refuses a get the memory found none of the ids of: a mistaken id, or one forgotten.
 func noneFound(ids []mcp.ID) string {
 	if len(ids) == 1 {
