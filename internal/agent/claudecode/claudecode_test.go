@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/hubloo/remember/internal/agent"
+	"github.com/hubloo/remember/internal/agent/agenttest"
 	"github.com/hubloo/remember/internal/agent/claudecode"
 )
 
@@ -20,6 +21,21 @@ const sessionID = "5f0c2a1e-7b3d-4c8e-9a61-2d4f6b8e0c13"
 // lastAnswer is the final answer of the last turn of turns.jsonl.
 const lastAnswer = "The planner now keeps the beds without a crop, each as a row with no plants.\n\n" +
 	"I added `TestPlanKeepsEmptyBeds` to cover it."
+
+func TestTheContract(t *testing.T) {
+	agenttest.Run(t, claudecode.New, agenttest.Samples{
+		Input: func(moment agent.Moment, transcript string) string {
+			return input(t, moment, transcript, nil)
+		},
+		Transcript: fixture(t, "turns.jsonl"),
+		Turn:       lastTurn,
+		Seed: func(t *testing.T, home string) {
+			t.Helper()
+			write(t, filepath.Join(home, ".claude", "settings.json"), userSettings)
+			write(t, filepath.Join(home, ".claude.json"), userConfig)
+		},
+	})
+}
 
 func TestItIsNamedClaudeCode(t *testing.T) {
 	assert.Equal(t, "claude-code", claudecode.New(agent.Folders{}).Name())
@@ -100,6 +116,14 @@ func input(t *testing.T, moment agent.Moment, transcript string, more map[string
 		}
 	}
 	data, err := json.Marshal(fields)
+	require.NoError(t, err)
+	return string(data)
+}
+
+// fixture returns a transcript of testdata.
+func fixture(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", name))
 	require.NoError(t, err)
 	return string(data)
 }

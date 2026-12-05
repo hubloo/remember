@@ -7,6 +7,7 @@ threshold=90
 # The files of the contract suites, run by the tests of each implementation, under internal/: a fake
 # or a helper beside them counts. A new suite is added here and in docs/conventions/testing.md.
 suites=(
+  agent/agenttest/agenttest.go
   autostart/autostarttest/autostarttest.go
   download/downloadtest/downloadtest.go
   embedding/embeddingtest/embeddingtest.go
