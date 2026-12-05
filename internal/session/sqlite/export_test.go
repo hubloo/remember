@@ -3,10 +3,14 @@ package sqlite
 import (
 	"database/sql"
 	"testing"
+	"time"
 
 	"github.com/rs/zerolog"
+	"github.com/stretchr/testify/require"
 
 	"github.com/hubloo/remember/internal/database/sqlite/sqlitetest"
+	"github.com/hubloo/remember/internal/jobs"
+	jobssqlite "github.com/hubloo/remember/internal/jobs/sqlite"
 	"github.com/hubloo/remember/internal/session"
 	"github.com/hubloo/remember/internal/session/sessiontest"
 	storesqlite "github.com/hubloo/remember/internal/store/sqlite"
@@ -23,6 +27,13 @@ func Repositories(db *sql.DB) sessiontest.Repositories {
 		AddPerson: func(t *testing.T, name string) int64 {
 			t.Helper()
 			return sqlitetest.AddPerson(t, db, name)
+		},
+		SetAside: func(t *testing.T, work, key string) {
+			t.Helper()
+			at := time.Unix(1_800_000_000, 0).UTC()
+			require.NoError(t, jobssqlite.NewLedger(db).Put(t.Context(), jobs.Attempts{
+				Work: work, Key: key, Count: jobs.MaxAttempts, Error: "MODEL_FAILED", NextAt: at, SetAsideAt: at,
+			}))
 		},
 	}
 }
