@@ -71,7 +71,7 @@ func (r *sessions) AskEnd(ctx context.Context, person int64, key records.Session
 		return false, err
 	}
 	res, err := r.conn.ExecContext(ctx,
-		"UPDATE sessions SET end_asked = ? WHERE person_id = ? AND agent = ? AND session_id = ?",
+		"UPDATE sessions SET end_asked = max(end_asked, ?) WHERE person_id = ? AND agent = ? AND session_id = ?",
 		turnCount, person, key.Agent, key.ID)
 	if err != nil {
 		return false, fmt.Errorf("ask for the end of a session: %w", err)
