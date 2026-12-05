@@ -71,6 +71,9 @@ Claude Code and turns off its own memory. `remember setup claude-code --remove` 
 The first time, ask your agent to read the memory of its own tool and write what is still true with
 `remember`.
 
+When something does not work, `remember doctor` says what is wrong, on the server or on a machine,
+and how to fix it.
+
 ## Documentation
 
 - [The configuration](docs/conventions/config.md): the file of the server, its models and its
