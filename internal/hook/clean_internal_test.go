@@ -292,3 +292,41 @@ func TestBoundLeavesNoPartOfASecretAcrossItsCuts(t *testing.T) {
 		}
 	}
 }
+
+// longKey is a private key of lines lines of base64 that no filter of the test recognizes, and
+// those lines.
+func longKey(lines int) (string, []string) {
+	keyLines := make([]string, lines)
+	for i := range keyLines {
+		keyLines[i] = fmt.Sprintf("%03d", i) + strings.Repeat("S2V5TGluZQ", 7)[:61]
+	}
+	return "-----BEGIN PGP " + "PRIVATE KEY BLOCK-----\n\n" + strings.Join(keyLines, "\n") + "\n=Zm9v\n-----END PGP " +
+		"PRIVATE KEY BLOCK-----\n", keyLines
+}
+
+func TestBoundKeepsNothingOfAKeyItsCutsSplitWhateverItsWindowSees(t *testing.T) {
+	key, lines := longKey(300)
+	for name, text := range map[string]string{
+		"its head": "gpg: exporting\n" + key + logLines()[:40<<10],
+		"its tail": logLines()[:40<<10] + key + "gpg: exported\n",
+	} {
+		bounded := bound(cleaned{}, text, capture.DefaultOutputBudget)
+
+		require.Contains(t, bounded, " bytes cut ...]", name)
+		for _, l := range lines {
+			if strings.Contains(bounded, l[:16]) {
+				t.Errorf("across %s: %q is left", name, l[:16])
+				break
+			}
+		}
+	}
+}
+
+func TestBoundKeepsABlockWhole(t *testing.T) {
+	block := "-----BEGIN " + "CERTIFICATE-----\nTUlJQ2VydGlmaWNhdGU=\n-----END " + "CERTIFICATE-----\n"
+	text := "the certificate:\n" + block + logLines()
+
+	bounded := bound(cleaned{}, text, 100)
+
+	assert.True(t, strings.HasPrefix(bounded, "the certificate:\n"+block), bounded[:200])
+}
