@@ -32,6 +32,9 @@ type Repositories struct {
 	Threads store.Repository[session.Threads]
 	// AddPerson adds a person named name to the store, and returns their id.
 	AddPerson func(t *testing.T, name string) int64
+	// SetAside has the runner of the work in the background set aside the item key of the work
+	// name, as it does once the item failed too many times.
+	SetAside func(t *testing.T, work, key string)
 }
 
 // at is a time of the tests, to the nanosecond, which every repository keeps as it is.
@@ -205,6 +208,25 @@ func runEnds(t *testing.T, open func(t *testing.T) Repositories) {
 			due, err = r.Sessions(tx).Due(ctx, now, 2)
 			require.NoError(t, err)
 			assert.Equal(t, want[:2], due)
+		})
+	})
+
+	t.Run("leaves out the ends the work in the background set aside", func(t *testing.T) {
+		r := open(t)
+		ada := r.AddPerson(t, "ada")
+		now := at.Add(10 * time.Hour)
+		receive(t, r, ada, turn(first, 1, 7, goProject, now.Add(-2*session.Silence)))
+		receive(t, r, ada, turn(second, 1, 7, goProject, now.Add(-session.Silence)))
+		aside := records.Job{Person: ada, ID: find(t, r, ada, first).ID}
+		kept := records.Job{Person: ada, ID: find(t, r, ada, second).ID}
+
+		r.SetAside(t, session.WorkName, aside.Key())
+		r.SetAside(t, "journal.write", kept.Key())
+
+		read(t, r, func(ctx context.Context, tx store.Tx) {
+			due, err := r.Sessions(tx).Due(ctx, now, 10)
+			require.NoError(t, err)
+			assert.Equal(t, []records.Job{kept}, due)
 		})
 	})
 }

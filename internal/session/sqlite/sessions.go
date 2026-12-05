@@ -106,22 +106,14 @@ func (r *sessions) Ended(ctx context.Context, person, id int64, turns int) error
 }
 
 // Due reads the sessions with a turn their last end did not cover through their partial index,
-// those whose last turn is the oldest first.
+// those whose last turn is the oldest first, and leaves out those the runner of the work in the
+// background set aside under the name of the work and the key of their job.
 func (r *sessions) Due(ctx context.Context, now time.Time, limit int) ([]records.Job, error) {
-	if err := r.conn.Outside(ctx); err != nil {
-		return nil, err
-	}
-	rows, err := r.conn.QueryContext(ctx, "SELECT person_id, id FROM sessions "+
-		"WHERE turns_received > turns_ended AND (end_asked > 0 OR last_at <= ?) ORDER BY last_at, id LIMIT ?",
-		nanos(now.Add(-session.Silence)), limit)
-	if err != nil {
-		return nil, fmt.Errorf("find the ends due: %w", err)
-	}
-	return collect(rows, func(scan func(dest ...any) error) (records.Job, error) {
-		var j records.Job
-		err := scan(&j.Person, &j.ID)
-		return j, err //nolint:wrapcheck // collect says what it read
-	}, "find the ends due")
+	return list(ctx, r.conn, scanJob, "find the ends due", "SELECT person_id, id FROM sessions "+
+		"WHERE turns_received > turns_ended AND (end_asked > 0 OR last_at <= ?) AND NOT EXISTS ("+
+		"SELECT 1 FROM job_attempts WHERE work = ? AND item_key = sessions.person_id || '/' || sessions.id "+
+		"AND set_aside_at IS NOT NULL) ORDER BY last_at, id LIMIT ?",
+		nanos(now.Add(-session.Silence)), session.WorkName, limit)
 }
 
 // one returns the one session query finds with args, or ErrSessionNotFound.
@@ -137,6 +129,13 @@ func (r *sessions) one(ctx context.Context, query string, args ...any) (session.
 		return session.Session{}, fmt.Errorf("find a session: %w", err)
 	}
 	return s, nil
+}
+
+// scanJob reads the job of a session from the columns person_id and id, with the Scan of a row.
+func scanJob(scan func(dest ...any) error) (records.Job, error) {
+	var j records.Job
+	err := scan(&j.Person, &j.ID)
+	return j, err //nolint:wrapcheck // its callers say what they read
 }
 
 // scanSession reads a session from the columns sessionColumns, with the Scan of a row.

@@ -39,6 +39,10 @@ var (
 // Silence is how long a session may receive no turn before the server ends it.
 const Silence = 2 * time.Hour
 
+// WorkName is the name of the work in the background that ends the sessions, under which the
+// runner keeps the failures of each end by the key of its records.Job.
+const WorkName = "session.end"
+
 // Session is a session of a person, as the server keeps it.
 type Session struct {
 	// ID is the row that holds it, which names its end as a work; not an id of the sequence of
