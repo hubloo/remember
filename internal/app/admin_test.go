@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"os/user"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -107,6 +108,17 @@ func TestPairRefusesANameTheServerRefuses(t *testing.T) {
 	assert.Contains(t, stderr, "INVALID_ARGUMENT")
 }
 
+// minute is a time as users writes it, to the minute.
+const minute = `\d{4}-\d\d-\d\d \d\d:\d\d`
+
+// serverLine reads the line of the machine of the server in what users writes, whose last group is
+// when the machine was last seen.
+func serverLine(t *testing.T) *regexp.Regexp {
+	t.Helper()
+	return regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(account(t)) + `\s+.+ \(the server\)\s+1\s+` + minute +
+		`\s+(never|` + minute + `)$`)
+}
+
 func TestUsersListsTheOwnerAndTheMachineOfTheServer(t *testing.T) {
 	home(t)
 	started(t, serverConfig(t))
@@ -117,7 +129,32 @@ func TestUsersListsTheOwnerAndTheMachineOfTheServer(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(stdout), "\n")
 	require.Len(t, lines, 2, stdout)
 	assert.Regexp(t, `^PERSON\s+MACHINE\s+ID\s+JOINED\s+LAST SEEN$`, lines[0])
-	assert.Regexp(t, `^`+account(t)+`\s+.+ \(the server\)\s+1\s+\d{4}-\d\d-\d\d \d\d:\d\d\s+never$`, lines[1])
+	// The request of users itself is recorded in the background: it may not be written yet.
+	assert.Regexp(t, serverLine(t), lines[1])
+}
+
+func TestUsersShowsTheMachineOfTheServerSeenAtTheRequestsOfItsSocket(t *testing.T) {
+	h := home(t)
+	before := time.Now().Truncate(time.Minute)
+	started(t, serverConfig(t))
+	assert.Contains(t, get(t, h), `"api_versions"`)
+	server := serverLine(t)
+
+	var seen string
+	require.Eventually(t, func() bool {
+		code, stdout, _ := run(t.Context(), administering(), nil, "users")
+		match := server.FindStringSubmatch(stdout)
+		if code != 0 || match == nil || match[1] == "never" {
+			return false
+		}
+		seen = match[1]
+		return true
+	}, 30*time.Second, 10*time.Millisecond)
+
+	at, err := time.ParseInLocation("2006-01-02 15:04", seen, time.Local)
+	require.NoError(t, err)
+	assert.False(t, at.Before(before), "seen at %s, before the server started at %s", at, before)
+	assert.False(t, at.After(time.Now()), "seen at %s, after now", at)
 }
 
 func TestUsersShowsWhenAMachineWasLastSeen(t *testing.T) {
