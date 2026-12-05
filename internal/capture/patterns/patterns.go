@@ -107,10 +107,15 @@ var redactors = []func(text string) string{
 	// of base64, the escaped newlines of a key inside a JSON string. A block whose end was cut
 	// away is redacted as far as its lines of base64 go, by a pass of its own: in one expression,
 	// each first line without a last would be read to the end of the text, a text full of them
-	// read once per first line.
+	// read once per first line. Its lines may be indented, or numbered as cat -n, a read or a
+	// search prints them. A block whose start was cut away is redacted back from its last line.
 	ifAny(pemBegin, format("private key", `(?s:-----BEGIN `+pemHeader+`.*?-----END `+pemHeader+`)`, 0, nil)),
 	ifAny(pemBegin, format("private key", `-----BEGIN `+pemHeader+
-		`(?:(?:\r?\n|\\r?\\n)+(?:[A-Za-z0-9+/=]+|(?:Proc-Type|DEK-Info|Comment): [^\r\n\\]*))*`, 0, nil)),
+		`(?:(?:\r?\n|(?:\\r)?\\n)+`+pemLinePrefix+`(?:[A-Za-z0-9+/=]+|(?:Proc-Type|DEK-Info|Comment): [^\r\n\\]*))*`, 0, nil)),
+	ifAny(pemEnd, redactKeyTails),
+	// A key in PEM encoded once more in base64, as the client-key-data of a kubeconfig: the
+	// base64 of its first line starts it.
+	ifAny([]string{"LS0tLS1CRUdJTi"}, format("private key", `LS0tLS1CRUdJTi[A-Za-z0-9+/=]{16,}`, 0, nil)),
 	// The id of a long-term key (AKIA) or of temporary credentials (ASIA), and the like.
 	ifAny([]string{"AKIA", "ASIA", "ABIA", "ACCA"}, format("aws access key id", `\b(?:AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}\b`, 0, nil)),
 	// A secret key has no prefix of its own: 40 characters of base64 that only the name before
@@ -179,8 +184,11 @@ var redactors = []func(text string) string{
 	byLines(secretWords, redactAssignments),
 }
 
-// pemBegin is what starts a private key in PEM.
-var pemBegin = []string{"-----BEGIN "}
+// pemBegin and pemEnd are what start and end a private key in PEM.
+var (
+	pemBegin = []string{"-----BEGIN "}
+	pemEnd   = []string{"-----END "}
+)
 
 // ifAny returns redact, run only on a text that holds one of literals.
 func ifAny(literals []string, redact func(text string) string) func(text string) string {
