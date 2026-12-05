@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -172,7 +173,11 @@ var locations = []string{
 	"/usr/local/bin/claude",
 }
 
-// locate returns the claude of the PATH of the server, or else the first of locations.
+// ErrNotInstalled is returned when claude is in none of the places its installers put it.
+var ErrNotInstalled = errors.New("CLAUDE_NOT_INSTALLED")
+
+// locate returns the claude of the PATH of the server, or else the one Installed finds under the
+// home folder of the user.
 func locate() (string, error) {
 	if path, err := exec.LookPath("claude"); err == nil {
 		return path, nil
@@ -181,6 +186,13 @@ func locate() (string, error) {
 	if err != nil {
 		home = ""
 	}
+	return Installed(home)
+}
+
+// Installed returns the first claude of the places the installers of Claude Code put it, where the
+// server runs it from when its PATH holds none: those under the home folder home first, which an
+// empty home leaves out. It returns ErrNotInstalled when none holds one.
+func Installed(home string) (string, error) {
 	return firstExecutable(home, locations)
 }
 
@@ -198,7 +210,7 @@ func firstExecutable(home string, locations []string) (string, error) {
 			return location, nil
 		}
 	}
-	return "", fmt.Errorf("find claude: in neither the PATH of the server nor %s", strings.Join(locations, ", "))
+	return "", fmt.Errorf("%w: claude is in neither the PATH of the server nor %s", ErrNotInstalled, strings.Join(locations, ", "))
 }
 
 // input is what claude reads for prompt. claude runs a prompt that starts with a slash as one of

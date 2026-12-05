@@ -596,8 +596,19 @@ func TestFirstExecutableLeavesOutTheHomeWithoutOne(t *testing.T) {
 func TestFirstExecutableSaysWhereItLooked(t *testing.T) {
 	_, err := claudecode.FirstExecutable(t.TempDir(), []string{".local/bin/claude", "/nowhere/claude"})
 
-	require.Error(t, err)
+	require.ErrorIs(t, err, claudecode.ErrNotInstalled)
 	assert.Contains(t, err.Error(), ".local/bin/claude, /nowhere/claude")
+}
+
+func TestInstalledLooksUnderTheHomeFolderFirst(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	installed := executable(t, filepath.Join(home, ".claude", "local", "claude"))
+
+	got, err := claudecode.Installed(home)
+
+	require.NoError(t, err)
+	assert.Equal(t, installed, got)
 }
 
 // executable writes an empty executable at path, and returns path.
