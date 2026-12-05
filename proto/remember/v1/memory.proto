@@ -1,0 +1,181 @@
+syntax = "proto3";
+
+package remember.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "remember/v1/project.proto";
+import "remember/v1/record.proto";
+
+// MemoryService serves the tools of the agent over the memory of its person: search and get read
+// it, remember writes a fact, or forgets a record.
+service MemoryService {
+  // Search finds the records of the memory that match a query, by their words and by their
+  // meaning, the best first.
+  rpc Search(SearchRequest) returns (SearchResponse) {
+    option (google.api.http) = {
+      post: "/v1/search"
+      body: "*"
+    };
+  }
+  // Get reads records of the memory in full, by their ids: 50 at most (PAYLOAD_TOO_LARGE beyond).
+  rpc Get(GetRequest) returns (GetResponse) {
+    option (google.api.http) = {
+      post: "/v1/get"
+      body: "*"
+    };
+  }
+  // Remember writes a fact the person asked to keep, compared with what the memory knows: a fact
+  // known already is not written twice, and one that contradicts a fact replaces it. The server
+  // decides its level and its nature; its origin is SAID_BY_USER.
+  rpc Remember(RememberRequest) returns (RememberResponse) {
+    option (google.api.http) = {
+      post: "/v1/remember"
+      body: "*"
+    };
+  }
+  // Forget deletes a record for real, its place in the index with it, and takes what it said out of
+  // the records it came from or produced, which keep their ids. An id the memory of the person does
+  // not hold is not found (NOT_FOUND).
+  rpc Forget(ForgetRequest) returns (ForgetResponse) {
+    option (google.api.http) = {
+      post: "/v1/forget"
+      body: "*"
+    };
+  }
+}
+
+// SearchScope is where a search looks.
+enum SearchScope {
+  // The same as CURRENT.
+  SEARCH_SCOPE_UNSPECIFIED = 0;
+  // The current project, its organization and the person.
+  SEARCH_SCOPE_CURRENT = 1;
+  // Every project of the person, and every level.
+  SEARCH_SCOPE_ALL = 2;
+  // The project project_name names, its organization and the person.
+  SEARCH_SCOPE_NAMED = 3;
+}
+
+// SearchRequest asks for the records that match a query.
+message SearchRequest {
+  // The project the session works in; empty for none.
+  ProjectRef project = 1;
+  // What to look for, in words.
+  string query = 2;
+  // Where to look; CURRENT when unspecified.
+  SearchScope scope = 3;
+  // The project NAMED looks in: its name (go), or its key (github.com/golang/go) when several
+  // projects of the person share the name.
+  string project_name = 4;
+}
+
+// SearchResponse is the records that match a query.
+message SearchResponse {
+  // The records found, the best first.
+  repeated SearchResult results = 1;
+  // The projects of the person, when project_name names none of them or several; empty otherwise.
+  repeated ProjectRef known_projects = 2;
+}
+
+// SearchResult is a record that matches a query, in one line.
+message SearchResult {
+  // The id of the record, which get reads in full.
+  uint64 id = 1;
+  // What the record is.
+  Kind kind = 2;
+  // How widely the record holds.
+  Level level = 3;
+  // The project the record was written in; empty for one written outside any project.
+  ProjectRef project = 4;
+  // When the record was written.
+  google.protobuf.Timestamp created_at = 5;
+  // A line that says what the record is: its first line, or the passage that matched.
+  string line = 6;
+}
+
+// GetRequest asks for records by their ids.
+message GetRequest {
+  // The ids, as search, the recall or the recap gave them: 50 at most.
+  repeated uint64 ids = 1;
+}
+
+// GetResponse is the records asked for.
+message GetResponse {
+  // The records the memory holds, in the order of the ids.
+  repeated Record records = 1;
+  // The ids the memory of the person does not hold: never given, forgotten, or someone else's,
+  // alike.
+  repeated uint64 not_found = 2;
+}
+
+// Record is a record of the memory in full.
+message Record {
+  // The id of the record.
+  uint64 id = 1;
+  // What the record is.
+  Kind kind = 2;
+  // How widely it holds.
+  Level level = 3;
+  // The project it was written in; empty for one written outside any project.
+  ProjectRef project = 4;
+  // When it was written.
+  google.protobuf.Timestamp created_at = 5;
+  // The record, as the agent reads it.
+  string text = 6;
+  // Where a fact stands; unspecified for the other kinds.
+  FactState state = 7;
+  // The id of the fact that replaced a REPLACED fact; 0 for the other records, and when unknown.
+  uint64 replaced_by = 8;
+}
+
+// RememberRequest asks for a fact to be kept.
+message RememberRequest {
+  // The project the session works in; empty for none.
+  ProjectRef project = 1;
+  // The fact, in a sentence that holds on its own: "the tests of this repository run with make
+  // test".
+  string statement = 2;
+  // Why it holds, or why the person wants it kept; empty when it goes without saying.
+  string why = 3;
+  // The id of the fact it replaces, when the agent knows it; 0 for none, and the server finds what
+  // it contradicts itself. An id that is not one of the facts of the person is not found
+  // (NOT_FOUND).
+  uint64 replaces = 4;
+}
+
+// RememberResponse says what became of the fact.
+message RememberResponse {
+  // What became of it.
+  RememberOutcome outcome = 1;
+  // The id of the fact: the new one, or the one the memory knew already.
+  uint64 id = 2;
+  // The id of the fact it replaced, for REPLACED; 0 otherwise.
+  uint64 replaced_id = 3;
+}
+
+// RememberOutcome is what became of a fact the person asked to keep.
+enum RememberOutcome {
+  REMEMBER_OUTCOME_UNSPECIFIED = 0;
+  // The memory did not know it: it is a new fact.
+  REMEMBER_OUTCOME_NEW = 1;
+  // The memory knew it already: nothing changed.
+  REMEMBER_OUTCOME_KNOWN = 2;
+  // It replaced a fact, which is REPLACED from now on.
+  REMEMBER_OUTCOME_REPLACED = 3;
+}
+
+// ForgetRequest asks for a record to be forgotten. It carries no reason: forgetting is for real,
+// and a reason kept would keep what it forgets.
+message ForgetRequest {
+  // The id of the record: a fact, a journal entry, a session summary or a thread.
+  uint64 id = 1;
+}
+
+// ForgetResponse says what was forgotten.
+message ForgetResponse {
+  // The id of the record deleted.
+  uint64 forgotten = 1;
+  // The ids of the records rewritten without what it said, which keep their ids.
+  repeated uint64 rewritten = 2;
+}
