@@ -98,6 +98,8 @@ func (h *Hooks) clean(ctx context.Context, turn agent.Turn, folder, root string)
 	c.message = text(cleaner.Message, turn.Message)
 	c.previous = text(cleaner.Answer, turn.PreviousAnswer)
 	c.answer = text(cleaner.Answer, turn.Answer)
+	// The few names of the tools of a turn come back at each of its actions.
+	tools := map[string]string{}
 	for _, a := range turn.Actions {
 		action, ok := within(ctx, func() agent.Action {
 			input, output := cleaner.Action(valid(a.Input), valid(a.Output))
@@ -106,7 +108,12 @@ func (h *Hooks) clean(ctx context.Context, turn agent.Turn, folder, root string)
 		if !ok {
 			action = agent.Action{Input: drop(a.Input), Output: drop(a.Output)}
 		}
-		action.Tool, action.Failed = bound(h.filter, a.Tool, capture.DefaultInputBudget), a.Failed
+		tool, ok := tools[a.Tool]
+		if !ok {
+			tool = h.toolName(a.Tool)
+			tools[a.Tool] = tool
+		}
+		action.Tool, action.Failed = tool, a.Failed
 		c.actions = append(c.actions, action)
 	}
 	for _, file := range turn.Files {
@@ -115,6 +122,17 @@ func (h *Hooks) clean(ctx context.Context, turn agent.Turn, folder, root string)
 		}
 	}
 	return c
+}
+
+// toolName returns the name of a tool without the secrets the filter recognizes in it, in each of
+// its parts as well: those an agent joins with two underscores, mcp__<server>__<tool> for a tool
+// of an MCP server, read as one word by the boundaries of a pattern.
+func (h *Hooks) toolName(name string) string {
+	parts := strings.Split(bound(h.filter, name, capture.DefaultInputBudget), "__")
+	for i, part := range parts {
+		parts[i] = h.filter.Redact(part)
+	}
+	return h.filter.Redact(strings.Join(parts, "__"))
 }
 
 // outcome is how the work within runs ends: what it returns, or what it panicked with.

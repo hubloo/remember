@@ -126,3 +126,14 @@ func TestTheOutputOfACommandOfSecretsAmidALongInputNeverReachesTheServer(t *test
 	m.sentNone(password)
 	assert.Equal(t, capture.DroppedOutput, m.lastTrace().GetActions()[0].GetOutput())
 }
+
+func TestTheNameOfAToolNeverSendsASecret(t *testing.T) {
+	m := newMachine(t)
+	m.message("List the issues of the planner.")
+	m.tool("mcp__"+githubToken+"__list_issues", map[string]any{"repo": "golang/go"}, "[]")
+
+	m.answer("There are none.")
+
+	m.sentNone(githubToken)
+	assert.Equal(t, "mcp__[redacted github token]__list_issues", m.lastTrace().GetActions()[0].GetTool())
+}
