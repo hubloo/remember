@@ -19,6 +19,9 @@ const (
 	// at each failure, up to lastRetry.
 	firstRetry = time.Minute
 	lastRetry  = time.Hour
+	// stopGrace is how long a stop lets the items that run end before it cancels them: within the
+	// 15 seconds Fx gives the stop of the server, with time left for the items to return.
+	stopGrace = 10 * time.Second
 )
 
 // clock is the time of the runner: the real one, or the one of a test, which moves when the test
@@ -40,6 +43,7 @@ type runner struct {
 	log    zerolog.Logger
 
 	stopDispatch context.CancelFunc
+	cancelRuns   context.CancelFunc
 	// done is closed once every lane has stopped and no item runs.
 	done chan struct{}
 }
@@ -108,14 +112,16 @@ func newRunner(works []registration, w *waker, ledger Ledger, c clock, log zerol
 	return r, nil
 }
 
-// start runs the dispatcher of each lane until stop. The items run with a context of their own,
-// which the end of the start of the server must not cancel.
+// start runs the dispatcher of each lane until stop. The dispatchers and the items run with
+// contexts of their own, which the end of the start of the server must not cancel, and which stop
+// cancels one after the other.
 func (r *runner) start() {
 	dispatch, stopDispatch := context.WithCancel(context.Background())
-	r.stopDispatch = stopDispatch
+	runs, cancelRuns := context.WithCancel(context.Background())
+	r.stopDispatch, r.cancelRuns = stopDispatch, cancelRuns
 	var wg sync.WaitGroup
 	for _, l := range r.lanes {
-		wg.Go(func() { r.dispatch(dispatch, context.Background(), l) })
+		wg.Go(func() { r.dispatch(dispatch, runs, l) })
 	}
 	go func() {
 		wg.Wait()
@@ -123,9 +129,18 @@ func (r *runner) start() {
 	}()
 }
 
-// stop starts no more item, and waits for those running until ctx ends.
+// stop starts no more item, lets those that run end for stopGrace, then cancels them, and waits
+// for them to return until ctx ends. An item cancelled is not counted as a failure: it runs again
+// after the restart.
 func (r *runner) stop(ctx context.Context) error {
 	r.stopDispatch()
+	select {
+	case <-r.done:
+		return nil
+	case <-ctx.Done():
+	case <-r.clock.After(stopGrace):
+	}
+	r.cancelRuns()
 	select {
 	case <-r.done:
 		return nil
@@ -135,7 +150,7 @@ func (r *runner) stop(ctx context.Context) error {
 }
 
 // dispatch starts the items of l as they are ready, until ctx ends; then it waits for those that
-// run, and records how each ended with runs, the context of the items.
+// run. The items run with runs.
 func (r *runner) dispatch(ctx, runs context.Context, l *lane) {
 	for ctx.Err() == nil {
 		wait := r.step(ctx, runs, l)
@@ -256,9 +271,15 @@ func (r *runner) launch(runs context.Context, l *lane, key string) {
 	go func() { l.ended <- ended{key: key, err: l.work.Run(runs, key)} }()
 }
 
-// end records how the run of an item of l ended.
-func (r *runner) end(ctx context.Context, l *lane, e ended) {
+// end records how the run of an item of l ended, runs being the context it ran with. An item that
+// failed once runs was cancelled met the stop, not a fault of its own, and is not counted. The
+// ledger records the end of the others even once runs is cancelled.
+func (r *runner) end(runs context.Context, l *lane, e ended) {
 	delete(l.running, e.key)
+	if e.err != nil && runs.Err() != nil {
+		return
+	}
+	ctx := context.WithoutCancel(runs)
 	switch {
 	case e.err == nil:
 		r.succeeded(ctx, l, e.key)

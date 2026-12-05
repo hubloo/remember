@@ -446,6 +446,60 @@ func TestStopWaitsForTheItemsThatRun(t *testing.T) {
 	assert.Len(t, h.ledger.all(), 1, "the end of an item that ran through the stop is kept")
 }
 
+// receive returns what c receives next; it fails the test, saying what it waited for, when c
+// receives nothing within bound.
+func receive[T any](t *testing.T, c <-chan T, what string) T {
+	t.Helper()
+	select {
+	case v := <-c:
+		return v
+	case <-time.After(bound):
+		require.FailNow(t, "waited in vain: "+what)
+		var zero T
+		return zero
+	}
+}
+
+func TestStopCancelsTheItemsThatRunPastItsGraceWithoutCountingThem(t *testing.T) {
+	w := newFakeWork("journal", "a")
+	h := start(t, newFakeLedger(), jobs.Register(w))
+	h.clock.idle(t)
+	a := w.next(t)
+	stopped := make(chan error, 1)
+
+	go func() { stopped <- h.stop(t.Context()) }()
+
+	assert.Equal(t, jobs.StopGrace, h.clock.idle(t))
+	require.NoError(t, a.ctx.Err(), "the item runs through the grace")
+	h.clock.advance(jobs.StopGrace)
+	receive(t, a.ctx.Done(), "the stop cancels the item")
+	a.finish(fmt.Errorf("call the model: %w", a.ctx.Err()))
+	require.NoError(t, receive(t, stopped, "the stop ends"))
+	assert.Empty(t, h.ledger.all(), "an item the stop cancelled runs again after the restart")
+}
+
+func TestStopKeepsTheSuccessOfAnItemItCancelled(t *testing.T) {
+	ledger := newFakeLedger()
+	w := newFakeWork("journal", "a")
+	h := start(t, ledger, jobs.Register(w))
+	h.clock.idle(t)
+	w.next(t).finish(errBroken)
+	h.clock.idle(t)
+	h.clock.advance(jobs.Backoff(1))
+	h.clock.idle(t)
+	a := w.next(t)
+	stopped := make(chan error, 1)
+	go func() { stopped <- h.stop(t.Context()) }()
+	h.clock.idle(t)
+	h.clock.advance(jobs.StopGrace)
+	receive(t, a.ctx.Done(), "the stop cancels the item")
+
+	a.finish(nil)
+
+	require.NoError(t, receive(t, stopped, "the stop ends"))
+	assert.Empty(t, ledger.all(), "the item succeeded before it saw the cancel")
+}
+
 func TestStopGivesUpWhenItsContextEnds(t *testing.T) {
 	w := newFakeWork("journal", "a")
 	h := start(t, newFakeLedger(), jobs.Register(w))

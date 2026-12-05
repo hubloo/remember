@@ -42,8 +42,12 @@ func StartRunner(works []Registration, ledger Ledger, c Clock, log zerolog.Logge
 	return w, r.stop, nil
 }
 
-// PollEvery is how often the runner asks a work that nothing wakes.
-const PollEvery = pollEvery
+const (
+	// PollEvery is how often the runner asks a work that nothing wakes.
+	PollEvery = pollEvery
+	// StopGrace is how long a stop lets the items that run end before it cancels them.
+	StopGrace = stopGrace
+)
 
 var (
 	// Backoff exposes how long an item waits after its n-th failure.
