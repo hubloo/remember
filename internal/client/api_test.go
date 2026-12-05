@@ -80,6 +80,7 @@ func (s *apiServer) routes() []api.Route {
 		handle[*rememberv1.CreatePairingRequest, *rememberv1.CreatePairingResponse](s, http.MethodPost, "/v1/admin/pairings"),
 		handle[*rememberv1.ListPeopleRequest, *rememberv1.ListPeopleResponse](s, http.MethodGet, "/v1/admin/people"),
 		handle[*rememberv1.RemoveMachineRequest, *rememberv1.RemoveMachineResponse](s, http.MethodDelete, "/v1/admin/machines/{machine_id}"),
+		handle[*rememberv1.GetStatusRequest, *rememberv1.GetStatusResponse](s, http.MethodGet, "/v1/admin/status"),
 		handle[*rememberv1.RestoreRequest, *rememberv1.RestoreResponse](s, http.MethodPost, "/v1/admin/restore"),
 	}
 }
