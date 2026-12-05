@@ -260,3 +260,15 @@ func TestRedactTheDataOfKubernetesSecretsInEveryForm(t *testing.T) {
 		},
 	})
 }
+
+func TestRedactTheWholeValueOfANameAfterThePrefixOfASearch(t *testing.T) {
+	runLeaks(t, []leak{
+		{"grep with a line number", "config/database.yml:12:  password: Xy7(abc)!", "Xy7(abc)!"},
+		{"cat -n", "    12\t  password: Xy7[abc]9", "Xy7[abc]9"},
+		{"an ini file in a search", "conf/db.ini:4:password = P<ssw0rd>9", "P<ssw0rd>9"},
+		{"an ampersand in a search", "config/app.yml:7:    password: xK9&mP2q", "xK9&mP2q"},
+		{"grep without a line number", "config/app.yml:  password: Xy7(abc)!", "Xy7(abc)!"},
+		{"the line of a read", "    12→  password: Xy7(abc)!", "Xy7(abc)!"},
+		{"a line of context of grep", "config/app.yml-12-  password: Xy7(abc)!", "Xy7(abc)!"},
+	})
+}

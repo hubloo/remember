@@ -302,11 +302,15 @@ func bareSecret(text string, start, end int) bool {
 // value is the rest of the line or of the string, whatever symbols it holds: password: Xy7(abc)!,
 // "password: xK9&mP2q". It returns what closes the string the value sits in: the quote that opens
 // a string the name starts, the quote of a JSON string the line sits in, or nothing for a line of
-// its own. Only blanks, the dash of a YAML list and the quotes of the name come before it.
+// its own. Only the prefix a search or a read gives the line, blanks, the dash of a YAML list and
+// the quotes of the name come before it.
 func opensValue(text string, m []int) (closer string, ok bool) {
 	nameStart, nameEnd := m[2*nameGroup], m[2*nameGroup+1]
 	lineStart, inString := lineOf(text, nameStart)
 	before := text[lineStart:nameStart]
+	if prefix := linePrefix.FindStringIndex(before); prefix != nil {
+		before = before[prefix[1]:]
+	}
 	q := ""
 	switch {
 	case strings.HasSuffix(before, `\"`):
@@ -403,6 +407,10 @@ func squash(value string) string {
 }
 
 var (
+	// linePrefix is what a search or a read prints before a line of a file: its path and its number
+	// (grep -n, rg, a line of context), its number alone (cat -n, a read), or its path alone (grep of
+	// several files).
+	linePrefix = regexp.MustCompile(`^[ \t]*(?:(?:[^\s:]+[:-])?[0-9]+[\t:\x{2192}-]|[^\s:]+\.[A-Za-z0-9]+:)`)
 	identifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	// version is a version of a package or a range of them: 1.2.3, ^9.0.2, ~1.2, >=2.0.0-rc.1.
 	version    = regexp.MustCompile(`^[\^~>=<]*v?[0-9]+(?:\.[0-9x*]+){1,3}(?:[-+][0-9A-Za-z.-]+)?$`)
