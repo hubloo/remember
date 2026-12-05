@@ -10,8 +10,8 @@
   starting with `REMEMBER_` that Remember writes for itself: `remember install` copies the `PATH` of
   its shell into the job of the server, since launchd starts a job with
   `/usr/bin:/bin:/usr/sbin:/sbin` alone and the server runs `claude` for its models. The `claude` of
-  a model call is the other place: the server sets and removes the variables of Claude Code below
-  for it.
+  a model call and the one of `remember doctor` are the other places: Remember sets and removes the
+  variables of Claude Code below for them.
 
 | Variable              | Default                                                 |
 | --------------------- | ------------------------------------------------------- |
@@ -75,6 +75,22 @@ in `REMEMBER_MODEL_KEY` alone, never in an argument, which any account of the ma
 in a file: the `apiKeyHelper` of `--settings` prints it from there, and claude sends it as
 `X-Api-Key` and as a bearer token. Without a key, claude runs under the login and the credentials
 of the account, its settings included.
+
+## The claude of the doctor
+
+`remember doctor` runs `claude --version` and `claude auth status --json` as the server runs
+`claude`, so that what the shell of the doctor holds never passes for what the server has: from `/`,
+out of the settings of any project, with the environment of the doctor and these variables set or
+removed:
+
+- `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `CLAUDE_CODE_ENABLE_TELEMETRY=0`, as in a model
+  call.
+- Removed: `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` and `CLAUDE_CODE_SSE_PORT`, as in a model call.
+- When the server starts with the session, for `claude auth status`: `PATH` is the one its job
+  starts with, and `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`,
+  `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX` and `CLAUDE_CODE_USE_FOUNDRY` are removed: the
+  job never gets them from a shell. A server started by `remember serve` takes the environment of
+  its shell, which the doctor keeps.
 
 ## The file of the server
 
