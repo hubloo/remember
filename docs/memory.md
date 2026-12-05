@@ -162,7 +162,7 @@ the person's facts is `NOT_FOUND`, and nothing is written.
 - `Forget` answers the id deleted and the ids of the records it rewrites. The work of the rewrite
   keeps the text of the forgotten record until its last rewrite is done, and no read reaches it.
 - A forgotten entry leaves the sources of the facts. A fact a forgotten fact replaced stays
-  replaced, its `replaced_by` 0. A recall not delivered yet drops a forgotten record.
+  replaced, its `replaced_by` 0. A recall the server keeps drops a forgotten record.
 
 ## The index
 
@@ -276,7 +276,8 @@ threads". Every line of memory ends with two spaces and its id; the recap is in 
 `StartRecall` answers at once, and the recall runs in the memory of the server. It is not durable: a
 server that restarts knows no recall started before, and `GetRecall` answers `NOT_FOUND`, which the
 machine takes, as `FAILED`, for no recall. A recall is kept, under its person, session and turn
-index, until it is delivered (`GetRecall` answered `READY`, `EMPTY` or `FAILED`) or one hour old.
+index, until it is one hour old, and `GetRecall` answers it however often it is asked: delivering
+it once is the machine's business, which may ask again for an answer it never received.
 
 1. **Rewrite**: the fast model rewrites the message into 0 to 3 search queries (the rewriter
    prompt). No query: `EMPTY`.

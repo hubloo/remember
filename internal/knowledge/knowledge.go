@@ -12,7 +12,7 @@
 // Forgetting reaches every kind through records.Keepers: internal/journal deletes and rewrites the
 // entries, internal/session the summaries and the threads, knowledge the facts. Once a record is
 // deleted, Forget asks every Dropper to drop it from what it keeps in memory: search.Searcher
-// implements it for the vectors, recall.Recalls for the recalls not delivered yet.
+// implements it for the vectors, recall.Recalls for the recalls it keeps, at work or ready.
 //
 // Its work in the background: `knowledge.merge`, the drafts waiting (Drafts.Due), each run merging
 // one (Merger.Merge); and `knowledge.rewrite`, the rewrites of forgotten records waiting
