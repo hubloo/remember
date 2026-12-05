@@ -46,8 +46,11 @@ func (s *searcher) Search(ctx context.Context, person int64, q Query) (Results, 
 		return Results{}, ErrEmptyQuery
 	}
 	f, known, err := s.scope(ctx, person, q)
-	if err != nil || known != nil {
-		return Results{KnownProjects: known}, err
+	if err != nil {
+		return Results{}, err
+	}
+	if known != nil {
+		return Results{Unknown: true, KnownProjects: known}, nil
 	}
 	f.Before, f.Session, f.Since = q.Before, q.Session, q.Since
 	queries := texts
