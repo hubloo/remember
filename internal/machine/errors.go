@@ -17,6 +17,10 @@ import (
 func serverError(err error, server string) error {
 	err = printableError{err}
 	switch {
+	case errors.Is(err, client.ErrUnreachable) && server == localServer:
+		return &cli.ExitError{Code: cli.ExitMachine, Err: fmt.Errorf(
+			"%s is unreachable: pair this machine with a server with `remember join <code>`, or start the server of this machine: %w",
+			server, err)}
 	case errors.Is(err, client.ErrUnreachable):
 		return &cli.ExitError{Code: cli.ExitMachine, Err: fmt.Errorf(
 			"%s is unreachable, check the network and that the server runs: %w", server, err)}

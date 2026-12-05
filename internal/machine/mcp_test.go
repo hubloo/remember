@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -185,9 +184,7 @@ func TestMCPServesASessionInNoProjectItCannotRead(t *testing.T) {
 
 func TestMCPFailsWhenThePairingCannotBeRead(t *testing.T) {
 	home := homes(t)
-	newNetwork(t, api{}).pairHome(t, home)
-	pairing := filepath.Join(home.ClientDir(), "pairing.json")
-	require.NoError(t, os.Chmod(pairing, 0o666)) //nolint:gosec // the test exposes it
+	exposePairing(t, home)
 
 	r := run(t, []string{"mcp"})
 

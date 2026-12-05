@@ -221,8 +221,7 @@ func TestJoinSaysWhichServerItNoLongerReaches(t *testing.T) {
 
 func TestJoinRefusesAPairingOthersCanWrite(t *testing.T) {
 	home := homes(t)
-	newNetwork(t, api{}).pairHome(t, home)
-	require.NoError(t, os.Chmod(filepath.Join(home.ClientDir(), client.PairingFile), 0o666)) //nolint:gosec // the test exposes it
+	exposePairing(t, home)
 	n := newNetwork(t, api{})
 
 	r := run(t, []string{"join", n.code(t)})
