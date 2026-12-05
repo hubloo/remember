@@ -1,6 +1,7 @@
 package capture
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -101,4 +102,72 @@ func TestBudgetsKeepTheirSizes(t *testing.T) {
 	assert.Equal(t, 300, budgets.output())
 	assert.Equal(t, 500, budgets.message())
 	assert.Equal(t, 700, budgets.answer())
+}
+
+// assertCounted asserts that trimmed keeps a head and a tail of text, and that its marker counts
+// what lies between them.
+func assertCounted(t *testing.T, text, trimmed string) {
+	t.Helper()
+	head, rest, found := strings.Cut(trimmed, "\n[... ")
+	require.True(t, found, trimmed)
+	count, tail, found := strings.Cut(rest, " bytes cut ...]\n")
+	require.True(t, found, trimmed)
+	cut, err := strconv.Atoi(count)
+	require.NoError(t, err)
+	assert.Equal(t, len(text), len(head)+cut+len(tail))
+	assert.True(t, strings.HasPrefix(text, head))
+	assert.True(t, strings.HasSuffix(text, tail))
+}
+
+// keyLines are lines of base64 of a private key no pattern recognizes, made up, each told by its
+// first 8 bytes.
+func keyLines(n int) []string {
+	lines := make([]string, n)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("%03d", i) + strings.Repeat("S2V5TGluZQ", 7)[:61]
+	}
+	return lines
+}
+
+// block is a block of PEM of lines.
+func block(lines []string) string {
+	return "-----BEGIN " + "EC PRIVATE KEY-----\n" + strings.Join(lines, "\n") + "\n-----END " + "EC PRIVATE KEY-----\n"
+}
+
+func TestTrimKeepsNothingOfABlockItsHeadOpensWithoutClosing(t *testing.T) {
+	lines := keyLines(40)
+	text := "the key:\n" + block(lines) + strings.Repeat("after the key\n", 100)
+
+	trimmed := trim(text, 600)
+
+	assert.True(t, strings.HasPrefix(trimmed, "the key:\n\n[... "), trimmed)
+	assert.True(t, strings.HasSuffix(trimmed, "after the key\n"), trimmed)
+	for _, l := range lines {
+		assert.NotContains(t, trimmed, l[:8])
+	}
+	assertCounted(t, text, trimmed)
+}
+
+func TestTrimKeepsNothingOfABlockItsTailClosesWithoutOpening(t *testing.T) {
+	lines := keyLines(40)
+	text := strings.Repeat("before the key\n", 100) + block(lines) + "the end\n"
+
+	trimmed := trim(text, 600)
+
+	assert.True(t, strings.HasPrefix(trimmed, "before the key\n"), trimmed)
+	assert.True(t, strings.HasSuffix(trimmed, " bytes cut ...]\n\nthe end\n"), trimmed)
+	for _, l := range lines {
+		assert.NotContains(t, trimmed, l[:8])
+	}
+	assertCounted(t, text, trimmed)
+}
+
+func TestTrimKeepsABlockItsHeadOrItsTailHoldsWhole(t *testing.T) {
+	certificate := "-----BEGIN " + "CERTIFICATE-----\nTUlJQ2VydGlmaWNhdGU=\n-----END " + "CERTIFICATE-----\n"
+
+	head := trim(certificate+strings.Repeat("a", 1000), 300)
+	tail := trim(strings.Repeat("a", 1000)+certificate, 300)
+
+	assert.True(t, strings.HasPrefix(head, certificate), head)
+	assert.True(t, strings.HasSuffix(tail, certificate), tail)
 }

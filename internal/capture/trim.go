@@ -47,7 +47,8 @@ func orDefault(budget, fallback int) int {
 //
 // It trims a text whose secrets are redacted already, since a cut through a secret would leave a
 // part of it that no pattern recognizes, and it never splits the marker of one: the head keeps a
-// marker it would cut whole, the tail giving up as many bytes, and the tail drops one whole.
+// marker it would cut whole, the tail giving up as many bytes, and the tail drops one whole. Nor
+// does it keep a part of a block it cuts (ClosedHead, OpenedTail), whatever the filter saw of it.
 func trim(text string, budget int) string {
 	if len(text) <= budget {
 		return text
@@ -63,7 +64,54 @@ func trim(text string, budget int) string {
 	if end, ok := markerEnd(text, tail); ok {
 		tail = end
 	}
+	head, tail = ClosedHead(text, head), OpenedTail(text, tail)
 	return text[:head] + cutMarker(tail-head) + text[tail:]
+}
+
+// The lines that open and close a block of PEM, or of the armor of OpenPGP: a private key, among
+// others.
+const (
+	blockBegin = "-----BEGIN "
+	blockEnd   = "-----END "
+	blockDash  = "-----"
+)
+
+// ClosedHead returns end, or where a head of text cut at end ends instead so that it closes every
+// block it opens: before the first line of the block it leaves open. Between its first line and
+// its last, a block of a private key holds lines of base64 that only those two lines tell from any
+// other, and a cut that leaves one of them out leaves the rest to no filter.
+func ClosedHead(text string, end int) int {
+	from := 0
+	if i := strings.LastIndex(text[:end], blockEnd); i >= 0 {
+		from = i + len(blockEnd)
+	}
+	if i := strings.Index(text[from:end], blockBegin); i >= 0 {
+		return from + i
+	}
+	return end
+}
+
+// OpenedTail returns start, or where a tail of text cut at start starts instead so that it opens
+// every block it closes: after the last line of the last block it closes without opening it.
+func OpenedTail(text string, start int) int {
+	tail := text[start:]
+	if i := strings.Index(tail, blockBegin); i >= 0 {
+		tail = tail[:i]
+	}
+	i := strings.LastIndex(tail, blockEnd)
+	if i < 0 {
+		return start
+	}
+	// The last line ends with its dashes, or with the line, or the text, when it lacks them.
+	rest := text[start+i+len(blockEnd):]
+	line := rest
+	if n := strings.IndexByte(rest, '\n'); n >= 0 {
+		line = rest[:n]
+	}
+	if d := strings.Index(line, blockDash); d >= 0 {
+		line = line[:d+len(blockDash)]
+	}
+	return start + i + len(blockEnd) + len(line)
 }
 
 // cutMarker is the line that takes the place of n bytes cut.
