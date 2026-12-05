@@ -15,6 +15,7 @@ import (
 	"github.com/hubloo/remember/internal/app"
 	"github.com/hubloo/remember/internal/client"
 	"github.com/hubloo/remember/internal/config"
+	"github.com/hubloo/remember/internal/download"
 	"github.com/hubloo/remember/internal/embedding"
 	"github.com/hubloo/remember/internal/jobs"
 	"github.com/hubloo/remember/internal/transport"
@@ -193,6 +194,24 @@ func TestOwnerIsTheAccountOnItsHost(t *testing.T) {
 	assert.Equal(t, "ada", owner.Name)
 	assert.Equal(t, "studio", owner.Machine, "the .local of the local network says nothing of the machine")
 	assert.Equal(t, "build-01", app.OwnerOf("ada", "build-01").Machine)
+}
+
+func TestRunTellsTheAdministrationHowTheServerStands(t *testing.T) {
+	home := home(t)
+	fetches := download.NewFetches()
+	fetches.Report(download.Progress{Path: "bge-m3/model.onnx", Done: 5, Total: 10})
+	started(t, serverConfig(t), fx.Decorate(func() *download.Fetches { return fetches }))
+
+	status, err := client.NewAdmin(home).GetStatus(t.Context(), &rememberv1.GetStatusRequest{})
+
+	require.NoError(t, err)
+	assert.Equal(t, "bge-m3", status.GetEmbedder().GetModel())
+	assert.True(t, status.GetEmbedder().GetReady())
+	assert.Empty(t, status.GetEmbedder().GetError())
+	assert.Nil(t, status.GetEmbedder().GetRetryAt())
+	require.Len(t, status.GetEmbedder().GetDownloads(), 1)
+	assert.Equal(t, int64(5), status.GetEmbedder().GetDownloads()[0].GetDoneBytes())
+	assert.Equal(t, int64(10), status.GetEmbedder().GetDownloads()[0].GetTotalBytes())
 }
 
 func TestRunRunsTheWorkInTheBackgroundAndServesTheAdministration(t *testing.T) {
