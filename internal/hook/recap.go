@@ -27,19 +27,28 @@ type keptRecap struct {
 	BuiltAt time.Time `json:"built_at"`
 }
 
-// sessionStart prints the recap of the project of the session.
+// sessionStart prints the recap of the project of the session, then sends the queues the sessions
+// of the machine left in what the budget of the recap left: the session never waits for them longer
+// than it would for a server late with the recap.
 func (h *Hooks) sessionStart(ctx context.Context, r *run, out io.Writer) error {
-	text := h.recap(ctx, r, h.project(ctx, r))
+	p := h.project(ctx, r)
+	text, answered := h.recap(ctx, r, p)
 	if err := h.agent.Answer(ctx, out, r.event, text); err != nil {
 		return fmt.Errorf("answer the recap: %w", err)
 	}
+	if !answered {
+		return nil
+	}
+	send, cancel := context.WithDeadline(ctx, r.start.Add(h.budgets.Recap))
+	defer cancel()
+	h.send(send, r, r.event.SessionID)
 	return nil
 }
 
-// recap returns the recap of p: the server's within the budget of the recap, which the folder of
-// the recaps keeps for the next time, else the one it kept, with its age; nothing when it kept
-// none.
-func (h *Hooks) recap(ctx context.Context, r *run, p project.Project) string {
+// recap returns the recap of p and whether the server answered it: the server's within the budget
+// of the recap, which the folder of the recaps keeps for the next time, else the one it kept, with
+// its age; nothing when it kept none.
+func (h *Hooks) recap(ctx context.Context, r *run, p project.Project) (string, bool) {
 	call, cancel := context.WithDeadline(ctx, r.start.Add(h.budgets.Recap))
 	defer cancel()
 	answer, err := h.server.GetRecap(call, &rememberv1.GetRecapRequest{Project: refOf(p)})
@@ -52,7 +61,7 @@ func (h *Hooks) recap(ctx context.Context, r *run, p project.Project) string {
 		if err := h.keepRecap(p, keptRecap{Text: answer.GetText(), BuiltAt: built}); err != nil {
 			r.warn(err, "keep the recap")
 		}
-		return answer.GetText()
+		return answer.GetText(), true
 	}
 	r.warn(err, "get the recap")
 	kept, ok, err := h.keptRecap(p)
@@ -61,11 +70,11 @@ func (h *Hooks) recap(ctx context.Context, r *run, p project.Project) string {
 	}
 	if !ok {
 		r.note(func(c zerolog.Context) zerolog.Context { return c.Str("recap", "none") })
-		return ""
+		return "", false
 	}
 	since := h.now().Sub(kept.BuiltAt)
 	r.note(func(c zerolog.Context) zerolog.Context { return c.Str("recap", "kept").Dur("age", since) })
-	return withAge(kept.Text, since)
+	return withAge(kept.Text, since), false
 }
 
 // recapPath is the file of the recap of p: named after a hash of its key, which holds slashes and

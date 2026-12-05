@@ -14,7 +14,7 @@ type Budgets struct {
 	Hook time.Duration
 	// Recap bounds the start of a session, from the start of its hook to the recap: the project
 	// told and the server's answer. Past it, the hook prints the recap it keeps, and ends within
-	// startSlack.
+	// startSlack; the queues it sends once it printed the server's take what the budget left.
 	Recap time.Duration
 	// Recall bounds each call of the recall: its start, and each question whether it is ready.
 	Recall time.Duration
