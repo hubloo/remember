@@ -119,6 +119,7 @@ func TestSearchInANameOfNoneOrSeveralProjectsIsUnknown(t *testing.T) {
 		answer *rememberv1.SearchResponse
 	}{
 		{name: "told, with the projects of the person", answer: &rememberv1.SearchResponse{UnknownProject: true, KnownProjects: []*rememberv1.ProjectRef{hereRef}}},
+		{name: "told, to a person without projects", answer: &rememberv1.SearchResponse{UnknownProject: true}},
 		{name: "untold, by a server answering the projects alone", answer: &rememberv1.SearchResponse{KnownProjects: []*rememberv1.ProjectRef{hereRef}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
