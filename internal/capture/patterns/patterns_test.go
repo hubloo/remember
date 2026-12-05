@@ -296,3 +296,13 @@ func TestRedactGitLabTokens(t *testing.T) {
 		{"the prefix alone", "tokens start with glpat-", "tokens start with glpat-"},
 	})
 }
+
+func TestRedactHuggingFaceTokens(t *testing.T) {
+	token := "hf_" + strings.Repeat("FakeHug", 5)
+	runRedacts(t, []redacts{
+		{"a token in a variable", "HF_TOKEN=" + token + " python train.py", "HF_TOKEN=[redacted hugging face token] python train.py"},
+		{"a token in code", `login(token="` + token + `")`, `login(token="[redacted hugging face token]")`},
+		{"a name of a function", "from huggingface_hub import hf_hub_download", "from huggingface_hub import hf_hub_download"},
+		{"a long name in lower case", "hf_" + strings.Repeat("transformers", 3), "hf_" + strings.Repeat("transformers", 3)},
+	})
+}
