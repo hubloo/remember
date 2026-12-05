@@ -79,6 +79,37 @@ func TestTheStatusOfTheMemoryTheVariableTurnsOnIsOn(t *testing.T) {
 	assert.False(t, status.SetUp())
 }
 
+func TestTheStatusReadsTheVariableOfTheMemoryAsClaudeCodeDoes(t *testing.T) {
+	const (
+		off      = "off"
+		outdated = "outdated"
+		on       = "on"
+	)
+	for settings, want := range map[string]string{
+		`{"autoMemoryEnabled": false, "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "true"}}`:  off,
+		`{"env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": " Yes "}}`:                             off,
+		`{"autoMemoryEnabled": true, "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}}`:      off,
+		`{"autoMemoryEnabled": true, "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "ON"}}`:     off,
+		`{"autoMemoryEnabled": false}`:                                                      outdated,
+		`{"autoMemoryEnabled": false, "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": ""}}`:      outdated,
+		`{"autoMemoryEnabled": false, "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "maybe"}}`: outdated,
+		`{"autoMemoryEnabled": false, "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": 1}}`:       outdated,
+		`{"autoMemoryEnabled": false, "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "False"}}`: on,
+		`{"autoMemoryEnabled": false, "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": " no "}}`:  on,
+		`{"autoMemoryEnabled": true, "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": ""}}`:       on,
+		`{}`: on,
+	} {
+		h := newHome(t)
+		write(t, h.settings, settings)
+
+		status, err := h.agent.Status(t.Context())
+
+		require.NoError(t, err)
+		assert.Equal(t, want == off, status.MemoryOff, settings)
+		assert.Equal(t, want == outdated, status.MemoryOutdated, settings)
+	}
+}
+
 func TestTheStatusOfAHookOfAMessageWithTheTimeoutOfAnOlderSetupIsOutdated(t *testing.T) {
 	h := newHome(t)
 	h.setup(t, program)
