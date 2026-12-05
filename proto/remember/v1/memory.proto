@@ -76,6 +76,9 @@ message SearchResponse {
   repeated SearchResult results = 1;
   // The projects of the person, when project_name names none of them or several; empty otherwise.
   repeated ProjectRef known_projects = 2;
+  // Whether project_name names none of the projects of the person, or several: results is then
+  // empty, and known_projects holds the projects of the person, none when the person has none.
+  bool unknown_project = 3;
 }
 
 // SearchResult is a record that matches a query, in one line.
