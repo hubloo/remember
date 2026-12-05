@@ -15,10 +15,15 @@ import (
 // line break (\n) is one.
 var assignmentPattern = regexp.MustCompile(`(?m)(?:^|\\[nrt]|[^A-Za-z0-9_])` + quote +
 	`(?P<name>[A-Za-z_][A-Za-z0-9_.-]*)` + quote + `(?P<before>[ \t]*)(?P<sep>:=|=>|=|:)(?P<after>[ \t]*)` +
-	`(?:\\"(?P<escaped>(?:[^"\\\r\n]|\\[^"])*)\\"|"(?P<double>(?:[^"\\\r\n]|\\.)*)"|'(?P<single>[^'\r\n]*)'|` +
+	`(?:\\"(?P<escaped>(?:[^"\\\r\n]|\\[^"])*)\\"|` + stringPrefix + `"(?P<double>(?:[^"\\\r\n]|\\.)*)"|` +
+	stringPrefix + `'(?P<single>[^'\r\n]*)'|` +
 	"`(?P<back>[^`\\r\\n]*)`" + `|(?P<bare>(?:` + bareStart + bareChar + `*)?))`)
 
 const (
+	// stringPrefix is what may open a string before its quote: the raw, bytes, unicode and format
+	// strings of Python (r"x", b'x', rb"x"), the national, escape and Unicode strings of SQL (N'x',
+	// E'x', U&'x'), the verbatim and interpolated strings of C# (@"x", $"x").
+	stringPrefix = `(?:[bBrRuUfFnNeE]{1,2}|U&|[@$]{1,2})?`
 	// quote is the quote that may open or close a name, escaped in a JSON string or not.
 	quote = `(?:\\?["'` + "`" + `])?`
 	// bareStart and bareChar are the first and the next characters of a value that is not quoted:
