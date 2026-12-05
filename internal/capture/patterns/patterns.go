@@ -174,6 +174,9 @@ var redactors = []func(text string) string{
 	ifAnyFold([]string{"authorization"}, rule{re: authorizationPattern, secret: authorized}.redact),
 	ifAnyFold([]string{"bearer"}, format("bearer token", "(?i)\\bbearer[ \t]+([^\\s\"'`\\\\${+\\[][^\\s\"'`\\\\]{7,})", 1,
 		func(subs []string) bool { return !onlyLetters(subs[1]) || strings.ToLower(subs[1]) != subs[1] })),
+	// The values of cookies: a header, curl, a cookies file.
+	ifAnyFold([]string{"cookie", "-b"}, redactCookies),
+	ifAny([]string{"\tTRUE\t", "\tFALSE\t"}, format("cookie", cookiesFile.String(), 1, nil)),
 	// The user and the password of a URL, of any scheme: a database, a broker, a clone over HTTPS.
 	// A password left unencoded may hold an @: it runs to the last one before the path, the query,
 	// the fragment, a blank or a quote. A user alone (ssh://git@host) is no secret, nor a password
