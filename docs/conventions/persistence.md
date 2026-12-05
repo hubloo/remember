@@ -8,11 +8,26 @@
 - The database itself is opened by `internal/database/<engine>`; the schema lives in
   `internal/database/migrations/<engine>/`, one SQL file per migration, applied in the order of
   their names and recorded in `schema_migrations`. A migration is committed alone:
-  `feat(database): add the <snake_name> migration`.
+  `feat(database): add the <snake_name> migration`. Two branches that each add one may take the
+  same number: both apply, in the order of their whole names on a new database but in the order
+  they landed on one migrated in between, so two migrations with the same number never depend on
+  each other.
 - Writes that must land together (a journal entry and the deletion of its raw trace) go through a
-  unit of work, `store.Store.WithTx`, whose repositories share one transaction. `fn` uses only the
-  repositories of its `Tx` with the `ctx` it is given: a unit of work inside another, or a
-  repository outside it, fails at once with `store.ErrNested` rather than waiting for the lock.
+  unit of work, `store.Store.WithTx`, whose repositories share one transaction; `store.Store.Read`
+  runs one that only reads, and holds no writer back. `fn` uses only the repositories bound to its
+  `Tx` with the `ctx` it is given: a unit of work inside another, or a repository outside it, fails
+  at once with `store.ErrNested` rather than waiting for the lock.
+- `internal/store` knows no domain, so that adding a repository changes no file the domains share,
+  and a domain that runs a unit of work imports the store without a cycle. The SQLite package of a
+  domain builds each repository on a `storesqlite.Conn`: its statements, on the database outside
+  units of work (`storesqlite.NewConn(db)`) or on the transaction of one, and `conn.IDs`, the
+  identifiers on the same. A repository calls `conn.Outside(ctx)` before its statements: outside
+  units of work, it refuses the `ctx` of one. For each repository a unit of work uses, the package
+  gives Fx a `store.Repository[R]`, `fx.Supply(storesqlite.Bind(newEntries))`, where `newEntries`
+  returns `R`, the interface of the repository in its domain. The domain asks Fx for it and calls it
+  with the `Tx` of its unit of work: `id, err := entries(tx).Add(ctx, personID, entry)`. The tests
+  of a SQLite repository open their database with `sqlitetest.Open` and add its people with
+  `sqlitetest.AddPerson`.
 
 ## SQLite
 
