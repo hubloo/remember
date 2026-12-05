@@ -9,21 +9,30 @@ import (
 // The default budgets of the trimming, in bytes. A turn holds tens of actions and its journal
 // entry is written from a trace of a few thousand tokens: an input says what the agent asked in
 // its first kilobyte, an output keeps its head, how a command started, and its tail, how it
-// ended: the error, the summary of the tests.
+// ended: the error, the summary of the tests. The message of the user and the answer of the
+// agent say what the turn was about, and keep more.
 const (
-	DefaultInputBudget  = 1 << 10
-	DefaultOutputBudget = 2 << 10
+	DefaultInputBudget   = 1 << 10
+	DefaultOutputBudget  = 2 << 10
+	DefaultMessageBudget = 8 << 10
+	DefaultAnswerBudget  = 8 << 10
 )
 
-// Budgets are the sizes, in bytes, past which the input and the output of a tool are cut; a budget
-// of zero or less takes its default.
+// Budgets are the sizes, in bytes, past which the texts of a turn are cut; a budget of zero or
+// less takes its default.
 type Budgets struct {
+	// Input and Output are those of the input and the output of a tool.
 	Input  int
 	Output int
+	// Message is that of the message of the user, Answer that of an answer of the agent.
+	Message int
+	Answer  int
 }
 
-func (b Budgets) input() int  { return orDefault(b.Input, DefaultInputBudget) }
-func (b Budgets) output() int { return orDefault(b.Output, DefaultOutputBudget) }
+func (b Budgets) input() int   { return orDefault(b.Input, DefaultInputBudget) }
+func (b Budgets) output() int  { return orDefault(b.Output, DefaultOutputBudget) }
+func (b Budgets) message() int { return orDefault(b.Message, DefaultMessageBudget) }
+func (b Budgets) answer() int  { return orDefault(b.Answer, DefaultAnswerBudget) }
 
 func orDefault(budget, fallback int) int {
 	if budget <= 0 {
