@@ -18,7 +18,7 @@
 - The files of the contract suites are left out of the coverage, since the tests of the
   implementations run them, and listed one by one in `scripts/coverage.sh`. A new suite is added to
   that list and to this one; any other test helper counts. The suites: `autostarttest`,
-  `mcptest`, `projecttest`, `secrettest`, `storetest`.
+  `keystoretest`, `mcptest`, `projecttest`, `secrettest`, `storetest`.
 - A fake that the tests of other domains share sits in a file of its own in the package of the
   contract it passes (`secrettest.Fake`), whose own test runs the contract on it: it counts in the
   coverage.
