@@ -52,6 +52,8 @@ implementations behind it.
   `…/claudecode`, `…/onnx`); Fx picks the one to wire at start, from the configuration
   (config.md). An implementation chosen by a `type` in the configuration registers a factory
   under that type; a type no implementation registered is refused at start, with the known ones.
+  The Autostart is picked by the system the program runs on, not by the configuration: on a system
+  no implementation is for, it answers `UNSUPPORTED_SYSTEM`.
 - Each interface has a contract test suite that every implementation passes (testing.md).
 - No agent and no model provider is known to the core: each plugs in through its own
   implementation.
