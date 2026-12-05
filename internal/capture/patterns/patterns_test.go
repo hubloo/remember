@@ -114,6 +114,19 @@ func TestRedactAnthropicKeys(t *testing.T) {
 	})
 }
 
+func TestRedactOpenAIKeys(t *testing.T) {
+	body := strings.Repeat("Fake1Key2", 6)
+	runRedacts(t, []redacts{
+		{"a key of a project", "OPENAI_API_KEY=sk-proj-" + body + "_" + body, "OPENAI_API_KEY=[redacted openai key]"},
+		{"a key of a service account", `api_key="sk-svcacct-` + body + `"`, `api_key="[redacted openai key]"`},
+		{"an admin key", "sk-admin-" + body, "[redacted openai key]"},
+		{"a key of a user", "client = OpenAI(api_key='sk-" + body + "')", "client = OpenAI(api_key='[redacted openai key]')"},
+		{"a name in a style sheet", `<div class="sk-fading-circle-container">`, `<div class="sk-fading-circle-container">`},
+		{"a name of a package", "sk-learn-compatible-estimators", "sk-learn-compatible-estimators"},
+		{"a word that ends with sk", "task-" + body, "task-" + body},
+	})
+}
+
 func TestRedactKeepsTextWithoutSecrets(t *testing.T) {
 	runRedacts(t, []redacts{
 		{"empty", "", ""},
