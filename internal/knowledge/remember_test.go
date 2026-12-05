@@ -1,6 +1,7 @@
 package knowledge_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -141,6 +142,22 @@ func TestRememberWritesNothingForAReplacesThatNamesNoFactOfThePerson(t *testing.
 	assert.Empty(t, h.model.asked())
 	assert.Empty(t, h.documentsOf(h.owner))
 	assert.Equal(t, records.StateActive, h.mustFact(h.other, theirs).State)
+}
+
+func TestRememberWritesNothingForAFactForgottenWhileItIsPlaced(t *testing.T) {
+	h := newHarness(t)
+	old := h.addFact(h.owner, projectFact("The tests run with make test."))
+	h.model.add(answer{text: `{"level":"project","nature":"rule"}`, before: func(ctx context.Context) {
+		_, err := h.mem.Forget(ctx, h.owner, old)
+		require.NoError(t, err)
+	}})
+
+	_, err := h.mem.Remember(t.Context(), h.owner, knowledge.Statement{
+		Project: goProject, Statement: "The tests run with colony test.", Replaces: old,
+	})
+
+	require.ErrorIs(t, err, knowledge.ErrFactNotFound)
+	assert.Empty(t, h.documentsOf(h.owner))
 }
 
 func TestRememberRefusesAnEmptyStatement(t *testing.T) {

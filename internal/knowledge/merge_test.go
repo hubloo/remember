@@ -2,6 +2,7 @@ package knowledge_test
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -272,6 +273,78 @@ func TestAnIDTheMergingWasNotGivenIsIgnored(t *testing.T) {
 			assert.Equal(t, records.StateActive, h.mustFact(h.other, theirs).State)
 		})
 	}
+}
+
+func TestAMergeWritesTheSourcesTheDraftHasWhenItIsWritten(t *testing.T) {
+	h := newHarness(t)
+	h.addFact(h.owner, projectFact("The tests run with make test."))
+	d := draftOf("The tests run with colony test.", records.OriginObserved, 91002, 91003)
+	row := h.addDraft(h.owner, d)
+	h.model.add(answer{text: `{"outcome":"new","id":""}`, before: func(context.Context) {
+		h.write(func(ctx context.Context, tx store.Tx) {
+			require.NoError(t, h.drafts(tx).DropSource(ctx, h.owner, 91002))
+		})
+	}})
+
+	require.NoError(t, h.mem.Merge(t.Context(), h.owner, row))
+
+	active := h.active(h.owner, d.Place)
+	require.Len(t, active, 2)
+	assert.Equal(t, []int64{91003}, h.mustFact(h.owner, slices.Max(active)).Sources,
+		"an entry forgotten while the model judged is not brought back")
+}
+
+func TestAMergeWritesNothingForADraftGoneOrChangedWhileTheModelJudgesIt(t *testing.T) {
+	cases := map[string]struct {
+		change func(h *harness, row int64)
+		is     error
+	}{
+		"deleted": {func(h *harness, row int64) {
+			h.write(func(ctx context.Context, tx store.Tx) {
+				require.NoError(t, h.drafts(tx).Delete(ctx, h.owner, row))
+			})
+		}, knowledge.ErrDraftNotFound},
+		"rewritten": {func(h *harness, row int64) {
+			_, err := h.db.ExecContext(t.Context(), "UPDATE drafts SET statement = 'The tests run.' WHERE id = ?", row)
+			require.NoError(t, err)
+		}, nil},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.addFact(h.owner, projectFact("The tests run with make test."))
+			row := h.addDraft(h.owner, draftOf("The tests run with colony test.", records.OriginObserved))
+			h.model.add(answer{text: `{"outcome":"new","id":""}`, before: func(context.Context) { c.change(h, row) }})
+
+			err := h.mem.Merge(t.Context(), h.owner, row)
+
+			require.Error(t, err)
+			if c.is != nil {
+				require.ErrorIs(t, err, c.is)
+			} else {
+				_, err := h.draft(h.owner, row)
+				require.NoError(t, err, "a draft rewritten is merged again")
+			}
+			assert.Len(t, h.documentsOf(h.owner), 1)
+		})
+	}
+}
+
+func TestAFactForgottenWhileTheModelJudgesMakesTheDraftNew(t *testing.T) {
+	h := newHarness(t)
+	old := h.addFact(h.owner, projectFact("The tests run with make test."))
+	d := draftOf("The tests run with colony test.", records.OriginObserved)
+	row := h.addDraft(h.owner, d)
+	h.model.add(answer{text: `{"outcome":"replaces","id":"` + strconv.FormatInt(old, 10) + `"}`, before: func(ctx context.Context) {
+		_, err := h.mem.Forget(ctx, h.owner, old)
+		require.NoError(t, err)
+	}})
+
+	require.NoError(t, h.mem.Merge(t.Context(), h.owner, row))
+
+	assert.Len(t, h.active(h.owner, d.Place), 1)
+	_, ok := h.fact(h.owner, old)
+	assert.False(t, ok)
 }
 
 func TestAMergeThatFailsKeepsItsDraft(t *testing.T) {
