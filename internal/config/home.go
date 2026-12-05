@@ -163,3 +163,9 @@ func (h Home) Queue() string {
 func (h Home) HooksLog() string {
 	return filepath.Join(h.ClientDir(), "hooks.log")
 }
+
+// Agents is the folder where each agent keeps what `remember setup` changed in its settings, for
+// `remember setup --remove` to put it back.
+func (h Home) Agents() string {
+	return filepath.Join(h.ClientDir(), "agents")
+}

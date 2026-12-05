@@ -89,6 +89,7 @@ func TestHomeNamesThePathsOfTheConventions(t *testing.T) {
 		"client/recaps":        home.Recaps(),
 		"client/queue":         home.Queue(),
 		"client/hooks.log":     home.HooksLog(),
+		"client/agents":        home.Agents(),
 	}, map[string]string{
 		"config.yaml":          "/r/config.yaml",
 		"server":               "/r/server",
@@ -104,6 +105,7 @@ func TestHomeNamesThePathsOfTheConventions(t *testing.T) {
 		"client/recaps":        "/r/client/recaps",
 		"client/queue":         "/r/client/queue",
 		"client/hooks.log":     "/r/client/hooks.log",
+		"client/agents":        "/r/client/agents",
 	})
 }
 
