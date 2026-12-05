@@ -614,6 +614,14 @@ func TestRedactTheTokensOfMoreProviders(t *testing.T) {
 	}
 }
 
+func TestRedactAURLSignatureRedactedAlreadyOnce(t *testing.T) {
+	url := "https://b.s3.amazonaws.com/k?X-Amz-Signature=[redacted url signature]&X-Amz-Date=1"
+	runRedacts(t, []redacts{
+		{"a signature redacted already", url, url},
+		{"a signature of another family", "https://h/b?sig=[redacted jwt]", "https://h/b?sig=[redacted jwt]"},
+	})
+}
+
 func TestRedactPairingCodes(t *testing.T) {
 	code := "remember1:" + strings.Repeat("Fak3-c0de_", 8)
 	runRedacts(t, []redacts{

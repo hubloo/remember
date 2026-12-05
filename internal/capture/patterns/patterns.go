@@ -266,9 +266,11 @@ var redactors = []func(text string) string{
 	ifAny([]string{"tskey-"}, format("tailscale key", `\btskey-[A-Za-z0-9-]{20,}`, 0, nil)),
 	ifAny([]string{"dapi"}, format("databricks token", `\bdapi[a-f0-9]{32}(?:-[0-9]+)?\b`, 0, nil)),
 	// The signature of a signed URL of Azure, S3 or Cloud Storage, and the session token of S3:
-	// whoever has the URL reads or writes what it names until it expires.
+	// whoever has the URL reads or writes what it names until it expires. A signature redacted
+	// already, as a text read twice has it, stays as it is.
 	ifAnyFold([]string{"sig=", "-signature=", "-security-token="}, format("url signature",
-		`(?i)[?&](?:sig|x-amz-signature|x-amz-security-token|x-goog-signature)=([^&\s"'#<>]+)`, 1, nil)),
+		`(?i)[?&](?:sig|x-amz-signature|x-amz-security-token|x-goog-signature)=([^&\s"'#<>]+)`, 1,
+		func(s []string) bool { return !strings.HasPrefix(s[1], "[redacted") })),
 	// The URL of a webhook of Slack or of Discord is its own secret: whoever has it posts to the
 	// channel. The whole URL goes, its path holding the secret.
 	ifAny([]string{"hooks.slack.com/"},

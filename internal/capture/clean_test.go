@@ -107,6 +107,64 @@ func TestActionRedactsAsATextWhatIsNoJSON(t *testing.T) {
 	}
 }
 
+// spanFilter redacts as fakeFilter does, and the word s3cret written over two lines too.
+type spanFilter struct{ fakeFilter }
+
+func (spanFilter) Redact(text string) string {
+	return strings.ReplaceAll(fakeFilter{}.Redact(text), "s3\ncret", capture.Marker("fake"))
+}
+
+func TestActionRedactsEachLineOfJSONOfALog(t *testing.T) {
+	cleaner := capture.NewCleaner(fakeFilter{}, capture.Budgets{})
+	for _, c := range []struct{ name, text, want string }{
+		{
+			"lines of json among lines of text",
+			"starting s3cret\n{\"msg\":\"s\\u0033cret\"}\r\n[\"s\\u0033cret\"]\n[INFO] s3cret\n",
+			"starting [redacted fake]\n{\"msg\":\"[redacted fake]\"}\r\n[\"[redacted fake]\"]\n[INFO] [redacted fake]\n",
+		},
+		{"lines of json alone", "{\"a\":\"s\\u0033cret\"}\n{\"b\":1}", "{\"a\":\"[redacted fake]\"}\n{\"b\":1}"},
+		{"a line of json cut", "{\"a\":1}\n{\"b\":\"s\\u0033cret\"", "{\"a\":1}\n{\"b\":\"s\\u0033cret\""},
+		{"an indented line", "{\"a\":1}\n  {\"b\":\"s\\u0033cret\"}", "{\"a\":1}\n  {\"b\":\"[redacted fake]\"}"},
+		{"a line of json first", "{\"b\":\"s\\u0033cret\"}\nexit status 1", "{\"b\":\"[redacted fake]\"}\nexit status 1"},
+		{"a numbered line", "     1\u2192{\"b\":\"s\\u0033cret\"}", "     1\u2192{\"b\":\"[redacted fake]\"}"},
+		{"a line of a search", "\napp.log:12:[\"s\\u0033cret\"]", "\napp.log:12:[\"[redacted fake]\"]"},
+		{"a line of a service", "web-1  | {\"b\":\"s\\u0033cret\"}\n", "web-1  | {\"b\":\"[redacted fake]\"}\n"},
+		{"json after a word", "if x {\"b\":\"s\\u0033cret\"}\n", "if x {\"b\":\"s\\u0033cret\"}\n"},
+	} {
+		_, output := cleaner.Action("{}", c.text)
+
+		assert.Equal(t, c.want, output, c.name)
+	}
+}
+
+// nameFilter redacts as fakeFilter does, and the line after a line that ends with password:, as a
+// value a name gives on the next line.
+type nameFilter struct{ fakeFilter }
+
+var valueBelow = regexp.MustCompile(`password:\n[^\n]*`)
+
+func (nameFilter) Redact(text string) string {
+	return valueBelow.ReplaceAllString(fakeFilter{}.Redact(text), "password:\n"+capture.Marker("fake"))
+}
+
+func TestActionRedactsASecretOverLinesOfTextAndOfJSON(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		filter capture.SecretFilter
+		text   string
+		want   string
+	}{
+		{"over lines of text between lines of json", spanFilter{}, "{\"a\":1}\ns3\ncret\n{\"b\":2}\n", "{\"a\":1}\n[redacted fake]\n{\"b\":2}\n"},
+		{"a name on a line of text and its value on a line of json", nameFilter{}, "{\"a\":1}\nthe password:\n{\"value\":\"x9\"}\n", "{\"a\":1}\nthe password:\n[redacted fake]\n"},
+	} {
+		cleaner := capture.NewCleaner(c.filter, capture.Budgets{})
+
+		_, output := cleaner.Action("{}", c.text)
+
+		assert.Equal(t, c.want, output, c.name)
+	}
+}
+
 func TestActionTrimsTheInputAndTheOutputToTheirBudgets(t *testing.T) {
 	cleaner := capture.NewCleaner(fakeFilter{}, capture.Budgets{Input: 100, Output: 200})
 	long := strings.Repeat("x", 1000)
