@@ -337,6 +337,7 @@ func TestBoundModelsPassTheContract(t *testing.T) {
 			},
 			Refuse:   func() { s.fail(model.ErrRefused) },
 			Truncate: func() { s.fail(model.ErrTruncated) },
+			Overflow: func() { s.fail(model.ErrPromptTooLong) },
 			Reject:   func() { s.fail(model.ErrUnavailable) },
 			Fail:     func() { s.fail(model.ErrFailed) },
 			Hang: func() {

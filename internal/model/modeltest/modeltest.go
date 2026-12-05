@@ -26,6 +26,8 @@ type Subject struct {
 	Refuse func()
 	// Truncate has the provider stop its answer at the maximum output tokens.
 	Truncate func()
+	// Overflow has the provider refuse a prompt over what the model reads at once.
+	Overflow func()
 	// Reject has the provider refuse the credentials it is called with.
 	Reject func()
 	// Fail has the provider answer an error of its API.
@@ -147,6 +149,16 @@ func Run(t *testing.T, open func(t *testing.T) Subject) {
 		_, err := s.Model.Complete(t.Context(), model.Request{Prompt: "ping", MaxOutputTokens: 1})
 
 		require.ErrorIs(t, err, model.ErrTruncated)
+	})
+
+	t.Run("a prompt over what the model reads is ErrPromptTooLong", func(t *testing.T) {
+		s := open(t)
+		s.Overflow()
+
+		_, err := s.Model.Complete(t.Context(), model.Request{Prompt: "ping"})
+
+		require.ErrorIs(t, err, model.ErrPromptTooLong)
+		assert.NotErrorIs(t, err, model.ErrFailed, "a shorter prompt passes where the same fails again")
 	})
 
 	t.Run("credentials the provider refuses are ErrUnavailable", func(t *testing.T) {

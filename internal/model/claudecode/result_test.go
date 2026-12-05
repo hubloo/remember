@@ -39,6 +39,15 @@ func TestCompleteMapsTheFailuresOfClaude(t *testing.T) {
 			says:   "the maximum output tokens",
 		},
 		{
+			name: "a prompt too long",
+			result: map[string]any{
+				"is_error": true, "api_error_status": 400, "api_error_type": "invalid_request_error",
+				"terminal_reason": "prompt_too_long", "result": "the text",
+			},
+			want: model.ErrPromptTooLong,
+			says: "the prompt is over what the model reads at once",
+		},
+		{
 			name:   "no login",
 			result: map[string]any{"is_error": true, "api_error": "no_credential", "result": "the text"},
 			want:   model.ErrUnavailable,
