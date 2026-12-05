@@ -10,6 +10,7 @@ suites=(
   agent/agenttest/agenttest.go
   autostart/autostarttest/autostarttest.go
   capture/capturetest/filter.go
+  capture/capturetest/queue.go
   download/downloadtest/downloadtest.go
   embedding/embeddingtest/embeddingtest.go
   jobs/jobstest/ledger.go

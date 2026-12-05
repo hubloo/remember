@@ -1,4 +1,4 @@
-// Package capturetest is the contract every SecretFilter passes.
+// Package capturetest is the contract every SecretFilter and every Queue passes.
 package capturetest
 
 import (
