@@ -150,34 +150,33 @@ func variableSecret(word, value, name string) bool {
 }
 
 // secretName returns the family of the secrets a name holds, and whether its every value is one,
-// or no family when the name says no secret. Its last word decides: DB_PASSWORD, clientSecret,
-// github.token, x-api-key.
+// or no family when the name says no secret. Its last word decides, past the qualifiers that only
+// say which of several secrets it is (DB_PASSWORD_PROD, JWT_SECRET_V2, ADMIN_PASSWORD2), and a
+// word that ends in password, secret or token says it glued to another (dbpassword, clientsecret,
+// identitytoken): DB_PASSWORD, clientSecret, github.token, x-api-key.
 func secretName(name string) (family string, strong bool) {
-	words := words(name)
+	words := nameWords(name)
 	last := words[len(words)-1]
-	switch last {
-	case "password", "passwd", "passphrase", "pass":
+	switch {
+	case strings.HasSuffix(last, "password"), strings.HasSuffix(last, "passwd"), last == "passphrase", last == "pass",
+		last == "pwd":
 		return "password", true
-	case "pwd":
-		// PWD is the working folder of a shell, which every dump of an environment holds.
-		if name == "PWD" {
-			return "", false
-		}
-		return "password", true
-	case "secret":
+	case strings.HasSuffix(last, "secret"):
 		return "secret", true
-	case "token":
+	case strings.HasSuffix(last, "token"), last == "pat":
 		return "token", true
-	case "credentials":
+	case last == "credentials", last == "auth":
+		// The auth of a Docker configuration and the _auth of .npmrc hold a user and a password in
+		// base64, as basic_auth and the like do.
 		return "credentials", true
-	case "apikey", "accesskey", "secretkey", "privatekey":
+	case last == "apikey", last == "accesskey", last == "secretkey", last == "privatekey":
 		return "key", true
-	case "base":
+	case last == "base":
 		// The key Rails signs its sessions with.
 		if strings.HasSuffix(strings.Join(words, " "), "secret key base") {
 			return "key", true
 		}
-	case "key":
+	case last == "key":
 		if len(words) > 1 {
 			switch words[len(words)-2] {
 			case "api", "access", "secret", "private", "auth", "client", "encryption", "signing", "master", "license":
@@ -188,11 +187,36 @@ func secretName(name string) (family string, strong bool) {
 		}
 		return "key", false
 	}
-	// The _auth of .npmrc holds a user and a password in base64, as basic_auth and the like do.
-	if strings.HasSuffix(strings.ToLower(name), "_auth") {
-		return "credentials", true
-	}
 	return "", false
+}
+
+// nameWords are the words of a name without the qualifiers that end it, nor the digits that end
+// its last word: DB_PASSWORD_PROD, JWT_SECRET_V2 and ADMIN_PASSWORD2 end in password, secret and
+// password.
+func nameWords(name string) []string {
+	words := words(name)
+	for len(words) > 1 && qualifier(words[len(words)-1]) {
+		words = words[:len(words)-1]
+	}
+	if last := strings.TrimRight(words[len(words)-1], "0123456789"); last != "" {
+		words[len(words)-1] = last
+	}
+	return words
+}
+
+// qualifier reports whether word, the last of a name, says which of several secrets the name
+// holds rather than what it holds: a number, a version, an environment, an age, a role.
+func qualifier(word string) bool {
+	if strings.Trim(word, "0123456789") == "" || word[0] == 'v' && len(word) > 1 && strings.Trim(word[1:], "0123456789") == "" {
+		return true
+	}
+	return qualifiers[word]
+}
+
+var qualifiers = map[string]bool{
+	"prod": true, "production": true, "staging": true, "stage": true, "dev": true, "development": true,
+	"test": true, "live": true, "local": true, "old": true, "new": true, "primary": true,
+	"secondary": true, "ro": true, "rw": true, "backup": true,
 }
 
 // words splits a name into its lower case words, at its separators and at the changes of case of
@@ -234,12 +258,19 @@ func holdsSecret(value, name string) bool {
 	if !strings.ContainsFunc(value, func(c rune) bool { return 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9' }) {
 		return false
 	}
-	if reference(value) || strings.HasPrefix(value, "[redacted") {
+	// A version is the value of a dependency whose name ends like one of a secret (jsonwebtoken).
+	if reference(value) || strings.HasPrefix(value, "[redacted") || version.MatchString(value) {
+		return false
+	}
+	words := nameWords(name)
+	last := words[len(words)-1]
+	// PWD is the working folder of a shell, which every dump of an environment holds; the PWD of
+	// an ODBC connection string is a password.
+	if last == "pwd" && (strings.HasPrefix(value, "/") || strings.HasPrefix(value, "~")) {
 		return false
 	}
 	label := squash(value)
-	nameWords := words(name)
-	return label != squash(name) && label != nameWords[len(nameWords)-1]
+	return label != squash(name) && label != last
 }
 
 // bareSecret reports whether an unquoted value is a secret rather than code: a type, a call, a
@@ -310,6 +341,8 @@ func squash(value string) string {
 
 var (
 	identifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	// version is a version of a package or a range of them: 1.2.3, ^9.0.2, ~1.2, >=2.0.0-rc.1.
+	version    = regexp.MustCompile(`^[\^~>=<]*v?[0-9]+(?:\.[0-9x*]+){1,3}(?:[-+][0-9A-Za-z.-]+)?$`)
 	dottedPath = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+$`)
 	// call is a call of a function whose name holds no digit, whole or up to its quoted argument.
 	call = regexp.MustCompile(`^[A-Za-z_$][A-Za-z_$.]*\((?:.*\)[;,]?)?$`)

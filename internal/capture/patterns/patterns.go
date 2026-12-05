@@ -116,7 +116,7 @@ var redactors = []func(text string) string{
 	// A secret key has no prefix of its own: 40 characters of base64 that only the name before
 	// them tells from a commit hash, in a credentials file, a variable, a JSON answer of the AWS
 	// command line or its configure set.
-	ifAnyFold([]string{"secret"}, format("aws secret key", `(?i)(?:aws_?secret_?(?:access_?)?key|secret_?access_?key)`+quote+
+	ifAnyFold([]string{"secret"}, format("aws secret key", `(?i)(?:aws_?secret_?(?:access_?)?key|secret_?access_?key)[_A-Za-z0-9]*`+quote+
 		`(?:[ \t]*[:=][ \t]*|[ \t]+)`+quote+
 		`([A-Za-z0-9/+]{40})(?:[^A-Za-z0-9/+=]|$)`, 1, nil)),
 	// The tokens of a person, of OAuth, of a user to server or server to server App, refresh
@@ -205,7 +205,7 @@ func ifAnyFold(words []string, redact func(text string) string) func(text string
 }
 
 // secretWords are the words, one of which every name that says secret holds (secretName).
-var secretWords = []string{"pass", "pwd", "secret", "token", "key", "credential", "auth"}
+var secretWords = []string{"pass", "pwd", "secret", "token", "key", "credential", "auth", "pat"}
 
 // byLines returns redact, run only on the lines of a text that hold one of words in any case: an
 // assignment or a flag never spans two lines, and most lines name no secret.

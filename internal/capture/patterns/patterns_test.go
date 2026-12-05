@@ -371,3 +371,25 @@ func TestRedactJSONEncodedText(t *testing.T) {
 		{"no value in a string", `"{\"password\": \"\", \"token\": null}"`, `"{\"password\": \"\", \"token\": null}"`},
 	})
 }
+
+// leak is a text a review found the filter leaked a secret of: whatever else it gives, the filter
+// keeps no half of the secret.
+type leak struct {
+	name   string
+	text   string
+	secret string
+}
+
+func runLeaks(t *testing.T, leaks []leak) {
+	t.Helper()
+	filter := patterns.New()
+	for _, l := range leaks {
+		t.Run(l.name, func(t *testing.T) {
+			redacted := filter.Redact(l.text)
+
+			assert.Contains(t, redacted, "[redacted ")
+			assert.NotContains(t, redacted, l.secret[:len(l.secret)/2])
+			assert.NotContains(t, redacted, l.secret[len(l.secret)/2:])
+		})
+	}
+}
