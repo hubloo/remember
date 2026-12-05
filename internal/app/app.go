@@ -32,11 +32,21 @@ import (
 	"github.com/hubloo/remember/internal/transport/unixsocket"
 )
 
-// ErrServerFailed is returned by Run when a module stopped the server because it failed.
-var ErrServerFailed = errors.New("SERVER_FAILED")
+var (
+	// ErrServerFailed is returned by Run when a module stopped the server because it failed.
+	ErrServerFailed = errors.New("SERVER_FAILED")
+	// ErrCannotRun is returned by Run for a configuration its modules refuse before anything
+	// starts, such as a type of provider no implementation registered.
+	ErrCannotRun = errors.New("CANNOT_RUN")
+)
 
-// startTimeout bounds the start of the server, the migration of its database included.
-const startTimeout = time.Minute
+const (
+	// startTimeout bounds the start of the server, the migration of its database included.
+	startTimeout = time.Minute
+	// stopTimeout bounds the stop of the server: the listeners let the requests running end
+	// within a bound of their own, then the other modules stop, the database last.
+	stopTimeout = 30 * time.Second
+)
 
 // startedMessage is the line of the log of a server whose every module started: it serves, and
 // remember install reads it.
@@ -47,6 +57,7 @@ func Modules(cfg config.Server, log zerolog.Logger) fx.Option {
 	return fx.Options(
 		fx.WithLogger(func() fxevent.Logger { return fxevent.NopLogger }),
 		fx.StartTimeout(startTimeout),
+		fx.StopTimeout(stopTimeout),
 		fx.Supply(cfg, cfg.Home, cfg.Log, cfg.Providers, cfg.Models, cfg.Embedding, cfg.Network, log),
 		fx.Provide(newLock, paths, newOwner, newEmbedder),
 		sqlite.Module,
@@ -135,6 +146,9 @@ func Check(cfg config.Server) error {
 // replace one.
 func Run(ctx context.Context, cfg config.Server, log zerolog.Logger, opts ...fx.Option) error {
 	app := fx.New(Modules(cfg, log), fx.Options(opts...))
+	if err := app.Err(); err != nil {
+		return fmt.Errorf("the server cannot run its configuration: %w: %w", err, ErrCannotRun)
+	}
 	startCtx, cancelStart := context.WithTimeout(context.WithoutCancel(ctx), app.StartTimeout())
 	defer cancelStart()
 	if err := app.Start(startCtx); errors.Is(err, transport.ErrServerRunning) {

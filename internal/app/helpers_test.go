@@ -3,17 +3,22 @@ package app_test
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
 
+	"github.com/hubloo/remember/internal/app"
 	"github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/internal/embedding"
 	"github.com/hubloo/remember/internal/embedding/embeddingtest"
+	"github.com/hubloo/remember/pkg/kit/cli"
 )
 
 // home gives the test a home folder of its own, short enough for its socket, and an environment
@@ -62,4 +67,38 @@ func get(t *testing.T, home config.Home) string {
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode, body.String())
 	return body.String()
+}
+
+// run runs the program with the commands of sys, args and stdin as its input, as Program.Execute
+// does, and returns its exit code and what it wrote on its stdout and its stderr.
+func run(ctx context.Context, sys app.System, stdin io.Reader, args ...string) (int, string, string) {
+	var stdout, stderr syncBuffer
+	root := cli.Program{Name: "remember", Commands: app.CommandsOf(sys)}.Command()
+	root.SetArgs(args)
+	root.SetIn(stdin)
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	if err := root.ExecuteContext(ctx); err != nil {
+		_, _ = fmt.Fprintf(&stderr, "remember: %v\n", err)
+		return cli.Code(err), stdout.String(), stderr.String()
+	}
+	return 0, stdout.String(), stderr.String()
+}
+
+// syncBuffer is a buffer two goroutines write and read.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p) //nolint:wrapcheck // a buffer
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
