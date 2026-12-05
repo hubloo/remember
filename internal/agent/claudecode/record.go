@@ -117,14 +117,26 @@ func (r *record) isProgram(path string) bool {
 
 // ours says whether the command of a handler of a hook runs a hook of Remember.
 func (r *record) ours(command string) bool {
+	_, _, ok := r.hookOf(command)
+	return ok
+}
+
+// hookOf returns the program and the moment of the command of a handler that runs a hook of
+// Remember; false for any other command.
+func (r *record) hookOf(command string) (string, agent.Moment, bool) {
 	words, ok := splitWords(command)
-	if !ok || len(words) != 3 || words[1] != "hook" {
-		return false
+	if !ok {
+		return "", "", false
 	}
-	if _, err := agent.ParseMoment(words[2]); err != nil {
-		return false
+	program, named, ok := hookWords(words)
+	if !ok || !r.isProgram(program) {
+		return "", "", false
 	}
-	return r.isProgram(words[0])
+	moment, err := agent.ParseMoment(named)
+	if err != nil {
+		return "", "", false
+	}
+	return program, moment, true
 }
 
 // created adds a place Setup made, once.

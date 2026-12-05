@@ -60,25 +60,43 @@ func (c *claudeCode) Name() string {
 	return name
 }
 
-// hook is an event of Claude Code a hook of Remember runs at.
+// hook is a hook of Remember at an event of Claude Code.
 type hook struct {
 	event  string
 	moment agent.Moment
 	// timeout is how many seconds Claude Code gives the hook.
 	timeout int
+	// async says that Claude Code runs the hook without waiting for it, and that the hook, told by
+	// asyncFlag, takes the seconds its network needs.
+	async bool
+	// local says that the hook, told by localFlag, does the work of its moment on the machine
+	// alone, which the hook of the same event the agent does not wait for completes.
+	local bool
 }
 
-// hooks are the events Setup installs a hook of Remember at. The hooks of the end of a session
-// share a budget of 1.5 s, which the longest timeout among them raises: 5 s leave the hook the time
-// to send what is left of the session without holding the exit long.
+// hooks are the hooks Setup installs, at the events of Claude Code. The agent waits for neither the
+// recall a message starts nor the end of a session: all they do is send to the server, which a
+// server far away takes seconds to answer over a new connection, while the agent needs nothing
+// back. A message has two hooks: the one the agent waits for keeps its turn, before the end of the
+// turn can run; the one it does not wait for starts the recall.
 var hooks = []hook{
 	{event: "SessionStart", moment: agent.MomentSessionStart, timeout: 10},
-	{event: "UserPromptSubmit", moment: agent.MomentUserMessage, timeout: 10},
+	{event: "UserPromptSubmit", moment: agent.MomentUserMessage, timeout: 10, local: true},
+	{event: "UserPromptSubmit", moment: agent.MomentUserMessage, timeout: 10, async: true},
 	{event: "PostToolBatch", moment: agent.MomentAction, timeout: 10},
 	{event: "Stop", moment: agent.MomentTurnEnd, timeout: 30},
 	{event: "StopFailure", moment: agent.MomentTurnEnd, timeout: 30},
-	{event: "SessionEnd", moment: agent.MomentSessionEnd, timeout: 5},
+	{event: "SessionEnd", moment: agent.MomentSessionEnd, timeout: 10, async: true},
 }
+
+// The flags of the command of a hook, the only ones Remember writes there. A remember that does
+// not know one ignores it, as it does any flag it does not know.
+const (
+	// asyncFlag tells a hook that the agent does not wait for it.
+	asyncFlag = "--async"
+	// localFlag tells a hook to do the work of its moment on the machine alone.
+	localFlag = "--local"
+)
 
 // moments are the events of Claude Code Remember reads, and the moment of each. The tool events
 // other than PostToolBatch are read too, for a hook a user installs there by hand.
@@ -94,7 +112,7 @@ var moments = map[string]agent.Moment{
 	"SessionEnd":         agent.MomentSessionEnd,
 }
 
-// eventOf returns the event Setup installs the hook of a moment at, the first for the end of a
+// eventOf returns the event Setup installs the hooks of a moment at, the first for the end of a
 // turn.
 func eventOf(moment agent.Moment) string {
 	for _, h := range hooks {
