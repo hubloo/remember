@@ -2,6 +2,7 @@ package person
 
 import (
 	"errors"
+	"time"
 
 	"github.com/rs/zerolog"
 	"go.uber.org/fx"
@@ -15,9 +16,10 @@ import (
 
 // Module provides the people of the server as the Pairing and the Directory of the administration,
 // the Machines of the transports and the Machines of the recap, and makes the owner and the
-// server's own machine as the server starts. The repositories come from the module of an
-// implementation, such as sqlite; the server supplies the Owner, and in mtls the key store of the
-// server, without which the server does not start.
+// server's own machine as the server starts; and the Sightings of the transports, which write from
+// the start of the server to its stop. The repositories come from the module of an implementation,
+// such as sqlite; the server supplies the Owner, and in mtls the key store of the server, without
+// which the server does not start.
 var Module = fx.Module("person",
 	fx.Provide(fx.Private, provide),
 	fx.Provide(
@@ -25,6 +27,9 @@ var Module = fx.Module("person",
 		func(p People) Directory { return p },
 		func(p People) transport.Machines { return p },
 		func(p People) recap.Machines { return p },
+		func(in params) transport.Sightings {
+			return NewSightings(in.Lifecycle, in.repositories(), time.Now, in.Log)
+		},
 	),
 	// The owner is made as the server starts, even before anything asks for the people.
 	fx.Invoke(func(People) {}),
@@ -60,8 +65,12 @@ func provide(in params) (People, error) {
 	if in.Network.Mode == config.NetworkMTLS && key == nil {
 		return nil, errors.New("pair the machines in mtls: the server has no key store, whose key the pairing codes pin")
 	}
-	p := New(Repositories{Store: in.Store, People: in.People, Machines: in.Machines, Codes: in.Codes},
-		Options{Owner: in.Owner, Network: in.Network, ServerKey: key}, in.Log)
+	p := New(in.repositories(), Options{Owner: in.Owner, Network: in.Network, ServerKey: key}, in.Log)
 	in.Lifecycle.Append(fx.StartHook(p.EnsureOwner))
 	return p, nil
+}
+
+// repositories returns the repositories of in.
+func (in params) repositories() Repositories {
+	return Repositories{Store: in.Store, People: in.People, Machines: in.Machines, Codes: in.Codes}
 }

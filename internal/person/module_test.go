@@ -26,9 +26,15 @@ import (
 // ada and the network of network.
 func modules(t *testing.T, network config.Network) fx.Option {
 	t.Helper()
+	return modulesOn(database.Path(filepath.Join(t.TempDir(), "server", "remember.db")), network)
+}
+
+// modulesOn are the modules the people need, on the database at path, with an owner ada and the
+// network of network.
+func modulesOn(path database.Path, network config.Network) fx.Option {
 	return fx.Options(
 		fx.Supply(
-			database.Path(filepath.Join(t.TempDir(), "server", "remember.db")), zerolog.Nop(),
+			path, zerolog.Nop(),
 			person.Owner{Name: "ada", Machine: "server"}, network,
 		),
 		database.Module,
@@ -109,4 +115,29 @@ func TestModuleStopsAServerInMTLSWithoutTheKeyOfTheServer(t *testing.T) {
 	)
 
 	require.ErrorContains(t, app.Err(), "the server has no key store")
+}
+
+func TestModuleWritesTheSightingsOfTheTransportsBeforeTheDatabaseCloses(t *testing.T) {
+	path := database.Path(filepath.Join(t.TempDir(), "server", "remember.db"))
+	off := config.Network{Mode: config.NetworkOff, Address: ":7444"}
+	var sightings transport.Sightings
+	var machines transport.Machines
+	app := fxtest.New(t, modulesOn(path, off), fx.Populate(&sightings, &machines))
+	app.RequireStart()
+	local, err := machines.Local(t.Context())
+	require.NoError(t, err)
+
+	sightings.Seen(local)
+	app.RequireStop()
+
+	var directory person.Directory
+	app = fxtest.New(t, modulesOn(path, off), fx.Populate(&directory))
+	app.RequireStart()
+	defer app.RequireStop()
+	listed, err := directory.List(t.Context())
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	require.Len(t, listed[0].Machines, 1)
+	assert.Equal(t, local.ID, listed[0].Machines[0].ID)
+	assert.False(t, listed[0].Machines[0].LastSeenAt.IsZero(), "the stop wrote the sighting that waited")
 }
