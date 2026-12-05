@@ -3,6 +3,7 @@ package doctor_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -11,6 +12,10 @@ import (
 	"github.com/hubloo/remember/internal/autostart"
 	automocks "github.com/hubloo/remember/internal/autostart/mocks"
 	"github.com/hubloo/remember/internal/doctor"
+	"github.com/hubloo/remember/internal/doctor/mocks"
+	"github.com/hubloo/remember/internal/keystore"
+	keystorefile "github.com/hubloo/remember/internal/keystore/file"
+	keymocks "github.com/hubloo/remember/internal/keystore/mocks"
 )
 
 // runDoctor runs `remember doctor` with modules, and returns what it printed on its output.
@@ -25,23 +30,34 @@ func runDoctor(t *testing.T, modules ...fx.Option) (string, error) {
 	return out.String(), err
 }
 
+// sources provides what the checks need but the home folder and the agents.
+func sources(t *testing.T) fx.Option {
+	t.Helper()
+	return fx.Provide(
+		func() autostart.Autostart { return automocks.NewAutostart(t) },
+		func() keystore.KeyStore { return keymocks.NewKeyStore(t) },
+		func() doctor.Ledger { return mocks.NewLedger(t) },
+	)
+}
+
 func TestCommandPrintsTheChecksOfTheMachine(t *testing.T) {
 	home := newHome(t)
 	t.Setenv("REMEMBER_HOME", home.Dir)
 	agent := newAgent(t, doctor.Program{Path: "/Users/you/.local/bin/claude", Version: "2.1.336"}, nil)
 
-	out, err := runDoctor(t, fx.Provide(
-		func() autostart.Autostart { return automocks.NewAutostart(t) },
-		doctor.AsAgent(func() doctor.Agent { return agent }),
-	))
+	out, err := runDoctor(t, sources(t), fx.Provide(doctor.AsAgent(func() doctor.Agent { return agent })))
 
-	require.NoError(t, err)
-	assert.Equal(t, ""+
-		"ok    home         "+home.Dir+", for its owner alone\n"+
-		"ok    claude-code  Claude Code 2.1.336 at /Users/you/.local/bin/claude\n"+
-		"ok    hooks-log    the hooks logged nothing yet\n"+
-		"\n"+
-		"all 3 checks are ok\n", out)
+	require.ErrorIs(t, err, doctor.ErrChecksFailed, "no server reached")
+	lines := strings.Split(out, "\n")
+	require.Len(t, lines, 10, out)
+	assert.Equal(t, []string{
+		"ok    home         " + home.Dir + ", for its owner alone",
+		"ok    claude-code  Claude Code 2.1.336 at /Users/you/.local/bin/claude",
+		"ok    hooks-log    the hooks logged nothing yet",
+		"warn  pairing      this machine is paired with no server, and keeps no memory of its own: its agents remember nothing",
+	}, lines[:4])
+	assert.True(t, strings.HasPrefix(lines[5], "fail  server       the server of this machine cannot be reached: "), lines[5])
+	assert.Equal(t, "1 check fails, 1 warns, 3 are ok", lines[8])
 }
 
 func TestCommandFailsWhenACheckFails(t *testing.T) {
@@ -49,10 +65,7 @@ func TestCommandFailsWhenACheckFails(t *testing.T) {
 	t.Setenv("REMEMBER_HOME", home.Dir)
 	agent := newAgent(t, doctor.Program{}, doctor.ErrNotInstalled)
 
-	out, err := runDoctor(t, fx.Provide(
-		func() autostart.Autostart { return automocks.NewAutostart(t) },
-		doctor.AsAgent(func() doctor.Agent { return agent }),
-	))
+	out, err := runDoctor(t, sources(t), fx.Provide(doctor.AsAgent(func() doctor.Agent { return agent })))
 
 	require.ErrorIs(t, err, doctor.ErrChecksFailed)
 	assert.Contains(t, out, "fail  claude-code  Claude Code is not installed")
@@ -84,4 +97,21 @@ func TestCommandTakesNoArgument(t *testing.T) {
 	cmd.SetErr(&strings.Builder{})
 
 	require.Error(t, cmd.ExecuteContext(t.Context()))
+}
+
+func TestCommandChangesNothingOfAPairedMachineWithoutItsKey(t *testing.T) {
+	home := newHome(t)
+	t.Setenv("REMEMBER_HOME", home.Dir)
+	pair(t, home, time.Time{})
+	before := snapshot(t, home.Dir)
+
+	out, err := runDoctor(t, fx.Provide(
+		func() autostart.Autostart { return automocks.NewAutostart(t) },
+		func() keystore.KeyStore { return keystorefile.NewReadOnly(home.ClientDir()) },
+		func() doctor.Ledger { return mocks.NewLedger(t) },
+	))
+
+	require.ErrorIs(t, err, doctor.ErrChecksFailed)
+	assert.Contains(t, out, "fail  server     the key of this machine is missing: the server knows the machine by it")
+	assert.Equal(t, before, snapshot(t, home.Dir), "the doctor changes nothing")
 }

@@ -11,14 +11,16 @@ import (
 
 // Command is `remember doctor`: it checks this machine, and the server when its database is here,
 // prints what each check found and how to fix it, and fails when a check fails. modules give what
-// Module needs but the home folder: the Autostart, the agents and the providers.
+// Module needs but the home folder: the Autostart, the KeyStore of the machine, the Ledger, the
+// agents, the providers and the embedders.
 func Command(modules ...fx.Option) *cobra.Command {
 	return &cobra.Command{
 		Use:   "doctor",
 		Short: "Say what is wrong with Remember on this machine, and how to fix it",
-		Long: "Check this machine: the home folder of Remember, the agents and the log of their hooks; and,\n" +
-			"when the server keeps its memory here, the server: that it runs, that it starts with your\n" +
-			"session, its configuration, the login of the program it runs its models with, and its database.\n" +
+		Long: "Check this machine: the home folder of Remember, the agents and the log of their hooks, its\n" +
+			"pairing and the server it reaches; and, when the server keeps its memory here, the server: that\n" +
+			"it runs, that it starts with your session, its configuration, the login of the program it runs\n" +
+			"its models with, its embedding model, its database and the work it set aside.\n" +
 			"Each check says ok, warn or fail, what it found, and how to fix it.\n\n" +
 			"Exit codes: 0 when no check fails, a warning included; 1 when one fails.",
 		Args: cobra.NoArgs,

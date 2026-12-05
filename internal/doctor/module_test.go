@@ -6,11 +6,11 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 
-	"github.com/hubloo/remember/internal/autostart"
 	automocks "github.com/hubloo/remember/internal/autostart/mocks"
 	"github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/internal/doctor"
@@ -42,6 +42,14 @@ func typedProvider(t *testing.T, typ string) *mocks.Provider {
 	return provider
 }
 
+// typedEmbedder is an embedder of typ, which the tests of the list only type.
+func typedEmbedder(t *testing.T, typ string) *mocks.Embedder {
+	t.Helper()
+	embedder := mocks.NewEmbedder(t)
+	embedder.EXPECT().Type().Return(typ).Maybe()
+	return embedder
+}
+
 // serverHome is a home whose environment is the one of the test, with a database: the home of the
 // server.
 func serverHome(t *testing.T) config.Home {
@@ -63,7 +71,7 @@ func TestNewChecksChecksTheMachineWithoutADatabase(t *testing.T) {
 		Providers: []doctor.Provider{typedProvider(t, "claude-code")},
 	})
 
-	assert.Equal(t, []string{"home", "claude-code", "codex", "hooks-log"}, names(checks))
+	assert.Equal(t, []string{"home", "claude-code", "codex", "hooks-log", "pairing", "server"}, names(checks))
 }
 
 func TestNewChecksChecksTheServerWhereItsDatabaseIs(t *testing.T) {
@@ -74,9 +82,13 @@ func TestNewChecksChecksTheServerWhereItsDatabaseIs(t *testing.T) {
 		Autostart: automocks.NewAutostart(t),
 		Agents:    []doctor.Agent{namedAgent(t, "claude-code")},
 		Providers: []doctor.Provider{typedProvider(t, "onnx"), typedProvider(t, "claude-code")},
+		Embedders: []doctor.Embedder{typedEmbedder(t, "other"), typedEmbedder(t, "onnx")},
 	})
 
-	assert.Equal(t, []string{"home", "claude-code", "hooks-log", "running", "autostart", "config", "login", "database"}, names(checks))
+	assert.Equal(t, []string{
+		"home", "claude-code", "hooks-log", "pairing", "server",
+		"running", "autostart", "config", "login", "embedding", "database", "set-aside",
+	}, names(checks))
 }
 
 func TestNewChecksChecksTheLoginOnceForTheProvidersOfOneType(t *testing.T) {
@@ -93,8 +105,8 @@ func TestNewChecksChecksTheLoginOnceForTheProvidersOfOneType(t *testing.T) {
 
 	checks := doctor.NewChecks(doctor.Sources{Home: home, Autostart: notInstalled(t), Providers: []doctor.Provider{provider}})
 
-	require.Equal(t, []string{"home", "hooks-log", "running", "autostart", "config", "login", "database"}, names(checks))
-	assert.Equal(t, doctor.OK("Claude Code runs with the key kept for claude, work"), checks[5].Run(t.Context()))
+	require.Equal(t, []string{"home", "hooks-log", "pairing", "server", "running", "autostart", "config", "login", "database", "set-aside"}, names(checks))
+	assert.Equal(t, doctor.OK("Claude Code runs with the key kept for claude, work"), checks[7].Run(t.Context()))
 }
 
 func TestNewChecksLeavesOutTheLoginOfAProviderNotChecked(t *testing.T) {
@@ -106,7 +118,7 @@ func TestNewChecksLeavesOutTheLoginOfAProviderNotChecked(t *testing.T) {
 		Providers: []doctor.Provider{typedProvider(t, "codex")},
 	})
 
-	assert.Equal(t, []string{"home", "hooks-log", "running", "autostart", "config", "database"}, names(checks))
+	assert.Equal(t, []string{"home", "hooks-log", "pairing", "server", "running", "autostart", "config", "database", "set-aside"}, names(checks))
 }
 
 func TestNewChecksReportsAConfigurationTheServerRefuses(t *testing.T) {
@@ -117,10 +129,11 @@ func TestNewChecksReportsAConfigurationTheServerRefuses(t *testing.T) {
 		Home:      home,
 		Autostart: automocks.NewAutostart(t),
 		Providers: []doctor.Provider{typedProvider(t, "claude-code")},
+		Embedders: []doctor.Embedder{typedEmbedder(t, "onnx")},
 	})
 
-	require.Equal(t, []string{"home", "hooks-log", "running", "autostart", "config", "database"}, names(checks))
-	assert.Equal(t, doctor.StatusFail, checks[4].Run(t.Context()).Status)
+	require.Equal(t, []string{"home", "hooks-log", "pairing", "server", "running", "autostart", "config", "database", "set-aside"}, names(checks))
+	assert.Equal(t, doctor.StatusFail, checks[6].Run(t.Context()).Status)
 }
 
 func TestNewChecksReadsTheHooksLogAtTheTimeGiven(t *testing.T) {
@@ -140,16 +153,29 @@ func TestModuleGivesTheChecksOfTheAgentsAndProvidersGiven(t *testing.T) {
 
 	fxtest.New(t,
 		fx.Supply(newHome(t)),
+		sources(t),
 		fx.Provide(
-			func() autostart.Autostart { return automocks.NewAutostart(t) },
 			doctor.AsAgent(func() doctor.Agent { return agent }),
 			doctor.AsProvider(func() doctor.Provider { return typedProvider(t, "claude-code") }),
+			doctor.AsEmbedder(func() doctor.Embedder { return typedEmbedder(t, "onnx") }),
 		),
 		doctor.Module,
 		fx.Populate(&checks),
 	).RequireStart().RequireStop()
 
-	assert.Equal(t, []string{"home", "claude-code", "hooks-log"}, names(checks))
+	assert.Equal(t, []string{"home", "claude-code", "hooks-log", "pairing", "server"}, names(checks))
+}
+
+func TestNewChecksChecksTheEmbeddingOfTheModelOfTheConfiguration(t *testing.T) {
+	home := serverHome(t)
+	require.NoError(t, os.WriteFile(home.ConfigFile(), []byte("embedding: { provider: local, model: bge-m3 }\n"), 0o600))
+	embedder := typedEmbedder(t, "onnx")
+	embedder.EXPECT().Verify(mock.Anything, "bge-m3").Return(nil)
+
+	checks := doctor.NewChecks(doctor.Sources{Home: home, Autostart: automocks.NewAutostart(t), Embedders: []doctor.Embedder{embedder}})
+
+	require.Equal(t, "embedding", checks[7].Name())
+	assert.Equal(t, doctor.StatusOK, checks[7].Run(t.Context()).Status)
 }
 
 func TestModuleNeedsTheAutostart(t *testing.T) {
