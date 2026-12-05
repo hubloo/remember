@@ -1,6 +1,7 @@
 package files_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io/fs"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -23,6 +25,11 @@ import (
 )
 
 const session = "0b7e2a52-9d1c-4f3e-8a6b-2c4d6e8f0a1b"
+
+// queueIn returns the queue of the files of dir, of the default limit, which logs nothing.
+func queueIn(dir string) capture.Queue {
+	return files.New(dir, 0, zerolog.Nop())
+}
 
 func queueDir(t *testing.T) string {
 	t.Helper()
@@ -48,7 +55,7 @@ func pending(t *testing.T, q capture.Queue, session string) []string {
 }
 
 func TestAppendKeepsTheRecordsInOrder(t *testing.T) {
-	q := files.New(queueDir(t))
+	q := queueIn(queueDir(t))
 
 	appendAll(t, q, session, "first", "a record\nof two lines", "", "\x00\xff binary")
 
@@ -56,7 +63,7 @@ func TestAppendKeepsTheRecordsInOrder(t *testing.T) {
 }
 
 func TestAppendKeepsTheSessionsApart(t *testing.T) {
-	q := files.New(queueDir(t))
+	q := queueIn(queueDir(t))
 
 	appendAll(t, q, session, "of the first")
 	appendAll(t, q, "other", "of the other")
@@ -68,7 +75,7 @@ func TestAppendKeepsTheSessionsApart(t *testing.T) {
 func TestPendingIsEmptyWithoutAQueue(t *testing.T) {
 	dir := queueDir(t)
 
-	assert.Empty(t, pending(t, files.New(dir), session))
+	assert.Empty(t, pending(t, queueIn(dir), session))
 	_, err := os.Stat(dir)
 	assert.ErrorIs(t, err, fs.ErrNotExist)
 }
@@ -76,7 +83,7 @@ func TestPendingIsEmptyWithoutAQueue(t *testing.T) {
 func TestAppendMakesTheFolderAndTheFilesForTheirOwnerAlone(t *testing.T) {
 	dir := queueDir(t)
 
-	appendAll(t, files.New(dir), session, "record")
+	appendAll(t, queueIn(dir), session, "record")
 
 	info, err := os.Stat(dir)
 	require.NoError(t, err)
@@ -97,7 +104,7 @@ func TestAppendKeepsAFolderMadeBeforeToItsOwner(t *testing.T) {
 	dir := queueDir(t)
 	require.NoError(t, os.MkdirAll(dir, 0o755))
 
-	appendAll(t, files.New(dir), session, "record")
+	appendAll(t, queueIn(dir), session, "record")
 
 	info, err := os.Stat(dir)
 	require.NoError(t, err)
@@ -106,14 +113,14 @@ func TestAppendKeepsAFolderMadeBeforeToItsOwner(t *testing.T) {
 
 func TestAnotherQueueReadsTheRecords(t *testing.T) {
 	dir := queueDir(t)
-	appendAll(t, files.New(dir), session, "first")
-	appendAll(t, files.New(dir), session, "second")
+	appendAll(t, queueIn(dir), session, "first")
+	appendAll(t, queueIn(dir), session, "second")
 
-	assert.Equal(t, []string{"first", "second"}, pending(t, files.New(dir), session))
+	assert.Equal(t, []string{"first", "second"}, pending(t, queueIn(dir), session))
 }
 
 func TestQueuesRefuseAnInvalidSession(t *testing.T) {
-	q := files.New(queueDir(t))
+	q := queueIn(queueDir(t))
 
 	require.ErrorIs(t, q.Append(t.Context(), "../outside", []byte("record")), capture.ErrInvalidSession)
 	_, err := q.Pending(t.Context(), "")
@@ -121,7 +128,7 @@ func TestQueuesRefuseAnInvalidSession(t *testing.T) {
 }
 
 func TestQueuesStopWithTheirContext(t *testing.T) {
-	q := files.New(queueDir(t))
+	q := queueIn(queueDir(t))
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
@@ -134,7 +141,7 @@ func TestAppendFailsWhenTheFolderCannotBeMade(t *testing.T) {
 	parent := filepath.Join(t.TempDir(), "file")
 	require.NoError(t, os.WriteFile(parent, nil, 0o600))
 
-	err := files.New(filepath.Join(parent, "queue")).Append(t.Context(), session, []byte("record"))
+	err := queueIn(filepath.Join(parent, "queue")).Append(t.Context(), session, []byte("record"))
 
 	require.ErrorContains(t, err, "make the folder of the queues")
 }
@@ -145,7 +152,7 @@ func TestPendingFailsWhenTheLockCannotBeMade(t *testing.T) {
 	require.NoError(t, os.Chmod(dir, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 
-	_, err := files.New(dir).Pending(t.Context(), session)
+	_, err := queueIn(dir).Pending(t.Context(), session)
 
 	require.ErrorContains(t, err, "open the lock of the queues")
 }
@@ -153,7 +160,7 @@ func TestPendingFailsWhenTheLockCannotBeMade(t *testing.T) {
 func TestAppendFailsWhenTheQueueIsNoFile(t *testing.T) {
 	dir := queueDir(t)
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, session+".queue"), 0o700))
-	q := files.New(dir)
+	q := queueIn(dir)
 
 	require.ErrorContains(t, q.Append(t.Context(), session, []byte("record")), "open the queue")
 	_, err := q.Pending(t.Context(), session)
@@ -166,13 +173,13 @@ func TestPendingReadsAFileWithoutAHeaderAsEmpty(t *testing.T) {
 		require.NoError(t, os.MkdirAll(dir, 0o700))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, session+".queue"), []byte(content), 0o600))
 
-		assert.Empty(t, pending(t, files.New(dir), session), content)
+		assert.Empty(t, pending(t, queueIn(dir), session), content)
 	}
 }
 
 func TestPendingSkipsALineThatDoesNotRead(t *testing.T) {
 	dir := queueDir(t)
-	q := files.New(dir)
+	q := queueIn(dir)
 	appendAll(t, q, session, "first", "second", "third")
 	path := filepath.Join(dir, session+".queue")
 	data, err := os.ReadFile(path)
@@ -192,7 +199,7 @@ func TestAppendsOfGoroutinesKeepEveryRecord(t *testing.T) {
 	errs := make([]error, writers*each)
 	for w := range writers {
 		wg.Go(func() {
-			q := files.New(dir)
+			q := queueIn(dir)
 			for i := range each {
 				errs[w*each+i] = q.Append(t.Context(), session, fmt.Appendf(nil, "%d-%d", w, i))
 			}
@@ -203,7 +210,7 @@ func TestAppendsOfGoroutinesKeepEveryRecord(t *testing.T) {
 	for _, err := range errs {
 		require.NoError(t, err)
 	}
-	assertEveryRecordOnceInOrder(t, pending(t, files.New(dir), session), writers, each)
+	assertEveryRecordOnceInOrder(t, pending(t, queueIn(dir), session), writers, each)
 }
 
 // helperEnv names the folder a helper process appends to; the helper skips without it.
@@ -234,7 +241,7 @@ func TestAppendsOfProcessesKeepEveryRecord(t *testing.T) {
 	for p, err := range errs {
 		require.NoError(t, err, string(outputs[p]))
 	}
-	assertEveryRecordOnceInOrder(t, pending(t, files.New(dir), session), processes, each)
+	assertEveryRecordOnceInOrder(t, pending(t, queueIn(dir), session), processes, each)
 }
 
 // TestHelperProcessAppends is the process TestAppendsOfProcessesKeepEveryRecord starts: it appends
@@ -245,7 +252,7 @@ func TestHelperProcessAppends(t *testing.T) {
 	if h.Dir == "" {
 		t.Skip("a helper of TestAppendsOfProcessesKeepEveryRecord")
 	}
-	q := files.New(h.Dir)
+	q := queueIn(h.Dir)
 	for i := range h.Each {
 		require.NoError(t, q.Append(t.Context(), session, []byte(h.ID+"-"+strconv.Itoa(i))))
 	}
@@ -287,7 +294,7 @@ func holdLock(t *testing.T, dir string) func() {
 
 func TestQueuesWaitForTheLockAsLongAsTheirContextLets(t *testing.T) {
 	dir := queueDir(t)
-	q := files.New(dir)
+	q := queueIn(dir)
 	appendAll(t, q, session, "record")
 	holdLock(t, dir)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
@@ -302,12 +309,12 @@ func TestAppendTakesTheLockOnceItsHolderReleasesIt(t *testing.T) {
 	dir := queueDir(t)
 	release := holdLock(t, dir)
 	done := make(chan error, 1)
-	go func() { done <- files.New(dir).Append(t.Context(), session, []byte("record")) }()
+	go func() { done <- queueIn(dir).Append(t.Context(), session, []byte("record")) }()
 
 	release()
 
 	require.NoError(t, <-done)
-	assert.Equal(t, []string{"record"}, pending(t, files.New(dir), session))
+	assert.Equal(t, []string{"record"}, pending(t, queueIn(dir), session))
 }
 
 // batch returns the records of the queue of session not confirmed yet, for confirm.
@@ -325,7 +332,7 @@ func confirm(t *testing.T, q capture.Queue, b capture.Batch, n int) {
 }
 
 func TestConfirmDropsTheFirstRecords(t *testing.T) {
-	q := files.New(queueDir(t))
+	q := queueIn(queueDir(t))
 	appendAll(t, q, session, "first", "second", "third")
 
 	confirm(t, q, batch(t, q, session), 2)
@@ -335,7 +342,7 @@ func TestConfirmDropsTheFirstRecords(t *testing.T) {
 
 func TestConfirmRemovesAQueueConfirmedWhole(t *testing.T) {
 	dir := queueDir(t)
-	q := files.New(dir)
+	q := queueIn(dir)
 	appendAll(t, q, session, "first", "second")
 
 	confirm(t, q, batch(t, q, session), 2)
@@ -346,7 +353,7 @@ func TestConfirmRemovesAQueueConfirmedWhole(t *testing.T) {
 }
 
 func TestConfirmKeepsTheRecordsAppendedSinceTheBatch(t *testing.T) {
-	q := files.New(queueDir(t))
+	q := queueIn(queueDir(t))
 	appendAll(t, q, session, "first", "second")
 	b := batch(t, q, session)
 	appendAll(t, q, session, "third")
@@ -357,7 +364,7 @@ func TestConfirmKeepsTheRecordsAppendedSinceTheBatch(t *testing.T) {
 }
 
 func TestConfirmingTwiceDropsOnce(t *testing.T) {
-	q := files.New(queueDir(t))
+	q := queueIn(queueDir(t))
 	appendAll(t, q, session, "first", "second", "third")
 	b := batch(t, q, session)
 
@@ -369,7 +376,7 @@ func TestConfirmingTwiceDropsOnce(t *testing.T) {
 
 func TestConfirmDropsNothingAnotherProcessConfirmedFirst(t *testing.T) {
 	dir := queueDir(t)
-	first, second := files.New(dir), files.New(dir)
+	first, second := queueIn(dir), queueIn(dir)
 	appendAll(t, first, session, "a", "b", "c")
 	ofFirst, ofSecond := batch(t, first, session), batch(t, second, session)
 
@@ -382,7 +389,7 @@ func TestConfirmDropsNothingAnotherProcessConfirmedFirst(t *testing.T) {
 
 func TestConfirmDropsNothingOfAQueueMadeAgain(t *testing.T) {
 	dir := queueDir(t)
-	first, second := files.New(dir), files.New(dir)
+	first, second := queueIn(dir), queueIn(dir)
 	appendAll(t, first, session, "a", "b")
 	ofFirst, ofSecond := batch(t, first, session), batch(t, second, session)
 	confirm(t, second, ofSecond, 2)
@@ -395,15 +402,15 @@ func TestConfirmDropsNothingOfAQueueMadeAgain(t *testing.T) {
 
 func TestConfirmTakesABatchAnotherQueueRead(t *testing.T) {
 	dir := queueDir(t)
-	appendAll(t, files.New(dir), session, "first", "second")
+	appendAll(t, queueIn(dir), session, "first", "second")
 
-	confirm(t, files.New(dir), batch(t, files.New(dir), session), 1)
+	confirm(t, queueIn(dir), batch(t, queueIn(dir), session), 1)
 
-	assert.Equal(t, []string{"second"}, pending(t, files.New(dir), session))
+	assert.Equal(t, []string{"second"}, pending(t, queueIn(dir), session))
 }
 
 func TestConfirmRefusesMoreThanTheBatchHolds(t *testing.T) {
-	q := files.New(queueDir(t))
+	q := queueIn(queueDir(t))
 	appendAll(t, q, session, "first", "second")
 	b := batch(t, q, session)
 
@@ -417,7 +424,7 @@ func TestConfirmRefusesMoreThanTheBatchHolds(t *testing.T) {
 }
 
 func TestConfirmRefusesAnInvalidSessionAndStopsWithItsContext(t *testing.T) {
-	q := files.New(queueDir(t))
+	q := queueIn(queueDir(t))
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
@@ -427,7 +434,7 @@ func TestConfirmRefusesAnInvalidSessionAndStopsWithItsContext(t *testing.T) {
 
 func TestConfirmDropsNothingOfAFolderRemoved(t *testing.T) {
 	dir := queueDir(t)
-	q := files.New(dir)
+	q := queueIn(dir)
 	appendAll(t, q, session, "first")
 	b := batch(t, q, session)
 	require.NoError(t, os.RemoveAll(dir))
@@ -440,7 +447,7 @@ func TestConfirmDropsNothingOfAFolderRemoved(t *testing.T) {
 
 func TestConfirmFailsWhenTheFolderIsReadOnly(t *testing.T) {
 	dir := queueDir(t)
-	q := files.New(dir)
+	q := queueIn(dir)
 	appendAll(t, q, session, "first", "second")
 	b := batch(t, q, session)
 	require.NoError(t, os.Chmod(dir, 0o500))
@@ -454,7 +461,7 @@ func TestConfirmFailsWhenTheFolderIsReadOnly(t *testing.T) {
 
 func TestConfirmFailsWhenTheQueueIsNoFile(t *testing.T) {
 	dir := queueDir(t)
-	q := files.New(dir)
+	q := queueIn(dir)
 	appendAll(t, q, session, "first")
 	b := batch(t, q, session)
 	path := filepath.Join(dir, session+".queue")
@@ -466,7 +473,7 @@ func TestConfirmFailsWhenTheQueueIsNoFile(t *testing.T) {
 
 func TestConfirmWaitsForTheLockAsLongAsItsContextLets(t *testing.T) {
 	dir := queueDir(t)
-	q := files.New(dir)
+	q := queueIn(dir)
 	appendAll(t, q, session, "record")
 	b := batch(t, q, session)
 	holdLock(t, dir)
@@ -484,7 +491,7 @@ func sessions(t *testing.T, q capture.Queue) []string {
 }
 
 func TestSessionsListsTheQueuesWithPendingRecords(t *testing.T) {
-	q := files.New(queueDir(t))
+	q := queueIn(queueDir(t))
 	appendAll(t, q, "b", "record")
 	appendAll(t, q, "a.1", "record")
 	appendAll(t, q, "a", "record")
@@ -497,14 +504,14 @@ func TestSessionsListsTheQueuesWithPendingRecords(t *testing.T) {
 func TestSessionsIsEmptyWithoutAFolder(t *testing.T) {
 	dir := queueDir(t)
 
-	assert.Empty(t, sessions(t, files.New(dir)))
+	assert.Empty(t, sessions(t, queueIn(dir)))
 	_, err := os.Stat(dir)
 	assert.ErrorIs(t, err, fs.ErrNotExist)
 }
 
 func TestSessionsClearsWhatACrashLeft(t *testing.T) {
 	dir := queueDir(t)
-	q := files.New(dir)
+	q := queueIn(dir)
 	appendAll(t, q, session, "record")
 	write := func(name, content string) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
@@ -530,7 +537,7 @@ func TestSessionsClearsWhatACrashLeft(t *testing.T) {
 
 func TestSessionsListsAQueueWhoseFirstLinesDoNotRead(t *testing.T) {
 	dir := queueDir(t)
-	q := files.New(dir)
+	q := queueIn(dir)
 	appendAll(t, q, session, "record")
 	path := filepath.Join(dir, session+".queue")
 	data, err := os.ReadFile(path)
@@ -543,7 +550,7 @@ func TestSessionsListsAQueueWhoseFirstLinesDoNotRead(t *testing.T) {
 
 func TestSessionsFailsWhenTheFolderCannotBeListed(t *testing.T) {
 	dir := queueDir(t)
-	q := files.New(dir)
+	q := queueIn(dir)
 	appendAll(t, q, session, "record")
 	require.NoError(t, os.Chmod(dir, 0o300))
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
@@ -555,7 +562,7 @@ func TestSessionsFailsWhenTheFolderCannotBeListed(t *testing.T) {
 
 func TestSessionsFailsWhenAQueueCannotBeRead(t *testing.T) {
 	dir := queueDir(t)
-	q := files.New(dir)
+	q := queueIn(dir)
 	appendAll(t, q, session, "record")
 	path := filepath.Join(dir, session+".queue")
 	require.NoError(t, os.Chmod(path, 0o200))
@@ -570,7 +577,7 @@ func TestSessionsStopsWithItsContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := files.New(queueDir(t)).Sessions(ctx)
+	_, err := queueIn(queueDir(t)).Sessions(ctx)
 
 	require.ErrorIs(t, err, context.Canceled)
 }
@@ -597,7 +604,7 @@ func lineCount(t *testing.T, dir string) int {
 func TestATornLastLineIsDroppedRatherThanGluedToTheNext(t *testing.T) {
 	for _, part := range []string{"0badc0de dG9ybg", "0badc0de " + strings.Repeat("a", 10<<10)} {
 		dir := queueDir(t)
-		q := files.New(dir)
+		q := queueIn(dir)
 		appendAll(t, q, session, "first", "second")
 		tear(t, dir, part)
 
@@ -611,7 +618,7 @@ func TestATornLastLineIsDroppedRatherThanGluedToTheNext(t *testing.T) {
 
 func TestConfirmDropsATornLastLine(t *testing.T) {
 	dir := queueDir(t)
-	q := files.New(dir)
+	q := queueIn(dir)
 	appendAll(t, q, session, "first", "second")
 	tear(t, dir, "0badc0de")
 
@@ -635,7 +642,7 @@ func damageHeader(t *testing.T, dir, head string) {
 func TestAppendKeepsTheRecordsOfAFileWhoseHeaderDoesNotRead(t *testing.T) {
 	for _, head := range []string{"garbage\n", "remember-queue 2 gen 0\n", ""} {
 		dir := queueDir(t)
-		q := files.New(dir)
+		q := queueIn(dir)
 		appendAll(t, q, session, "first", "second")
 		damageHeader(t, dir, head)
 
@@ -651,7 +658,7 @@ func TestAppendStartsAgainAFileWithoutHeaderNorRecord(t *testing.T) {
 		dir := queueDir(t)
 		require.NoError(t, os.MkdirAll(dir, 0o700))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, session+".queue"), []byte(content), 0o600))
-		q := files.New(dir)
+		q := queueIn(dir)
 
 		appendAll(t, q, session, "record")
 
@@ -661,7 +668,7 @@ func TestAppendStartsAgainAFileWithoutHeaderNorRecord(t *testing.T) {
 
 func TestPendingKeepsTheRecordsOfAFileWhoseHeaderDoesNotRead(t *testing.T) {
 	dir := queueDir(t)
-	q := files.New(dir)
+	q := queueIn(dir)
 	appendAll(t, q, session, "first", "second")
 	damageHeader(t, dir, "garbage\n")
 
@@ -674,7 +681,7 @@ func TestPendingKeepsTheRecordsOfAFileWhoseHeaderDoesNotRead(t *testing.T) {
 
 func TestPendingRemovesAFileWithoutHeaderNorRecord(t *testing.T) {
 	dir := queueDir(t)
-	q := files.New(dir)
+	q := queueIn(dir)
 	appendAll(t, q, session, "first")
 	path := filepath.Join(dir, session+".queue")
 	require.NoError(t, os.WriteFile(path, []byte("garbage\nnot a record\n"), 0o600))
@@ -687,7 +694,7 @@ func TestPendingRemovesAFileWithoutHeaderNorRecord(t *testing.T) {
 
 func TestConfirmDropsNothingOfAFileWhoseHeaderNoLongerReads(t *testing.T) {
 	dir := queueDir(t)
-	q := files.New(dir)
+	q := queueIn(dir)
 	appendAll(t, q, session, "first", "second")
 	b := batch(t, q, session)
 	damageHeader(t, dir, "garbage\n")
@@ -695,4 +702,101 @@ func TestConfirmDropsNothingOfAFileWhoseHeaderNoLongerReads(t *testing.T) {
 	confirm(t, q, b, 1)
 
 	assert.Equal(t, []string{"first", "second"}, pending(t, q, session))
+}
+
+// record returns the ith record of a test of the limit, a hundred bytes long.
+func record(i int) string {
+	return fmt.Sprintf("record %03d ", i) + strings.Repeat("x", 89)
+}
+
+// limited returns a queue of dir whose files do not exceed limit bytes, and what it logs.
+func limited(dir string, limit int64) (capture.Queue, *bytes.Buffer) {
+	var log bytes.Buffer
+	return files.New(dir, limit, zerolog.New(&log)), &log
+}
+
+func TestAppendDropsTheOldestRecordsPastTheLimit(t *testing.T) {
+	dir := queueDir(t)
+	q, log := limited(dir, 2<<10)
+	for i := range 30 {
+		appendAll(t, q, session, record(i))
+	}
+
+	records := pending(t, q, session)
+	require.NotEmpty(t, records)
+	assert.Equal(t, record(29), records[len(records)-1])
+	for i, r := range records[1:] {
+		assert.Greater(t, r, records[i])
+	}
+	assert.Less(t, len(records), 30)
+	info, err := os.Stat(filepath.Join(dir, session+".queue"))
+	require.NoError(t, err)
+	assert.LessOrEqual(t, info.Size(), int64(2<<10))
+	assert.Contains(t, log.String(), `"session":"`+session+`"`)
+	assert.Contains(t, log.String(), `"records":`)
+	assert.NotContains(t, log.String(), "record 0")
+}
+
+func TestAppendPastTheLimitDropsDownToThreeQuartersOfIt(t *testing.T) {
+	dir := queueDir(t)
+	q, log := limited(dir, 2<<10)
+	appendAll(t, q, session, record(0))
+	for i := 1; log.Len() == 0; i++ {
+		appendAll(t, q, session, record(i))
+	}
+
+	info, err := os.Stat(filepath.Join(dir, session+".queue"))
+	require.NoError(t, err)
+	assert.LessOrEqual(t, info.Size(), int64(3<<10)/2)
+	assert.Greater(t, info.Size(), int64(1<<10))
+}
+
+func TestConfirmTakesABatchReadBeforeTheLimitDroppedRecords(t *testing.T) {
+	q, _ := limited(queueDir(t), 1<<10)
+	appendAll(t, q, session, record(0), record(1), record(2), record(3), record(4))
+	b := batch(t, q, session)
+	require.Len(t, b.Records, 5)
+	appendAll(t, q, session, record(5), record(6))
+	require.NotContains(t, pending(t, q, session), record(0))
+
+	confirm(t, q, b, 1)
+	confirm(t, q, b, 5)
+
+	assert.Equal(t, []string{record(5), record(6)}, pending(t, q, session))
+}
+
+func TestAppendDropsAloneARecordLargerThanTheLimit(t *testing.T) {
+	q, log := limited(queueDir(t), 1<<10)
+	appendAll(t, q, session, "first")
+
+	appendAll(t, q, session, strings.Repeat("content ", 200))
+
+	assert.Equal(t, []string{"first"}, pending(t, q, session))
+	assert.Contains(t, log.String(), `"session":"`+session+`"`)
+	assert.Contains(t, log.String(), `"records":1`)
+	assert.NotContains(t, log.String(), "content")
+}
+
+func TestAppendKeepsALargeRecordUnderTheDefaultLimit(t *testing.T) {
+	q, log := limited(queueDir(t), 0)
+
+	appendAll(t, q, session, strings.Repeat("x", 1<<20))
+
+	assert.Len(t, pending(t, q, session), 1)
+	assert.Empty(t, log.String())
+}
+
+func TestAppendKeepsTheLimitOfAFileWhoseHeaderDoesNotRead(t *testing.T) {
+	dir := queueDir(t)
+	q, _ := limited(dir, 2<<10)
+	for i := range 13 {
+		appendAll(t, q, session, record(i))
+	}
+	damageHeader(t, dir, "garbage\n")
+
+	appendAll(t, q, session, record(13))
+
+	records := pending(t, q, session)
+	assert.Equal(t, record(13), records[len(records)-1])
+	assert.NotContains(t, records, record(0))
 }
