@@ -83,8 +83,10 @@ func assigned(text string, m []int) (start, end int, family string, ok bool) {
 	if keyed(text, m) {
 		family, strong = secretName(name)
 	}
-	// ${TOKEN:?unset} and ${TOKEN:-default} expand a variable of the shell rather than set it.
-	if family == "" || strings.HasSuffix(text[:m[2*nameGroup]], "${") {
+	// ${TOKEN:?unset} and ${TOKEN:-default} expand a variable of the shell rather than set it, and
+	// the verdict of a test of Go names the test it passed (--- PASS: TestX/case).
+	if family == "" || strings.HasSuffix(text[:m[2*nameGroup]], "${") ||
+		name == "PASS" && strings.HasSuffix(text[:m[2*nameGroup]], "--- ") {
 		return 0, 0, "", false
 	}
 	quoted := false
