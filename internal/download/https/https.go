@@ -150,6 +150,7 @@ func (d *downloads) Fetch(ctx context.Context, a download.Artifact) (string, err
 		return "", fmt.Errorf("fetch %s: %w", a.Path, err)
 	}
 	if whole {
+		d.leftovers(a.Path)
 		return place, nil
 	}
 	if a.Zip == nil {
@@ -161,6 +162,18 @@ func (d *downloads) Fetch(ctx context.Context, a download.Artifact) (string, err
 		return "", fmt.Errorf("fetch %s: %w", a.Path, err)
 	}
 	return place, nil
+}
+
+// leftovers removes what a fetch of rel that never finished left next to its place, which holds
+// the whole file now: the part of the file, and the zip of an artifact extracted from one and its
+// part. What it cannot remove only takes room: it is logged, and the fetch goes on.
+func (d *downloads) leftovers(rel string) {
+	place := d.place(rel)
+	for _, left := range []string{place + partSuffix, place + zipSuffix, place + zipSuffix + partSuffix} {
+		if err := os.Remove(left); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			d.log.Warn().Str("path", rel).Err(err).Msg("remove what an earlier download left")
+		}
+	}
 }
 
 // lock waits until no other fetch of rel runs, or ctx ends.
