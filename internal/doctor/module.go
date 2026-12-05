@@ -12,6 +12,7 @@ import (
 
 	"github.com/hubloo/remember/internal/autostart"
 	"github.com/hubloo/remember/internal/config"
+	"github.com/hubloo/remember/internal/keystore"
 )
 
 // The groups of Fx the implementations give the doctor their agents and their providers in.
@@ -38,8 +39,9 @@ func AsEmbedder(constructor any) any {
 	return fx.Annotate(constructor, fx.As(new(Embedder)), fx.ResultTags(embeddersGroup))
 }
 
-// Module provides the Checks from the home folder, the Autostart, and the agents and the
-// providers the implementations give.
+// Module provides the Checks from the home folder, the Autostart, the KeyStore of the machine, the
+// Ledger of the database of the server, and the agents, the providers and the embedders the
+// implementations give.
 var Module = fx.Module("doctor", fx.Provide(NewChecks))
 
 // Checks are the checks of `remember doctor`, in the order of the report.
@@ -51,16 +53,20 @@ type Sources struct {
 
 	Home      config.Home
 	Autostart autostart.Autostart
+	// Keys is the key of this machine, which it reaches the server of its pairing with.
+	Keys      keystore.KeyStore
+	Ledger    Ledger
 	Agents    []Agent    `group:"doctor.agents"`
 	Providers []Provider `group:"doctor.providers"`
+	Embedders []Embedder `group:"doctor.embedders"`
 	// Now is the time it is; time.Now when none is given.
 	Now func() time.Time `optional:"true"`
 }
 
-// NewChecks returns the checks of the machine: its home folder, each agent, the log of the hooks;
-// then, when the database of the server is on this machine, those of the server: that it runs,
-// that it starts with the session, its configuration, the login of each provider its models use,
-// and its database.
+// NewChecks returns the checks of the machine: its home folder, each agent, the log of the hooks,
+// its pairing and the server it reaches; then, when the database of the server is on this machine,
+// those of the server: that it runs, that it starts with the session, its configuration, the login
+// of each provider its models use, its embedding model, its database and the work it set aside.
 func NewChecks(s Sources) Checks {
 	now := s.Now
 	if now == nil {
@@ -72,7 +78,11 @@ func NewChecks(s Sources) Checks {
 	}) {
 		checks = append(checks, NewAgentCheck(agent))
 	}
-	checks = append(checks, NewHooksCheck(s.Home.HooksLog(), now))
+	checks = append(checks,
+		NewHooksCheck(s.Home.HooksLog(), now),
+		NewPairingCheck(s.Home),
+		NewServerCheck(s.Home, s.Keys),
+	)
 	if _, err := os.Stat(s.Home.Database()); errors.Is(err, fs.ErrNotExist) {
 		return checks
 	}
@@ -90,7 +100,21 @@ func NewChecks(s Sources) Checks {
 	for _, u := range used {
 		checks = append(checks, NewLoginCheck(s.Home, s.Autostart, u.provider, u.names))
 	}
-	return append(checks, NewDatabaseCheck(s.Home))
+	if embedder := embedderOf(server, s.Embedders); err == nil && embedder != nil {
+		checks = append(checks, NewEmbeddingCheck(s.Home, embedder, server.Embedding.Model))
+	}
+	return append(checks, NewDatabaseCheck(s.Home), NewSetAsideCheck(s.Home, s.Ledger))
+}
+
+// embedderOf returns the Embedder of the type of the provider of the embedding of server; nil when
+// no Embedder checks that type.
+func embedderOf(server config.Server, all []Embedder) Embedder {
+	typ := server.Providers[server.Embedding.Provider].Type
+	i := slices.IndexFunc(all, func(e Embedder) bool { return e.Type() == typ })
+	if typ == "" || i < 0 {
+		return nil
+	}
+	return all[i]
 }
 
 // used is a Provider the models of the server run with, and the names of the providers of the
