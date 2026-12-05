@@ -1,0 +1,77 @@
+syntax = "proto3";
+
+package remember.v1;
+
+import "google/api/annotations.proto";
+import "remember/v1/person.proto";
+
+// PairingService pairs a machine with the server for a person, with a code the administration made
+// (AdminService.CreatePairing). Served on the network alone.
+service PairingService {
+  // Join registers the key of a machine with a pairing code, for the person the code was made for,
+  // and consumes the code. A request holds at most 64 KiB (PAYLOAD_TOO_LARGE beyond), and the
+  // route is rate-limited (RATE_LIMITED). A request that is not valid as it is, such as one whose
+  // public key is not the SubjectPublicKeyInfo of a P-256 key, is refused (INVALID_ARGUMENT)
+  // before the code is looked at. The server then compares the SHA-256 of the secret with the hash
+  // it keeps, in constant time. A code unknown, used or expired, a wrong secret, and in mtls a
+  // public key that is not the key of the client certificate, are refused alike (PAIRING_REFUSED),
+  // so that nobody learns which; a code is consumed only by a join that succeeds.
+  rpc Join(JoinRequest) returns (JoinResponse) {
+    option (google.api.http) = {
+      post: "/v1/join"
+      body: "*"
+    };
+  }
+}
+
+// NetworkMode is how the machines reach the server.
+enum NetworkMode {
+  NETWORK_MODE_UNSPECIFIED = 0;
+  // Directly, in mutual TLS: the machine presents a self-signed certificate of its own key, the key
+  // it registered when it joined, and checks that the server holds the key it pinned.
+  NETWORK_MODE_MTLS = 1;
+  // Through Cloudflare, which terminates TLS in front of the server: each request is signed by the
+  // key of its machine.
+  NETWORK_MODE_CLOUDFLARE = 2;
+}
+
+// PairingCode is what the text of a pairing code carries: "remember1:" then the base64url, without
+// padding, of this message. It holds everything a machine needs to reach the server and to know it
+// is the right one. The code is a secret: never logged, and kept by the server as a hash alone.
+message PairingCode {
+  // The address the machines reach the server at, its public URL:
+  // https://memory.example.com:7444.
+  string address = 1;
+  // How the machines reach the server.
+  NetworkMode mode = 2;
+  // In mtls, the key id of the key of the certificate of the server, which the machine pins: it
+  // sends the secret, and every later request, only to a server that holds that key. Empty in
+  // cloudflare, where Cloudflare presents a certificate of its own: nothing is pinned, and the
+  // machine checks the certificate of the address as any HTTPS client does.
+  string server_key_id = 3;
+  // The identifier of the code.
+  string code_id = 4;
+  // The secret of the code, 32 random bytes.
+  bytes secret = 5;
+}
+
+// JoinRequest registers the key of a machine with a pairing code.
+message JoinRequest {
+  // The identifier of the code.
+  string code_id = 1;
+  // The secret of the code, whose SHA-256 the server compares with the hash it keeps.
+  bytes secret = 2;
+  // The name of the machine, such as its host name, which the administration lists.
+  string machine_name = 3;
+  // The public key of the machine, a P-256 key made by the machine and that never leaves it: the
+  // DER of its SubjectPublicKeyInfo. In mtls, the key of the certificate the request comes with.
+  bytes public_key = 4;
+}
+
+// JoinResponse is the pairing made.
+message JoinResponse {
+  // The person the machine acts for from now on.
+  Person person = 1;
+  // The machine, as the administration lists it.
+  Machine machine = 2;
+}

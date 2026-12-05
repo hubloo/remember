@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+package remember.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Person is someone whose memory the server keeps. Every request of a machine acts for the person
+// the machine is paired for. The server makes its owner at its first start, named after the
+// account it runs under: the person the requests of its Unix socket act for.
+message Person {
+  // The id of the person, from a sequence of its own, apart from the one of the records.
+  uint64 id = 1;
+  // The name the administration knows the person by, unique on the server.
+  string name = 2;
+}
+
+// Machine is a machine paired with the server for a person. The server makes one for itself at its
+// first start, for its owner and without a key: the machine the requests of its Unix socket act
+// for.
+message Machine {
+  // The id of the machine, from a sequence of its own, apart from the one of the records.
+  uint64 id = 1;
+  // The name the machine joined with, such as its host name.
+  string name = 2;
+  // The key id of the key of the machine: the SHA-256 of the DER of its SubjectPublicKeyInfo,
+  // base64url without padding; empty for the machine of the server itself.
+  string key_id = 3;
+  // When it joined; for the machine of the server, when the server first started.
+  google.protobuf.Timestamp joined_at = 4;
+  // When it made its last request; unset when it made none since it joined.
+  google.protobuf.Timestamp last_seen_at = 5;
+}
