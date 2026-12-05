@@ -30,3 +30,9 @@ func TestTracesPassTheContract(t *testing.T) {
 		return open(t, sqlite.Traces)
 	})
 }
+
+func TestEntriesPassTheContract(t *testing.T) {
+	journaltest.RunEntries(t, func(t *testing.T) journaltest.Subject[journal.Entries] {
+		return open(t, sqlite.Entries)
+	})
+}
