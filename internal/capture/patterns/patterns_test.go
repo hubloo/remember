@@ -275,3 +275,12 @@ func TestNamesSecretFileKeepsOtherFiles(t *testing.T) {
 		assert.False(t, filter.NamesSecretFile(input), input)
 	}
 }
+
+func TestRedactNPMTokens(t *testing.T) {
+	token := "npm_" + strings.Repeat("Fak3", 9)
+	runRedacts(t, []redacts{
+		{"a token in an .npmrc", "//registry.npmjs.org/:_authToken=" + token, "//registry.npmjs.org/:_authToken=[redacted npm token]"},
+		{"a token in a variable", "NPM_TOKEN=" + token + " npm publish", "NPM_TOKEN=[redacted npm token] npm publish"},
+		{"a setting of npm", "npm_config_registry=https://registry.npmjs.org/", "npm_config_registry=https://registry.npmjs.org/"},
+	})
+}
