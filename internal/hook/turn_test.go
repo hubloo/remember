@@ -58,6 +58,7 @@ func (m *machine) lastTrace() *rememberv1.TurnTrace {
 }
 
 func TestTurnEndSendsTheTraceOfTheTurn(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	m.tool("Bash", map[string]any{"command": "go test ./..."}, "ok  \tgarden/planner\t0.01s")
@@ -81,6 +82,7 @@ func TestTurnEndSendsTheTraceOfTheTurn(t *testing.T) {
 }
 
 func TestTurnEndRemovesTheSecretsOfEveryField(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("deploy with " + githubToken)
 	m.tool("Bash", map[string]any{"command": "export TOKEN=" + githubToken}, "token: "+githubToken)
@@ -104,6 +106,7 @@ func TestTurnEndRemovesTheSecretsOfEveryField(t *testing.T) {
 }
 
 func TestTurnEndWritesTheFilesRelativeToTheCheckout(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.folder = filepath.Join(m.folder, "planner")
 	require.NoError(t, os.MkdirAll(m.folder, 0o700))
@@ -123,6 +126,7 @@ func TestTurnEndWritesTheFilesRelativeToTheCheckout(t *testing.T) {
 }
 
 func TestTurnEndWritesTheFilesOfAFolderWithoutGitRelativeToIt(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.folder = filepath.Join(m.userHome, "notes")
 	require.NoError(t, os.MkdirAll(m.folder, 0o700))
@@ -137,6 +141,7 @@ func TestTurnEndWritesTheFilesOfAFolderWithoutGitRelativeToIt(t *testing.T) {
 }
 
 func TestTurnEndReadsTheFilesOfACheckoutReachedThroughALink(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	link := filepath.Join(m.home.Dir, "link")
 	require.NoError(t, os.Symlink(m.folder, link))
@@ -152,6 +157,7 @@ func TestTurnEndReadsTheFilesOfACheckoutReachedThroughALink(t *testing.T) {
 }
 
 func TestTurnEndKeepsATurnUnderOneMebibyteByCuttingItsActions(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.parts.Filter = plain{}
 	m.message("Read everything.")
@@ -168,6 +174,7 @@ func TestTurnEndKeepsATurnUnderOneMebibyteByCuttingItsActions(t *testing.T) {
 }
 
 func TestTurnEndCutsTheMessagesOfTheTurn(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.parts.Filter = plain{}
 	m.message(strings.Repeat("log line\n", 300<<10))
@@ -182,6 +189,7 @@ func TestTurnEndCutsTheMessagesOfTheTurn(t *testing.T) {
 }
 
 func TestTurnEndDropsTheActionsOfTheMiddleOfATurnStillTooLarge(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.parts.Filter = plain{}
 	m.message("Touch everything.")
@@ -199,6 +207,7 @@ func TestTurnEndDropsTheActionsOfTheMiddleOfATurnStillTooLarge(t *testing.T) {
 }
 
 func TestTurnEndQueuesTheTurnWhileTheServerIsDown(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.down()
 	m.message("Why does the planner skip the beds?")
@@ -214,6 +223,7 @@ func TestTurnEndQueuesTheTurnWhileTheServerIsDown(t *testing.T) {
 }
 
 func TestTurnEndQueuesNothingWithoutATurn(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 
 	out := m.run("turn-end", m.event("Stop", nil))
@@ -224,6 +234,7 @@ func TestTurnEndQueuesNothingWithoutATurn(t *testing.T) {
 }
 
 func TestTurnEndSendsTheLastTraceOfATurnTheAgentWentOnWith(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.down()
 	m.message("Why does the planner skip the beds?")
@@ -240,6 +251,7 @@ func TestTurnEndSendsTheLastTraceOfATurnTheAgentWentOnWith(t *testing.T) {
 }
 
 func TestTurnEndGoesOnWithoutATranscriptThatReads(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	require.NoError(t, os.Mkdir(m.transcript, 0o700))
 
@@ -251,6 +263,7 @@ func TestTurnEndGoesOnWithoutATranscriptThatReads(t *testing.T) {
 }
 
 func TestTurnEndWithoutAQueueSendsNothing(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	require.NoError(t, os.WriteFile(m.home.Queue(), []byte("a file"), 0o600))
@@ -262,6 +275,7 @@ func TestTurnEndWithoutAQueueSendsNothing(t *testing.T) {
 }
 
 func TestTheSendingStopsWhenTheServerCannotBeReached(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	other := m.other()
 	other.enqueue(1, "")
@@ -294,6 +308,7 @@ func (m *machine) dumpLogs() {
 }
 
 func TestTurnEndQueuesATurnOfHugeOutputsRedactingThemOnlyOnceBound(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	filter := &widest{SecretFilter: patterns.New()}
 	m.parts.Filter = filter
@@ -313,6 +328,7 @@ func TestTurnEndQueuesATurnOfHugeOutputsRedactingThemOnlyOnceBound(t *testing.T)
 }
 
 func TestTurnEndTakesTheTimeOfItsHookForATurnWithoutTime(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.appendLine(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"role": "user", "content": "Why?"}})
 	m.appendLine(map[string]any{"type": "assistant", "uuid": "a-1", "message": map[string]any{
@@ -341,6 +357,7 @@ func (a invalidUTF8) LastTurn(ctx context.Context, event agent.Event) (agent.Tur
 }
 
 func TestTheTextsOfATurnThatAreNotUTF8AreSentValid(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.parts.Agent = invalidUTF8{m.parts.Agent}
 	m.message("Why does the planner skip the beds?")

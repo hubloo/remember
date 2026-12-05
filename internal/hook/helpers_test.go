@@ -446,9 +446,9 @@ func newMachine(t testing.TB) *machine {
 		Projects: m.projects,
 		Home:     m.home,
 		UserHome: m.userHome,
-		// Budgets far above what the tests take: a test that holds a route sets the budget it waits
-		// for.
-		Budgets: hook.Budgets{Hook: 10 * time.Second, Recap: 10 * time.Second, Recall: 10 * time.Second, Send: 10 * time.Second, End: 10 * time.Second},
+		// Budgets far above what the tests take, side by side on a busy runner: a test that holds a
+		// route sets the budget it waits for.
+		Budgets: hook.Budgets{Hook: time.Minute, Recap: time.Minute, Recall: time.Minute, Send: time.Minute, End: time.Minute},
 		Now:     func() time.Time { return now },
 		Log:     zerolog.New(m.logs),
 	}

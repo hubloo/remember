@@ -36,6 +36,7 @@ func (m *machine) enqueue(n int, message string) {
 }
 
 func TestTheQueueIsSentInBatchesOfAHundredTurns(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.enqueue(150, "Next.")
 
@@ -48,6 +49,7 @@ func TestTheQueueIsSentInBatchesOfAHundredTurns(t *testing.T) {
 }
 
 func TestTheQueueIsSentInBatchesOfFourMebibytes(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.enqueue(6, strings.Repeat("x", 900<<10))
 
@@ -62,6 +64,7 @@ func TestTheQueueIsSentInBatchesOfFourMebibytes(t *testing.T) {
 }
 
 func TestTheTurnsTheServerRefusesLeaveTheQueue(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.server.answerTurns(func(req *rememberv1.SubmitTurnsRequest) (*rememberv1.SubmitTurnsResponse, int) {
 		answer := &rememberv1.SubmitTurnsResponse{}
@@ -80,6 +83,7 @@ func TestTheTurnsTheServerRefusesLeaveTheQueue(t *testing.T) {
 }
 
 func TestTheTurnsTheServerLeftStayInTheQueue(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.enqueue(3, "")
 	m.server.answerTurns(func(req *rememberv1.SubmitTurnsRequest) (*rememberv1.SubmitTurnsResponse, int) {
@@ -93,6 +97,7 @@ func TestTheTurnsTheServerLeftStayInTheQueue(t *testing.T) {
 }
 
 func TestAQueueTheServerSettlesNothingOfIsLeftForTheNextHook(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.enqueue(2, "")
 	other := m.other()
@@ -111,6 +116,7 @@ func TestAQueueTheServerSettlesNothingOfIsLeftForTheNextHook(t *testing.T) {
 }
 
 func TestARequestRefusedWholeIsSentAgainInHalves(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.enqueue(4, "")
 	m.server.answerTurns(func(req *rememberv1.SubmitTurnsRequest) (*rememberv1.SubmitTurnsResponse, int) {
@@ -130,6 +136,7 @@ func TestARequestRefusedWholeIsSentAgainInHalves(t *testing.T) {
 }
 
 func TestATurnTheClientCannotSendLeavesTheQueueAlone(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.enqueue(3, "")
 	server := clientmocks.NewClient(t)
@@ -155,6 +162,7 @@ func TestATurnTheClientCannotSendLeavesTheQueueAlone(t *testing.T) {
 }
 
 func TestAQueueTheMachineCannotReadIsPassedOver(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	other := m.other()
 	other.enqueue(1, "")
@@ -166,6 +174,7 @@ func TestAQueueTheMachineCannotReadIsPassedOver(t *testing.T) {
 }
 
 func TestTheQueuesOtherSessionsLeftAreSentAfterThisOne(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	other := m.other()
 	other.enqueue(2, "")
@@ -178,6 +187,7 @@ func TestTheQueuesOtherSessionsLeftAreSentAfterThisOne(t *testing.T) {
 }
 
 func TestARecordThisVersionCannotReadLeavesTheQueue(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	for _, record := range []string{"", "x{}", "t{not json", "e[]"} {
 		require.NoError(t, m.queue.Append(context.Background(), session, []byte(record)))
@@ -191,6 +201,7 @@ func TestARecordThisVersionCannotReadLeavesTheQueue(t *testing.T) {
 }
 
 func TestTheSendingAtTheStartOfASessionTakesWhatTheRecapLeft(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.enqueue(1, "")
 	m.server.holdRoute("turns", true)

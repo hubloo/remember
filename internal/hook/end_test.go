@@ -14,6 +14,7 @@ import (
 )
 
 func TestSessionEndEndsTheSessionWithItsTurns(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	m.answer("Because they have no crop.")
@@ -37,6 +38,7 @@ func TestSessionEndEndsTheSessionWithItsTurns(t *testing.T) {
 }
 
 func TestSessionEndCountsTheTurnsOfTheTranscriptWithoutState(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	m.answer("Because they have no crop.")
@@ -50,6 +52,7 @@ func TestSessionEndCountsTheTurnsOfTheTranscriptWithoutState(t *testing.T) {
 }
 
 func TestSessionEndOfASessionWithoutTurnsTellsNothing(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.start()
 
@@ -63,6 +66,7 @@ func TestSessionEndOfASessionWithoutTurnsTellsNothing(t *testing.T) {
 }
 
 func TestTheEndOfASessionReachesTheServerAfterItsTurns(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.down()
 	m.message("Why does the planner skip the beds?")
@@ -81,6 +85,7 @@ func TestTheEndOfASessionReachesTheServerAfterItsTurns(t *testing.T) {
 }
 
 func TestTheEndOfASessionWaitsForTheTurnsBeforeIt(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	m.server.answerTurns(func(*rememberv1.SubmitTurnsRequest) (*rememberv1.SubmitTurnsResponse, int) {
@@ -95,6 +100,7 @@ func TestTheEndOfASessionWaitsForTheTurnsBeforeIt(t *testing.T) {
 }
 
 func TestAnEndTheServerRefusesLeavesTheQueue(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	m.answer("Because they have no crop.")
@@ -106,6 +112,7 @@ func TestAnEndTheServerRefusesLeavesTheQueue(t *testing.T) {
 }
 
 func TestAnEndTheServerFailsStaysInTheQueue(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	m.answer("Because they have no crop.")
@@ -117,6 +124,7 @@ func TestAnEndTheServerFailsStaysInTheQueue(t *testing.T) {
 }
 
 func TestSessionEndCountsTheTurnsOfItsStateWithoutATranscriptThatReads(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	m.lines.Reset()
@@ -129,6 +137,7 @@ func TestSessionEndCountsTheTurnsOfItsStateWithoutATranscriptThatReads(t *testin
 }
 
 func TestSessionEndWithoutAQueueTellsNothing(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("Why does the planner skip the beds?")
 	require.NoError(t, os.MkdirAll(m.home.ClientDir(), 0o700))

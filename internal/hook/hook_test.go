@@ -30,6 +30,7 @@ func (m *machine) lastLine() map[string]any {
 }
 
 func TestAHookOfAnUnknownMomentDoesNothing(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 
 	out := m.run("lunch", m.event("SessionStart", nil))
@@ -40,6 +41,7 @@ func TestAHookOfAnUnknownMomentDoesNothing(t *testing.T) {
 }
 
 func TestAHookWhoseInputDoesNotReadDoesNothing(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	var out bytes.Buffer
 
@@ -51,6 +53,7 @@ func TestAHookWhoseInputDoesNotReadDoesNothing(t *testing.T) {
 }
 
 func TestAHookOfAnotherEventIsSkipped(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 
 	out := m.run(agent.MomentSessionStart, m.event("Stop", nil))
@@ -61,6 +64,7 @@ func TestAHookOfAnotherEventIsSkipped(t *testing.T) {
 }
 
 func TestAHookOfASessionWithoutAValidIDDoesNothing(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.session = "../../escape"
 
@@ -70,6 +74,7 @@ func TestAHookOfASessionWithoutAValidIDDoesNothing(t *testing.T) {
 }
 
 func TestAHookThatPanicsDoesNotFailTheAgent(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	a := mocks.NewAgent(t)
 	a.EXPECT().Parse(mock.Anything, agent.MomentSessionStart, mock.Anything).Panic("a bug")
@@ -80,6 +85,7 @@ func TestAHookThatPanicsDoesNotFailTheAgent(t *testing.T) {
 }
 
 func TestAHookLogsNothingTheSessionHolds(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.server.answerRecap(&rememberv1.GetRecapResponse{Text: "# Memory\n- The beds rotate yearly.  #12\n", BuiltAt: timestamppb.New(now)})
 	m.server.answerRecall(1, ready)
@@ -104,6 +110,7 @@ func TestAHookLogsNothingTheSessionHolds(t *testing.T) {
 }
 
 func TestTheProjectOfASessionIsToldOncePerFolder(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.start()
 	m.message("Why does the planner skip the beds?")
@@ -117,6 +124,7 @@ func TestTheProjectOfASessionIsToldOncePerFolder(t *testing.T) {
 }
 
 func TestASessionWhoseProjectCannotBeToldIsInNone(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.projects.err = errors.New("git failed")
 	m.projects.p = project.Project{}
@@ -128,6 +136,7 @@ func TestASessionWhoseProjectCannotBeToldIsInNone(t *testing.T) {
 }
 
 func TestAProjectNamedInBytesThatAreNotUTF8IsAskedForValid(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.projects.p = project.Project{Key: "folder:go\xff", Name: "go\xff"}
 
@@ -138,6 +147,7 @@ func TestAProjectNamedInBytesThatAreNotUTF8IsAskedForValid(t *testing.T) {
 }
 
 func TestAHookGoesOnWithoutTheStateOfItsSession(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	require.NoError(t, os.MkdirAll(m.home.ClientDir(), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(m.home.ClientDir(), "sessions"), []byte("a file"), 0o600))

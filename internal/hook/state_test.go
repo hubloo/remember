@@ -32,6 +32,7 @@ func writeFile(t *testing.T, path string) {
 }
 
 func TestSessionStartForgetsTheStatesLeftForAWeek(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	states := m.weekLater()
 	old := filepath.Join(states, otherSession+".json")
@@ -59,6 +60,7 @@ func TestSessionStartForgetsTheStatesLeftForAWeek(t *testing.T) {
 }
 
 func TestSessionStartForgetsAHundredStatesAtMost(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	states := m.weekLater()
 	for i := range 150 {
@@ -85,6 +87,7 @@ func TestSessionStartForgetsNoStateOfAnotherUser(t *testing.T) {
 }
 
 func TestSessionStartGoesOnWhenTheStatesCannotBeForgotten(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	states := m.weekLater()
 	writeFile(t, filepath.Join(states, otherSession+".json"))
