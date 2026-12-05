@@ -11,15 +11,17 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/hubloo/remember/internal/config"
+	"github.com/hubloo/remember/internal/recap"
 	"github.com/hubloo/remember/internal/transport"
 )
 
 // People is the people domain as the server assembles it: the pairing and the directory of the
-// administration, and the machines of the transports.
+// administration, the machines of the transports, and the names of the machines the recap shows.
 type People interface {
 	Pairing
 	Directory
 	transport.Machines
+	recap.Machines
 	// EnsureOwner makes the owner, a person named after the account of the server, and the server's
 	// own machine, unless the server made them already: the server calls it as it starts, once its
 	// database is migrated. Until then, Local answers ErrNoOwner.
