@@ -116,6 +116,9 @@ var rules = []rule{
 	// only a random body is a key.
 	format("openai key", `\bsk-(?:proj-|svcacct-|admin-)?([A-Za-z0-9_-]{20,})`, 0,
 		func(subs []string) bool { return random(subs[1]) }),
+	// The tokens of a bot, a user, an app, a workspace, a refresh (xoxe-, and xoxe. before the token
+	// it refreshes), and the tokens of an app.
+	format("slack token", `\b(?:(?:xoxe\.)?xox[abeoprs]-[A-Za-z0-9-]{10,}|xapp-[0-9]-[A-Za-z0-9-]{10,})`, 0, nil),
 }
 
 // random reports whether s mixes digits, upper and lower case letters, as a random string of some
