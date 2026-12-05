@@ -1,6 +1,7 @@
-// Command remember is a shared memory for coding agents, on every machine: `remember version`
-// prints its version, its commit and the Go that built it, and `remember doctor` says what is
-// wrong with it on this machine, and how to fix it.
+// Command remember is a shared memory for coding agents, on every machine: `remember serve` is its
+// server, which `remember install` starts with the session of its account; `remember doctor` says
+// what is wrong with it on this machine, and how to fix it; `remember version` prints its version,
+// its commit and the Go that built it.
 package main
 
 import (
@@ -9,9 +10,9 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/spf13/cobra"
 	"go.uber.org/fx"
 
+	"github.com/hubloo/remember/internal/app"
 	"github.com/hubloo/remember/internal/autostart"
 	"github.com/hubloo/remember/internal/autostart/launchagent"
 	"github.com/hubloo/remember/internal/config"
@@ -29,13 +30,12 @@ func main() {
 	program := cli.Program{
 		Name:  "remember",
 		Short: "A shared memory for your coding agents, on every machine",
-		Commands: []*cobra.Command{
+		Commands: append(app.Commands(),
 			doctor.Command(
 				autostart.Module, launchagent.Module,
 				fx.Provide(func(home config.Home) keystore.KeyStore { return keystorefile.NewReadOnly(home.ClientDir()) }),
 				doctorclaudecode.Module, doctoronnx.Module, doctorsqlite.Module,
-			),
-		},
+			)),
 	}
 	code := program.Execute(ctx, os.Args[1:], os.Stdout, os.Stderr)
 	stop()
