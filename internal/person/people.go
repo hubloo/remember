@@ -14,15 +14,11 @@ import (
 	"github.com/hubloo/remember/internal/transport"
 )
 
-// People is the people domain as the server assembles it: the pairing of the administration.
+// People is the people domain as the server assembles it: the pairing of the administration, and
+// the machines of the transports.
 type People interface {
 	Pairing
-	// Local returns the server's own machine and its owner, the person the server makes for its
-	// account at its first start, as the transports ask for it (transport.Machines).
-	Local(ctx context.Context) (transport.Machine, error)
-	// PairingPending tells whether a pairing code waits to be used, as the transports ask for it
-	// (transport.Machines).
-	PairingPending(ctx context.Context) (bool, error)
+	transport.Machines
 	// EnsureOwner makes the owner, a person named after the account of the server, and the server's
 	// own machine, unless the server made them already: the server calls it as it starts, once its
 	// database is migrated. Until then, Local answers ErrNoOwner.
