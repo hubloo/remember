@@ -89,12 +89,16 @@ func TestBudgetsTakeTheirDefaults(t *testing.T) {
 
 	assert.Equal(t, DefaultInputBudget, budgets.input())
 	assert.Equal(t, DefaultOutputBudget, budgets.output())
+	assert.Equal(t, DefaultMessageBudget, budgets.message())
+	assert.Equal(t, DefaultAnswerBudget, budgets.answer())
 	assert.Equal(t, DefaultInputBudget, Budgets{Input: -1}.input())
 }
 
 func TestBudgetsKeepTheirSizes(t *testing.T) {
-	budgets := Budgets{Input: 100, Output: 300}
+	budgets := Budgets{Input: 100, Output: 300, Message: 500, Answer: 700}
 
 	assert.Equal(t, 100, budgets.input())
 	assert.Equal(t, 300, budgets.output())
+	assert.Equal(t, 500, budgets.message())
+	assert.Equal(t, 700, budgets.answer())
 }

@@ -257,6 +257,45 @@ func RunSecretFilter(t *testing.T, newFilter func(t *testing.T) capture.SecretFi
 		}
 	})
 
+	t.Run("keeps only the paths of the input of a tool on a .env file", func(t *testing.T) {
+		cleaner := capture.NewCleaner(newFilter(t), capture.Budgets{})
+		marker := `"` + capture.Marker("secret file") + `"`
+		for _, c := range []struct{ input, want string }{
+			{`{"file_path":"/app/.env","content":"API_KEY=f4k3"}`, `{"file_path":"/app/.env","content":` + marker + `}`},
+			{
+				`{"file_path":"/app/.env.local","old_string":"A=1","new_string":"A=2"}`,
+				`{"file_path":"/app/.env.local","old_string":` + marker + `,"new_string":` + marker + `}`,
+			},
+			{
+				`{"file_path":"/app/.env","edits":[{"old_string":"A=1","new_string":"A=2"}]}`,
+				`{"file_path":"/app/.env","edits":` + marker + `}`,
+			},
+			{
+				`{"notebook_path":"/app/.env.ipynb","new_source":"API_KEY=f4k3"}`,
+				`{"notebook_path":"/app/.env.ipynb","new_source":` + marker + `}`,
+			},
+			{
+				`{"pattern":"API_KEY","glob":".env*","path":"/app"}`,
+				`{"pattern":` + marker + `,"glob":` + marker + `,"path":"/app"}`,
+			},
+			{`{"command":"cat .env.local"}`, `{"command":` + marker + `}`},
+		} {
+			input, output := cleaner.Action(c.input, "API_KEY=f4k3")
+
+			assert.JSONEq(t, c.want, input, c.input)
+			assert.Equal(t, capture.DroppedOutput, output, c.input)
+		}
+	})
+
+	t.Run("replaces whole the input of a tool on a .env file that is no JSON object", func(t *testing.T) {
+		cleaner := capture.NewCleaner(newFilter(t), capture.Budgets{})
+
+		input, output := cleaner.Action("cat .env.local", "API_KEY=f4k3")
+
+		assert.Equal(t, capture.Marker("secret file"), input)
+		assert.Equal(t, capture.DroppedOutput, output)
+	})
+
 	t.Run("finds no secret file in the input of a tool on other files", func(t *testing.T) {
 		filter := newFilter(t)
 		for _, input := range []string{

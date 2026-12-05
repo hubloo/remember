@@ -1,0 +1,108 @@
+package capture_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/hubloo/remember/internal/capture"
+)
+
+// fakeFilter redacts the word s3cret, as a secret of the family fake, and finds a secret file in
+// an input that names .env.
+type fakeFilter struct{}
+
+func (fakeFilter) Redact(text string) string {
+	return strings.ReplaceAll(text, "s3cret", capture.Marker("fake"))
+}
+
+func (fakeFilter) NamesSecretFile(input string) bool {
+	return strings.Contains(input, ".env")
+}
+
+func TestActionRedactsTheInputAndTheOutput(t *testing.T) {
+	cleaner := capture.NewCleaner(fakeFilter{}, capture.Budgets{})
+
+	input, output := cleaner.Action(`{"command":"login s3cret"}`, "token s3cret saved")
+
+	assert.JSONEq(t, `{"command":"login [redacted fake]"}`, input)
+	assert.Equal(t, "token [redacted fake] saved", output)
+}
+
+func TestActionTrimsTheInputAndTheOutputToTheirBudgets(t *testing.T) {
+	cleaner := capture.NewCleaner(fakeFilter{}, capture.Budgets{Input: 100, Output: 200})
+	long := strings.Repeat("x", 1000)
+
+	input, output := cleaner.Action(long, long)
+
+	assert.LessOrEqual(t, len(input), 100)
+	assert.Greater(t, len(input), 64)
+	assert.LessOrEqual(t, len(output), 200)
+	assert.Greater(t, len(output), 164)
+}
+
+func TestActionKeepsOnlyThePathsOfAnInputOnASecretFile(t *testing.T) {
+	cleaner := capture.NewCleaner(fakeFilter{}, capture.Budgets{})
+	for _, c := range []struct{ tool, input, want string }{
+		{"Read", `{"file_path":"/app/.env","offset":10}`, `{"file_path":"/app/.env","offset":"[redacted secret file]"}`},
+		{
+			"Write", `{"file_path":"/app/.env","content":"API_KEY=f4k3"}`,
+			`{"file_path":"/app/.env","content":"[redacted secret file]"}`,
+		},
+		{
+			"Edit", `{"file_path":"/app/.env.local","old_string":"A=1","new_string":"A=2","replace_all":false}`,
+			`{"file_path":"/app/.env.local","old_string":"[redacted secret file]","new_string":"[redacted secret file]",` +
+				`"replace_all":"[redacted secret file]"}`,
+		},
+		{
+			"MultiEdit", `{"file_path":"/app/.env","edits":[{"old_string":"A=1","new_string":"A=2"}]}`,
+			`{"file_path":"/app/.env","edits":"[redacted secret file]"}`,
+		},
+		{
+			"NotebookEdit", `{"notebook_path":"/app/.env.ipynb","cell_id":"a1","new_source":"API_KEY=f4k3"}`,
+			`{"notebook_path":"/app/.env.ipynb","cell_id":"[redacted secret file]","new_source":"[redacted secret file]"}`,
+		},
+		{
+			"Grep", `{"pattern":"API_KEY=\\w+","glob":".env*","path":"/app","output_mode":"content"}`,
+			`{"pattern":"[redacted secret file]","glob":"[redacted secret file]","path":"/app","output_mode":"[redacted secret file]"}`,
+		},
+		{"Bash", `{"command":"cat .env","description":"Show the settings"}`, `{"command":"[redacted secret file]","description":"[redacted secret file]"}`},
+	} {
+		input, output := cleaner.Action(c.input, "API_KEY=f4k3")
+
+		assert.JSONEq(t, c.want, input, c.tool)
+		assert.Equal(t, capture.DroppedOutput, output, c.tool)
+	}
+}
+
+func TestActionReplacesWholeAnInputOnASecretFileThatIsNoObject(t *testing.T) {
+	cleaner := capture.NewCleaner(fakeFilter{}, capture.Budgets{})
+	for _, input := range []string{"cat .env", `["cat", ".env"]`, `"cat .env"`, `{"command":"cat .env"`} {
+		cleaned, output := cleaner.Action(input, "API_KEY=f4k3")
+
+		assert.Equal(t, capture.Marker("secret file"), cleaned, input)
+		assert.Equal(t, capture.DroppedOutput, output, input)
+	}
+}
+
+func TestMessageAndAnswerAreRedactedAndTrimmed(t *testing.T) {
+	cleaner := capture.NewCleaner(fakeFilter{}, capture.Budgets{Message: 100, Answer: 200})
+	long := strings.Repeat("x", 1000)
+
+	assert.Equal(t, "my [redacted fake]", cleaner.Message("my s3cret"))
+	assert.Equal(t, "the [redacted fake]", cleaner.Answer("the s3cret"))
+	assert.LessOrEqual(t, len(cleaner.Message(long)), 100)
+	assert.LessOrEqual(t, len(cleaner.Answer(long)), 200)
+	assert.Greater(t, len(cleaner.Answer(long)), 100)
+}
+
+func TestMessageAndAnswerTakeTheirDefaultBudgets(t *testing.T) {
+	cleaner := capture.NewCleaner(fakeFilter{}, capture.Budgets{})
+	long := strings.Repeat("x", 4*capture.DefaultMessageBudget)
+
+	assert.LessOrEqual(t, len(cleaner.Message(long)), capture.DefaultMessageBudget)
+	assert.Greater(t, len(cleaner.Message(long)), capture.DefaultMessageBudget-64)
+	assert.LessOrEqual(t, len(cleaner.Answer(long)), capture.DefaultAnswerBudget)
+	assert.Greater(t, len(cleaner.Answer(long)), capture.DefaultAnswerBudget-64)
+}
