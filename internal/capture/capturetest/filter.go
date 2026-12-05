@@ -45,6 +45,7 @@ func secrets() []secret {
 	huggingFace := "hf_" + strings.Repeat("FakeHug", 5)
 	gitlab := "glpat-" + strings.Repeat("F4ke", 5)
 	npm := "npm_" + strings.Repeat("Fak3", 9)
+	pairing := "remember1:" + strings.Repeat("Fak3-c0de_", 8)
 	symbols := "xK9&mP2q"
 	parentheses := "Tr0ub4dor(3)x"
 	return []secret{
@@ -66,6 +67,7 @@ func secrets() []secret {
 		{"password", symbols, "DB_PASSWORD=" + symbols + " ./migrate"},
 		{"password", parentheses, "export PASSWORD=" + parentheses},
 		{"npm token", npm, "//registry.npmjs.org/:_authToken=" + npm},
+		{"pairing code", pairing, "remember join " + pairing},
 		{"gitlab token", gitlab, "git clone https://oauth2:" + gitlab + "@gitlab.com/group/app.git"},
 		{"hugging face token", huggingFace, "huggingface-cli login --token " + huggingFace},
 		{"webhook secret", webhookSecret, "Ready! Your webhook signing secret is " + webhookSecret},
