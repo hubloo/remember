@@ -1,0 +1,289 @@
+package journal_test
+
+import (
+	"encoding/json"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/hubloo/remember/internal/journal"
+	"github.com/hubloo/remember/internal/model"
+	"github.com/hubloo/remember/internal/project"
+	"github.com/hubloo/remember/internal/records"
+	"github.com/hubloo/remember/internal/search"
+	"github.com/hubloo/remember/internal/store"
+)
+
+// change is the answer of the journal writer for the turn of turnTrace: one file it touched twice,
+// one it did not touch, and spaces to collapse.
+const change = `{"genre": "change", "line": "Made  ServeMux match the longest pattern\nin src/net/http/server.go.",
+	"why": "A handler answered the requests of another pattern.",
+	"files": ["src/net/http/server.go", "/etc/hosts", "src/net/http/server.go"]}`
+
+// input is the input of the journal writer prompt, as the model reads it.
+type input struct {
+	Project         string `json:"project"`
+	PreviousMessage string `json:"previous_message"`
+	Message         string `json:"message"`
+	Actions         []struct {
+		Tool   string `json:"tool"`
+		Input  string `json:"input"`
+		Output string `json:"output"`
+		Failed bool   `json:"failed"`
+	} `json:"actions"`
+	Answer       string   `json:"answer"`
+	FilesTouched []string `json:"files_touched"`
+}
+
+func readInput(t *testing.T, req model.Request) input {
+	t.Helper()
+	dec := json.NewDecoder(strings.NewReader(req.Prompt))
+	dec.DisallowUnknownFields()
+	var in input
+	require.NoError(t, dec.Decode(&in), "the prompt is the JSON of the turn")
+	return in
+}
+
+func TestWriteWritesTheEntryOfATurnAndItsDocumentAndDeletesItsTrace(t *testing.T) {
+	h := newHarness(t)
+	h.model.answer = change
+	tr := turnTrace(session, 3)
+	id := h.add(t, h.owner, 7, tr)
+
+	require.NoError(t, h.writer(t).Write(t.Context(), h.owner, id))
+
+	entries := h.written(t, h.owner, session)
+	require.Len(t, entries, 1)
+	e := entries[0]
+	assert.NotZero(t, e.ID)
+	assert.Equal(t, journal.Entry{
+		ID:        e.ID,
+		Session:   session,
+		Turn:      3,
+		Machine:   7,
+		Project:   golang,
+		Genre:     records.GenreChange,
+		Line:      "Made ServeMux match the longest pattern in src/net/http/server.go.",
+		Why:       "A handler answered the requests of another pattern.",
+		Files:     []string{"src/net/http/server.go"},
+		CreatedAt: tr.EndedAt,
+	}, e)
+	d, ok := h.documents.get(e.ID)
+	require.True(t, ok, "the entry has its document")
+	assert.Equal(t, h.owner, d.person)
+	assert.Equal(t, search.Document{
+		ID:           e.ID,
+		Kind:         store.KindJournalEntry,
+		Project:      golang.Key,
+		Organization: golang.Organization,
+		Session:      session,
+		CreatedAt:    tr.EndedAt,
+		Text:         e.Line + "\n" + e.Why + "\nsrc/net/http/server.go",
+		FirstLine:    e.Line,
+		Live:         true,
+	}, d.Document)
+	_, pending := h.pending(t, h.owner, id)
+	assert.False(t, pending, "the trace is deleted")
+}
+
+func TestWriteAsksTheStrongModelWithTheJournalWriterPromptAndTheTurn(t *testing.T) {
+	h := newHarness(t)
+	h.model.answer = change
+	tr := turnTrace(session, 1)
+	tr.Actions[1].Input = "<script> & </script>"
+	id := h.add(t, h.owner, 7, tr)
+
+	require.NoError(t, h.writer(t).Write(t.Context(), h.owner, id))
+
+	asked := h.model.asked()
+	require.Len(t, asked, 1)
+	req := asked[0]
+	assert.Contains(t, req.System, `"journal writer"`)
+	assert.Contains(t, req.System, "Write in English, whatever the language of the session.")
+	assert.Contains(t, req.System, "Never write a secret")
+	assert.Contains(t, req.System, "Reformulate what the user said; never copy it.")
+	assert.Contains(t, req.System, "25 words at most")
+	assert.Positive(t, req.MaxOutputTokens)
+	var schema struct {
+		Properties map[string]struct {
+			Enum []string `json:"enum"`
+		} `json:"properties"`
+		AdditionalProperties bool `json:"additionalProperties"`
+	}
+	require.NoError(t, json.Unmarshal(req.Schema, &schema))
+	assert.ElementsMatch(t, []string{"trivial", "genre", "line", "why", "files"}, slices.Collect(maps.Keys(schema.Properties)))
+	assert.Equal(t, []string{"change", "correction", "failure", "research", "decision"}, schema.Properties["genre"].Enum)
+	assert.False(t, schema.AdditionalProperties)
+	in := readInput(t, req)
+	assert.Equal(t, golang.Key, in.Project)
+	assert.Equal(t, tr.UserMessage, in.Message)
+	assert.Equal(t, tr.PreviousMessage, in.PreviousMessage)
+	assert.Equal(t, tr.Answer, in.Answer)
+	assert.Equal(t, tr.FilesTouched, in.FilesTouched)
+	var actions []journal.Action
+	for _, a := range in.Actions {
+		actions = append(actions, journal.Action{Tool: a.Tool, Input: a.Input, Output: a.Output, Failed: a.Failed})
+	}
+	assert.Equal(t, tr.Actions, actions)
+	assert.Contains(t, req.Prompt, "<script> & </script>", "the prompt reads as the turn was written")
+}
+
+func TestWriteGivesTheModelNothingButItsTurn(t *testing.T) {
+	h := newHarness(t)
+	h.model.answer = `{"trivial": true}`
+	mine := turnTrace(session, 1)
+	mine.UserMessage = "Rename the handler of the mux."
+	earlier := turnTrace(session, 2)
+	earlier.UserMessage = "Another turn of the same session."
+	earlier.Answer = "An answer of another turn."
+	theirs := turnTrace(session, 1)
+	theirs.UserMessage = "A message of another person."
+	theirs.Answer = "An answer of another person."
+	theirs.Actions = []journal.Action{{Tool: "Bash", Input: "cat their-notes.txt", Output: "their notes"}}
+	theirs.FilesTouched = []string{"their-notes.txt"}
+	theirs.Project.Key = "github.com/golang/tools"
+	id := h.add(t, h.owner, 7, mine)
+	h.add(t, h.owner, 7, earlier)
+	h.add(t, h.other, 9, theirs)
+
+	require.NoError(t, h.writer(t).Write(t.Context(), h.owner, id))
+
+	asked := h.model.asked()
+	require.Len(t, asked, 1)
+	for _, foreign := range []string{
+		earlier.UserMessage, earlier.Answer,
+		theirs.UserMessage, theirs.Answer, "their-notes.txt", "their notes", theirs.Project.Key,
+	} {
+		assert.NotContains(t, asked[0].Prompt, foreign)
+		assert.NotContains(t, asked[0].System, foreign)
+	}
+	assert.Contains(t, asked[0].Prompt, mine.UserMessage)
+}
+
+func TestWriteOfATrivialTurnOnlyDeletesItsTrace(t *testing.T) {
+	h := newHarness(t)
+	h.model.answer = `{"trivial": true}`
+	id := h.add(t, h.owner, 7, turnTrace(session, 1))
+
+	require.NoError(t, h.writer(t).Write(t.Context(), h.owner, id))
+
+	assert.Empty(t, h.written(t, h.owner, session))
+	assert.Zero(t, h.documents.count())
+	_, pending := h.pending(t, h.owner, id)
+	assert.False(t, pending)
+}
+
+func TestWriteOfATurnOutsideAnyProjectWritesAnEntryOutsideAnyProject(t *testing.T) {
+	h := newHarness(t)
+	h.model.answer = `{"genre": "research", "line": "Listed the dotfiles.", "why": "To clean the home folder."}`
+	tr := turnTrace(session, 1)
+	tr.Project, tr.FilesTouched = project.Project{}, nil
+	id := h.add(t, h.owner, 7, tr)
+
+	require.NoError(t, h.writer(t).Write(t.Context(), h.owner, id))
+
+	entries := h.written(t, h.owner, session)
+	require.Len(t, entries, 1)
+	assert.True(t, entries[0].Project.IsZero())
+	assert.Nil(t, entries[0].Files)
+	assert.Empty(t, readInput(t, h.model.asked()[0]).Project)
+}
+
+func TestWriteFailsOnAnAnswerOffItsSchemaAndKeepsTheTrace(t *testing.T) {
+	for name, answer := range map[string]string{
+		"not JSON":          `The turn changed the mux.`,
+		"a list":            `[{"trivial": true}]`,
+		"null":              `null`,
+		"an unknown field":  `{"genre": "change", "line": "Changed the mux.", "why": "It was wrong.", "files": [], "secret": "x"}`,
+		"followed by more":  `{"trivial": true} {"trivial": true}`,
+		"not trivial alone": `{"trivial": false}`,
+		"an unknown genre":  `{"genre": "refactor", "line": "Changed the mux.", "why": "It was wrong."}`,
+		"no line":           `{"genre": "change", "line": "  ", "why": "It was wrong."}`,
+		"no why":            `{"genre": "change", "line": "Changed the mux."}`,
+		"a wrong type":      `{"genre": "change", "line": 3, "why": "It was wrong."}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.model.answer = answer
+			id := h.add(t, h.owner, 7, turnTrace(session, 1))
+
+			err := h.writer(t).Write(t.Context(), h.owner, id)
+
+			require.ErrorIs(t, err, model.ErrFailed)
+			for _, held := range []string{"mux", "refactor", "secret", "wrong"} {
+				assert.NotContains(t, err.Error(), held, "the error says nothing of the answer")
+			}
+			assert.Empty(t, h.written(t, h.owner, session))
+			assert.Zero(t, h.documents.count())
+			_, pending := h.pending(t, h.owner, id)
+			assert.True(t, pending)
+		})
+	}
+}
+
+func TestWriteFailsWithTheModelAndKeepsTheTrace(t *testing.T) {
+	for _, failure := range []error{model.ErrUnavailable, model.ErrFailed, model.ErrTimeout, model.ErrRefused, model.ErrTruncated} {
+		h := newHarness(t)
+		h.model.err = failure
+		id := h.add(t, h.owner, 7, turnTrace(session, 1))
+
+		err := h.writer(t).Write(t.Context(), h.owner, id)
+
+		require.ErrorIs(t, err, failure)
+		_, pending := h.pending(t, h.owner, id)
+		assert.True(t, pending, "%v", failure)
+	}
+}
+
+func TestWriteFindsNoTraceThePersonDoesNotHold(t *testing.T) {
+	h := newHarness(t)
+	h.model.answer = change
+	id := h.add(t, h.owner, 7, turnTrace(session, 1))
+	w := h.writer(t)
+
+	require.ErrorIs(t, w.Write(t.Context(), h.other, id), journal.ErrTraceNotFound)
+	require.ErrorIs(t, w.Write(t.Context(), h.owner, id+1), journal.ErrTraceNotFound)
+
+	assert.Empty(t, h.model.asked(), "the model is not asked for a trace not found")
+	_, pending := h.pending(t, h.owner, id)
+	assert.True(t, pending)
+}
+
+func TestWriteWritesNothingForATraceAnotherRunWroteMeanwhile(t *testing.T) {
+	h := newHarness(t)
+	h.model.answer = change
+	id := h.add(t, h.owner, 7, turnTrace(session, 1))
+	h.model.during = func() { h.deleteTrace(t, h.owner, id) }
+
+	err := h.writer(t).Write(t.Context(), h.owner, id)
+
+	require.ErrorIs(t, err, journal.ErrTraceNotFound)
+	assert.Empty(t, h.written(t, h.owner, session))
+	assert.Zero(t, h.documents.count())
+}
+
+func TestWriteUndoesTheEntryWhenItsDocumentCannotBeWritten(t *testing.T) {
+	h := newHarness(t)
+	h.model.answer = change
+	h.documents.err = errFailure
+	id := h.add(t, h.owner, 7, turnTrace(session, 1))
+
+	err := h.writer(t).Write(t.Context(), h.owner, id)
+
+	require.ErrorIs(t, err, errFailure)
+	assert.Empty(t, h.written(t, h.owner, session), "the entry is undone with its unit of work")
+	_, pending := h.pending(t, h.owner, id)
+	assert.True(t, pending)
+}
+
+func TestNewWriterNeedsTheStrongModel(t *testing.T) {
+	h := newHarness(t)
+
+	_, err := journal.NewWriter(h.store, h.traces, h.entries, h.documentsRepository(), registry{})
+
+	require.ErrorIs(t, err, model.ErrUnknownRole)
+}
