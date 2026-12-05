@@ -193,6 +193,13 @@ func TestRedactSecretsNamedWithoutASeparator(t *testing.T) {
 		{"a token of vault", "Key                  Value\n---                  -----\ntoken                " + vault + "\ntoken_accessor       abc\n", vault},
 		{"a variable of fish", "set -gx DB_PASSWORD hunter", "hunter"},
 		{"a qualifier of tests in fish", "set -gx DB_PASSWORD_TEST hunter", "hunter"},
+		{"a quoted variable of fish", `set -gx DB_PASSWORD "Hunt3r!x"`, "Hunt3r!x"},
+		{"a single quoted variable of fish", "set -Ux OPENAI_API_KEY 'Zx9kQ2mPwL7rT4vBn8'", "Zx9kQ2mPwL7rT4vBn8"},
+		{"an env of a dockerfile", "ENV DB_PASSWORD hunterpass", "hunterpass"},
+		{"a variable of csh", "setenv DB_PASSWORD hunterpass", "hunterpass"},
+		{"a token pnpm keeps", "pnpm config set //registry.example.com/:_authToken NpmAuthValue", "NpmAuthValue"},
+		{"a token yarn keeps", "yarn config set //registry.example.com/:_authToken NpmAuthValue", "NpmAuthValue"},
+		{"the password of redis", "requirepass foobaredpass", "foobaredpass"},
 		{"a name of camel case in fish", "set -gx dbPasswordCache hunter", "hunter"},
 		{"a name of camel case on a line of a netrc", "machine api.example.com login someone dbPasswordCache hunterpass", "hunterpass"},
 		{"a qualifier of tests in a table", "API_KEY_TEST        x9fakeKeyValue", "x9fakeKeyValue"},
@@ -202,6 +209,9 @@ func TestRedactSecretsNamedWithoutASeparator(t *testing.T) {
 	})
 	runRedacts(t, []redacts{
 		{"prose without a secret", "Rotate the token every month.", "Rotate the token every month."},
+		{"a bang that ends a password", "my db password is Hunt3r!", "my db password is [redacted password]"},
+		{"a dot that ends a password", "set -gx DB_PASSWORD hunter2.", "set -gx DB_PASSWORD [redacted password]"},
+		{"a quoted word in prose", `the token "hunter" is weak`, `the token "hunter" is weak`},
 		{"a column of sql", "api_token VARCHAR(64) NOT NULL,", "api_token VARCHAR(64) NOT NULL,"},
 		{"a parameter of go", "func New(token *oauth2.Token, secret []byte) *Client", "func New(token *oauth2.Token, secret []byte) *Client"},
 		{"a test", "--- PASS: TestRefreshToken (0.01s)", "--- PASS: TestRefreshToken (0.01s)"},
