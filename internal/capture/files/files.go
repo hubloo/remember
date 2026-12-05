@@ -91,10 +91,6 @@ func (f *files) Pending(ctx context.Context, session string) (capture.Batch, err
 	return batch, nil
 }
 
-func (f *files) Confirm(context.Context, capture.Batch, int) error {
-	return nil
-}
-
 func (f *files) Sessions(context.Context) ([]string, error) {
 	return nil, nil
 }
