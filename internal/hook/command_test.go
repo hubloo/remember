@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -129,6 +130,34 @@ func TestTheCommandDoesNotFailTheAgentWhenItPanics(t *testing.T) {
 	data, err := os.ReadFile(m.home.HooksLog())
 	require.NoError(t, err)
 	assert.Contains(t, string(data), "hook failed")
+}
+
+func TestTheCommandChecksTheVersionOfTheServerOnceAnHour(t *testing.T) {
+	m := newCommandMachine(t)
+	m.message("Why does the planner skip the beds?")
+	m.server.answerRecall(1, &rememberv1.GetRecallResponse{State: rememberv1.RecallState_RECALL_STATE_PENDING})
+	before := m.server.versionsAsked()
+
+	for range 3 {
+		_, err := m.command(m.event("PostToolBatch", nil), "action")
+		require.NoError(t, err)
+	}
+
+	assert.Len(t, m.server.asked(), 3)
+	assert.Equal(t, before+1, m.server.versionsAsked(), "the hooks after the first keep its check")
+	path := filepath.Join(m.home.ClientDir(), "version.json")
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	old := map[string]any{"server": "socket", "api": "v1", "checked_at": time.Now().Add(-61 * time.Minute)}
+	data, err := json.Marshal(old)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, data, 0o600))
+
+	_, err = m.command(m.event("PostToolBatch", nil), "action")
+
+	require.NoError(t, err)
+	assert.Equal(t, before+2, m.server.versionsAsked(), "a check an hour old stands no more")
 }
 
 func TestTheCommandDoesNothingWithAHomeItRefuses(t *testing.T) {

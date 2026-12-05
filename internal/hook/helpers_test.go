@@ -75,6 +75,7 @@ type server struct {
 	// fail, when set, is the status of the error the routes it names answer.
 	fail map[string]int
 
+	versions     int
 	recapAsked   []*rememberv1.GetRecapRequest
 	started      []*rememberv1.StartRecallRequest
 	recallsAsked []uint32
@@ -94,6 +95,9 @@ func newServer() *server {
 func (s *server) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/version", func(w http.ResponseWriter, _ *http.Request) {
+		s.mu.Lock()
+		s.versions++
+		s.mu.Unlock()
 		write(w, http.StatusOK, &rememberv1.GetVersionResponse{Version: "v0.0.0", ApiVersions: []string{"v1"}})
 	})
 	mux.HandleFunc("GET /v1/recap", func(w http.ResponseWriter, r *http.Request) {
@@ -174,6 +178,13 @@ func (s *server) handler() http.Handler {
 		write(w, http.StatusOK, &rememberv1.EndSessionResponse{})
 	})
 	return mux
+}
+
+// versionsAsked returns how many times the server was asked its version.
+func (s *server) versionsAsked() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.versions
 }
 
 // codes are the codes of the errors of the server by their status.
