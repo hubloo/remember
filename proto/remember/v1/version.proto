@@ -6,9 +6,10 @@ import "google/api/annotations.proto";
 
 // VersionService tells which Remember the server is and which versions of the API it serves.
 service VersionService {
-  // GetVersion returns the version of the server and the versions of the API it serves: a client
-  // reads it with its first request of a process, and refuses a server whose list lacks its own
-  // version (INCOMPATIBLE_API) rather than misread it.
+  // GetVersion returns the version of the server and the versions of the API it serves, which every
+  // answer of the API names as well, in its header Remember-Api-Versions: a client reads it when the
+  // answer to a call that failed lacks that header, and then refuses the failure of a server whose
+  // list lacks its own version (INCOMPATIBLE_API) rather than misread it.
   rpc GetVersion(GetVersionRequest) returns (GetVersionResponse) {
     option (google.api.http) = {get: "/v1/version"};
   }
