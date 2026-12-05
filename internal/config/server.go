@@ -114,7 +114,8 @@ const (
 type Network struct {
 	// Mode is off, mtls or cloudflare.
 	Mode NetworkMode `yaml:"mode"`
-	// Address is where the server listens, host:port.
+	// Address is where the server listens, host:port. In cloudflare it is on the loopback, and
+	// LoadServer gives the one without a host 127.0.0.1.
 	Address string `yaml:"address"`
 	// PublicURL is the https address the machines reach the server at, which a pairing code
 	// carries; a mode other than off needs one.
@@ -176,6 +177,7 @@ func LoadServer() (Server, error) {
 	if err := s.Validate(); err != nil {
 		return Server{}, err
 	}
+	s.Network = s.Network.local()
 	return s, nil
 }
 
@@ -264,8 +266,9 @@ func quoted(name string) string {
 	return "a name no provider may have"
 }
 
-// validate refuses a mode the server does not know, an address that is not host:port, a public
-// URL that is not an https URL, and a mode serving the machines without one. It never quotes the
+// validate refuses a mode the server does not know, an address that is not host:port or, in
+// cloudflare, off the loopback, a public URL that is not an https URL, and a mode serving the
+// machines without one. It never quotes the
 // public URL, which may carry what was not meant for a log.
 func (n Network) validate() error {
 	switch n.Mode {
@@ -273,8 +276,13 @@ func (n Network) validate() error {
 	default:
 		return fmt.Errorf("%w: network.mode (REMEMBER_NETWORK) is %q, not off, mtls or cloudflare", ErrInvalidNetwork, n.Mode)
 	}
-	if _, port, err := net.SplitHostPort(n.Address); err != nil || !isPort(port) {
+	host, port, err := net.SplitHostPort(n.Address)
+	if err != nil || !isPort(port) {
 		return fmt.Errorf("%w: network.address (REMEMBER_ADDRESS) is %q, not host:port with a port from 0 to 65535", ErrInvalidNetwork, n.Address)
+	}
+	if n.Mode == NetworkCloudflare && host != "" && !isLoopback(host) {
+		return fmt.Errorf("%w: network.address (REMEMBER_ADDRESS) is %q, off the loopback: cloudflare serves cloudflared on the same machine alone, at %s:<port>",
+			ErrInvalidNetwork, n.Address, loopback)
 	}
 	if n.PublicURL != "" {
 		if u, err := url.Parse(n.PublicURL); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
@@ -286,6 +294,28 @@ func (n Network) validate() error {
 			ErrNoPublicURL, n.Mode)
 	}
 	return nil
+}
+
+// loopback is the host an address without one means in cloudflare.
+const loopback = "127.0.0.1"
+
+// local is n with the host an address without one means: 127.0.0.1 in cloudflare, which serves
+// cloudflared on the same machine alone; every host in the other modes.
+func (n Network) local() Network {
+	host, port, err := net.SplitHostPort(n.Address)
+	if n.Mode == NetworkCloudflare && err == nil && host == "" {
+		n.Address = net.JoinHostPort(loopback, port)
+	}
+	return n
+}
+
+// isLoopback tells whether host is localhost or an IP of the loopback.
+func isLoopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // isPort tells whether port is a decimal port, from 0 to 65535, written without a sign or a
