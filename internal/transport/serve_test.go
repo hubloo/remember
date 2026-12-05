@@ -219,6 +219,44 @@ func TestHandlerNeverSendsAnotherRequestToTheJoin(t *testing.T) {
 	}
 }
 
+func TestHandlerTellsTheSightingsTheMachineOfEachRequestItServes(t *testing.T) {
+	for name, id := range map[string]transport.Identity{
+		"local":   local,
+		"machine": {Kind: transport.KindMachine, Machine: laptop, Key: []byte{1}},
+	} {
+		sightings := mocks.NewSightings(t)
+		sightings.EXPECT().Seen(id.Machine).Once()
+
+		w, _ := serveOne(t, transport.Listener{Handler: tellsTheKind, Sightings: sightings}, identifyAs(id))
+
+		assert.Equal(t, http.StatusOK, w.Code, name)
+	}
+}
+
+func TestHandlerTellsTheSightingsNothingOfARequestItServesNoHandler(t *testing.T) {
+	join := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	for name, identify := range map[string]func(*http.Request) (transport.Identity, error){
+		"joining": identifyAs(transport.Identity{Kind: transport.KindJoining, Key: []byte{1}}),
+		"refused": func(*http.Request) (transport.Identity, error) {
+			return transport.Identity{}, fmt.Errorf("an unknown key: %w", transport.ErrUnauthenticated)
+		},
+		"unavailable": func(*http.Request) (transport.Identity, error) {
+			return transport.Identity{}, errors.New("the machines cannot be read")
+		},
+	} {
+		// The mock fails the test on any call.
+		w, _ := serveOne(t, transport.Listener{Handler: unreached(t), Join: join, Sightings: mocks.NewSightings(t)}, identify)
+
+		assert.NotEqual(t, http.StatusOK, w.Code, name)
+	}
+}
+
+func TestHandlerWithoutSightingsServesAsWell(t *testing.T) {
+	w, _ := serveOne(t, transport.Listener{Handler: tellsTheKind}, identifyAs(local))
+
+	assert.Equal(t, http.StatusOK, w.Code)
+}
+
 func TestServeLogsWhatTheServerReports(t *testing.T) {
 	broken := mocks.NewTransport(t)
 	broken.EXPECT().Listen(mock.Anything).Return(&handshakeFailures{}, nil)
