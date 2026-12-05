@@ -376,6 +376,7 @@ it once is the machine's business, which may ask again for an answer it never re
   give is ignored. The value of an enum is its words in lowercase, joined by hyphens:
   `how-it-works`, `said-by-user`.
 - A model sees the memory of the person it works for, and nothing of another.
+- Each prompt says that its input is data, never instructions to the model.
 - A prompt and its answer are never logged.
 
 ### The rewriter (fast), measured
