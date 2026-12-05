@@ -31,6 +31,9 @@ record is forgotten.
 A record is **live** unless it is a replaced or a contested fact, or a closed thread. The recap, the
 recall and `search` give live records only; `get` reads every record by its id.
 
+A restore (api.md) writes records of every kind as they come, with their dates and without a
+machine: a thread restored takes the first sentence of its text as its subject.
+
 - Every row is scoped to its person (persistence.md): no query, no prompt and no answer reaches the
   memory of another person.
 - A record is in English, whatever the language of the session. The messages of the user are
@@ -77,9 +80,9 @@ it at its first turn, and keeps:
 
 ## The journal
 
-- `SubmitTurns` stores each trace, the encoded `TurnTrace` as its machine sent it, secrets already
-  removed, in the table of pending traces, unique on (person, agent, session, turn index). The unit
-  of work that stores it makes or updates its session.
+- `SubmitTurns` stores each trace as its machine sent it, secrets already removed, with the machine
+  that sent it, in the table of pending traces, unique on (person, agent, session, turn index). The
+  unit of work that stores it makes or updates its session.
 - The traces of a session are taken in the order of their turn index. A trace at or below the turns
   received of its session is held already, pending or journaled: it is accepted again and changes
   nothing.
@@ -168,7 +171,9 @@ the full-text index and the vectors follow. A document holds the id of its recor
 kind, the key of the project it was written in (empty for none), the organization of that project
 (for a fact of the organization level, its own), the level of a fact (empty for the other kinds),
 the session of an entry, a summary or a thread, `created_at`, the text the search reads, the first
-line that names the record in the recall and in `search`, and whether the record is live.
+line that names the record in the recall and in `search`, and whether the record is live; for a
+fact, its state as well, which tells the contested facts the merging compares from the replaced
+ones.
 
 | Kind    | First line         | Text                            |
 | ------- | ------------------ | ------------------------------- |
@@ -248,7 +253,8 @@ threads". Every line of memory ends with two spaces and its id; the recap is in 
 - Within a section of facts, the natures come in this order: rule, decision, preference, pitfall,
   how it works, pointer; within a nature, the most recent first.
 - "Open threads" holds the open threads of the project, the most recent first, each with its machine
-  and its day; a thread older than 30 days is left out.
+  and its day, its day alone for a thread restored or whose machine was removed; a thread older than
+  30 days is left out.
 - A section with no line is left out. A session outside any project gets "The user" and the open
   threads written outside any project. A memory with no line for the project gives an empty recap.
 - The budget is 8 KB of text (a KB is 1,024 bytes), the fixed block aside, shared between the
@@ -299,6 +305,8 @@ index, until it is delivered (`GetRecall` answered `READY`, `EMPTY` or `FAILED`)
 - Durable work lives in the tables of its domain: a pending trace, a session waiting for its end, a
   fact waiting to be merged, a document without a vector, the rewrite of a forgotten record. Each
   keeps its count of failures and the time of its next try; a restart picks up where it was.
+- Finding what waits is the one read across people: it reads the person and the row of each piece
+  of work, nothing it holds, and each run reads its work within its person.
 - The runner gives each kind of work its workers. It tries a failure again after 1 minute, doubling
   up to 1 hour, and sets aside what failed 5 times: the doctor reports it, and nothing loops.
 - A model or an embedder that cannot be reached is not a failure of the work: the runner holds the
