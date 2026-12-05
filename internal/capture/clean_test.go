@@ -42,6 +42,7 @@ func TestActionRedactsEachStringOfAJSONDecoded(t *testing.T) {
 			"json in json in a string", `{"stdout":"{\"config\":\"{\\\"token\\\":\\\"s\\\\u0033cret\\\"}\"}"}`,
 			`{"stdout":"{\"config\":\"{\\\"token\\\":\\\"[redacted fake]\\\"}\"}"}`,
 		},
+		{"a json string printed", `{"stdout":"\"s\\u0033cret\""}`, `{"stdout":"\"[redacted fake]\""}`},
 		{"the order of the keys", `{"b":"s\u0033cret","a":1}`, `{"b":"[redacted fake]","a":1}`},
 		{"no html escape", `{"command":"a && b <c>"}`, `{"command":"a && b <c>"}`},
 	} {
