@@ -9,13 +9,14 @@ import (
 // doctor reports it.
 const MaxAttempts = 5
 
-// Attempts are the failed runs of an item, which the runner keeps until the item succeeds.
+// Attempts are the runs of an item that did not succeed, the one under way among them, which the
+// runner keeps until the item succeeds.
 type Attempts struct {
 	// Work is the name of the work of the item.
 	Work string
 	// Key is the key of the item, as its work gives it.
 	Key string
-	// Count is how many runs of the item failed, the outages aside.
+	// Count is how many runs of the item failed or never ended, the outages aside.
 	Count int
 	// Error is the code of the last error, never its text, which could hold what the item holds.
 	Error string
@@ -30,8 +31,8 @@ func (a Attempts) SetAside() bool {
 	return !a.SetAsideAt.IsZero()
 }
 
-// Ledger keeps the Attempts of the items whose last run failed, so that a restart of the server
-// picks up where the runner was. It holds no person and nothing of what an item holds: the key of
+// Ledger keeps the Attempts of the items whose last run failed or has not ended, so that a restart
+// of the server picks up where the runner was. It holds no person and nothing of what an item holds: the key of
 // each item and the code of its last error.
 type Ledger interface {
 	// List returns the Attempts of the items of work, in the order of their keys.

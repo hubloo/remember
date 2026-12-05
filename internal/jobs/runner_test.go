@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -46,6 +47,11 @@ func start(t *testing.T, ledger *fakeLedger, works ...jobs.Registration) *harnes
 		assert.NoError(t, stop(ctx))
 	})
 	return h
+}
+
+// without returns all but the attempts of the item key, which runs.
+func without(all []jobs.Attempts, key string) []jobs.Attempts {
+	return slices.DeleteFunc(all, func(a jobs.Attempts) bool { return a.Key == key })
 }
 
 // attempts returns the attempts of the item key of the journal, failed count times, the last with
@@ -232,7 +238,7 @@ func TestTheRunnerForgetsTheAttemptsOfAnItemNoLongerReady(t *testing.T) {
 	assert.Equal(t, 2, w.limit(t))
 	h.clock.idle(t)
 
-	assert.Equal(t, []jobs.Attempts{setAside}, ledger.all(), "the work no longer gives x, and leaves y out")
+	assert.Equal(t, []jobs.Attempts{setAside}, without(ledger.all(), "a"), "the work no longer gives x, and leaves y out")
 }
 
 func TestTheRunnerKeepsTheAttemptsOfTheItemsBeyondTheItemsItAskedFor(t *testing.T) {
@@ -244,7 +250,7 @@ func TestTheRunnerKeepsTheAttemptsOfTheItemsBeyondTheItemsItAskedFor(t *testing.
 	assert.Equal(t, 2, w.limit(t))
 	h.clock.idle(t)
 
-	assert.Equal(t, []jobs.Attempts{waiting}, h.ledger.all(), "x may come after a and b")
+	assert.Equal(t, []jobs.Attempts{waiting}, without(h.ledger.all(), "a"), "x may come after a and b")
 }
 
 func TestTheRunnerKeepsTheAttemptsOfAnItemThatRuns(t *testing.T) {
@@ -265,6 +271,51 @@ func TestTheRunnerKeepsTheAttemptsOfAnItemThatRuns(t *testing.T) {
 	again.finish(nil)
 	h.clock.idle(t)
 	assert.Empty(t, h.ledger.all())
+}
+
+func TestARunCountsAsAFailureUntilItEnds(t *testing.T) {
+	w := newFakeWork("journal", "a")
+	h := start(t, newFakeLedger(), jobs.Register(w))
+	a := w.next(t)
+	h.clock.idle(t)
+
+	unfinished := attempts("a", 1, h.clock.Now().Add(jobs.Backoff(1)))
+	unfinished.Error = "JOB_UNFINISHED"
+	assert.Equal(t, []jobs.Attempts{unfinished}, h.ledger.all(), "a run that takes the server down is counted")
+	a.finish(nil)
+	h.clock.idle(t)
+	assert.Empty(t, h.ledger.all())
+}
+
+func TestAnItemWhoseLastTryTookTheServerDownIsSetAside(t *testing.T) {
+	now := newFakeClock().Now()
+	unfinished := attempts("a", jobs.MaxAttempts, now.Add(-time.Minute))
+	unfinished.Error = "JOB_UNFINISHED"
+	// The work leaves a out once the runner set it aside, as it reads the attempts.
+	w := newFakeWork("journal", "b")
+	h := start(t, newFakeLedger(unfinished), jobs.Register(w))
+
+	assert.Equal(t, 1, w.limit(t))
+	assert.Equal(t, "b", w.next(t).key)
+	setAside := unfinished
+	setAside.SetAsideAt = now
+	reported, err := h.runner.SetAside(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []jobs.Attempts{setAside}, reported)
+}
+
+func TestAnOutageGivesTheItemBackTheAttemptsItHad(t *testing.T) {
+	now := newFakeClock().Now()
+	failed := attempts("a", 2, now)
+	w := newFakeWork("journal", "a")
+	h := start(t, newFakeLedger(failed), jobs.Register(w))
+	a := w.next(t)
+	h.clock.idle(t)
+
+	a.finish(jobs.ErrLater)
+
+	h.clock.idle(t)
+	assert.Equal(t, []jobs.Attempts{failed}, h.ledger.all())
 }
 
 func TestTheRunnerKeepsTheCodeOfAnErrorAlone(t *testing.T) {
@@ -289,8 +340,9 @@ func TestAnItemThatPanicsFailsAndTheRunnerGoesOn(t *testing.T) {
 	w.next(t).finish(errPanic)
 
 	assert.Equal(t, "b", w.next(t).key)
-	require.Len(t, h.ledger.all(), 1)
-	assert.Equal(t, "JOB_PANICKED", h.ledger.all()[0].Error)
+	h.clock.idle(t)
+	require.Len(t, without(h.ledger.all(), "b"), 1)
+	assert.Equal(t, "JOB_PANICKED", without(h.ledger.all(), "b")[0].Error)
 	assert.Contains(t, h.logs.String(), `"message":"item panicked"`)
 	assert.NotContains(t, h.logs.String(), "the item broke", "the value of the panic could hold what the item holds")
 }
@@ -352,7 +404,11 @@ func TestAnOutageHoldsTheWorkWithoutCountingAgainstTheItem(t *testing.T) {
 	h.clock.idle(t)
 	w.next(t).finish(nil)
 
-	assert.Equal(t, "b", w.next(t).key, "a success ends the outage")
+	b := w.next(t)
+	assert.Equal(t, "b", b.key, "a success ends the outage")
+	h.clock.idle(t)
+	b.finish(nil)
+	h.clock.idle(t)
 	assert.Empty(t, h.ledger.all())
 }
 
