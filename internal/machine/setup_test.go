@@ -87,6 +87,23 @@ func TestSetupRemovePutsBackWhatSetupChanged(t *testing.T) {
 	assert.Equal(t, before, string(after))
 }
 
+func TestSetupRemoveWithoutTheRecordSaysWhatItLeavesOfTheMemory(t *testing.T) {
+	home := homes(t)
+	settings, config := claudeFiles(t)
+	require.Equal(t, 0, run(t, []string{"setup", "claude-code"}).code)
+	require.NoError(t, os.Remove(filepath.Join(home.Agents(), "claude-code.json")))
+
+	r := run(t, []string{"setup", "claude-code", "--remove"})
+
+	require.Equal(t, 0, r.code, r.errOut)
+	assert.Equal(t, "Remember is unplugged from claude-code: its hooks and its tools are gone, but nothing says what the memory "+
+		"of claude-code was before setup, and what setup set to turn it off stays: autoMemoryEnabled, env.CLAUDE_CODE_DISABLE_AUTO_MEMORY.\n"+
+		"Changed "+settings+" and "+config+".\n"+
+		"Restart the sessions of claude-code that run for them to see it.\n", r.out)
+	assert.Equal(t, map[string]any{"autoMemoryEnabled": false, "env": map[string]any{"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}},
+		readJSON(t, settings))
+}
+
 func TestSetupRemoveSaysWhenThereIsNothingToRemove(t *testing.T) {
 	homes(t)
 

@@ -137,8 +137,13 @@ func unplug(cmd *cobra.Command, a agent.Agent) error {
 	if !change.Changed() {
 		return say(w, "Remember is not plugged into %s: nothing changed.\n", a.Name())
 	}
-	if err := say(w, "Remember is unplugged from %s: its hooks and its tools are gone, and the memory of %s is as it was.\n",
-		a.Name(), a.Name()); err != nil {
+	memory := "and the memory of " + a.Name() + " is as it was"
+	if len(change.Left) > 0 {
+		// Without the record of setup, what turns the memory off stays, for the person to set back.
+		memory = "but nothing says what the memory of " + a.Name() + " was before setup, and what setup set to turn it off stays: " +
+			strings.Join(change.Left, ", ")
+	}
+	if err := say(w, "Remember is unplugged from %s: its hooks and its tools are gone, %s.\n", a.Name(), memory); err != nil {
 		return err
 	}
 	return changed(w, a, change)
