@@ -226,3 +226,37 @@ func TestRedactTheDataOfAKubernetesSecret(t *testing.T) {
 		{"a config map", "kind: ConfigMap\ndata:\n  mode: fast\n", "kind: ConfigMap\ndata:\n  mode: fast\n"},
 	})
 }
+
+func TestRedactTheDataOfKubernetesSecretsInEveryForm(t *testing.T) {
+	value, other := "c2VjcmV0LXZhbHVlLTEyMw==", "b3RoZXItdmFsdWUtNDU2"
+	runLeaks(t, []leak{
+		{"a value that holds braces", `{"kind": "Secret", "data": {"config": "{\"a\": {}}", "connection": "` + value + `"}}`, value},
+		{"a nested object", `{"kind": "Secret", "stringData": {"nested": {"k": "` + value + `"}}}`, value},
+		{
+			"json inside a json string",
+			`{"stdout": "{\"kind\": \"Secret\", \"data\": {\"config\": \"{\\\"a\\\": 1}\", \"connection\": \"` + value + `\"}}"}`, value,
+		},
+		{
+			"the items of kubectl get secrets -o json",
+			`{"items": [{"data": {"a": "` + other + `"}, "kind": "Secret"}, {"data": {"b": "` + value + `"}, "kind": "Secret"}], "kind": "List"}`,
+			value,
+		},
+		{"a quoted kind", "kind: \"Secret\"\ndata:\n  connection: " + value + "\n", value},
+		{"a kind with a comment", "kind: Secret # the database\ndata:\n  connection: " + value + "\n", value},
+		{"a kind in a list", "- kind: Secret\n  data:\n    connection: " + value + "\n", value},
+		{"data first in a list", "items:\n- data:\n    connection: " + value + "\n  kind: Secret\n", value},
+		{"a quoted key", "kind: Secret\ndata:\n  \"db connection\": " + value + "\n", value},
+		{"a flow mapping", "kind: Secret\ndata: {user: YWRtaW4=, connection: " + value + "}\n", value},
+		{
+			"the items of kubectl get secrets -o yaml",
+			"apiVersion: v1\nitems:\n- apiVersion: v1\n  data:\n    a: " + other + "\n  kind: Secret\n- apiVersion: v1\n  data:\n    b: " + value + "\n  kind: Secret\nkind: List\n",
+			value,
+		},
+	})
+	runRedacts(t, []redacts{
+		{
+			"the keys of the data in json", `{"kind": "Secret", "data": {"connection": "` + value + `"}, "type": "Opaque"}`,
+			`{"kind": "Secret", "data": {"connection": "[redacted secret]"}, "type": "Opaque"}`,
+		},
+	})
+}
