@@ -77,6 +77,19 @@ func TestAHookThatPanicsDoesNotFailTheAgent(t *testing.T) {
 	assert.Equal(t, "error", m.lastLine()["level"])
 }
 
+func TestTheProjectOfASessionIsToldOncePerFolder(t *testing.T) {
+	m := newMachine(t)
+	m.start()
+	m.message("Why does the planner skip the beds?")
+	m.answer("Because they have no crop.")
+	assert.Equal(t, 1, m.projects.asked)
+
+	m.folder = filepath.Join(m.userHome, "notes")
+	m.message("and the notes?")
+
+	assert.Equal(t, 2, m.projects.asked)
+}
+
 func TestASessionWhoseProjectCannotBeToldIsInNone(t *testing.T) {
 	m := newMachine(t)
 	m.projects.err = errors.New("git failed")
