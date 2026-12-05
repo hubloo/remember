@@ -130,6 +130,27 @@ var rules = []rule{
 	// code sets it. A variable in their place ($TOKEN, ${token}) is no secret and stays.
 	format("bearer token", authorization+`(?:bearer|token)[ \t]+(`+base64Chars+`)`, 1, nil),
 	format("basic credentials", authorization+`basic[ \t]+(`+base64Chars+`)`, 1, nil),
+	// The user and the password of a URL, of any scheme: a database, a broker, a clone over HTTPS.
+	// A password left unencoded may hold an @: it runs to the last one before the path, the query,
+	// the fragment, a blank or a quote. A user alone (ssh://git@host) is no secret, nor a password
+	// a variable holds.
+	format("url credentials", "\\b[A-Za-z][A-Za-z0-9+.-]*://([^\\s/?#@:\"'`<>\\[\\]]*:([^\\s/?#\"'`<>\\[\\]]+))@", 1,
+		func(subs []string) bool { return !reference(subs[2]) }),
+}
+
+// reference reports whether value names a secret kept elsewhere rather than holds one: a variable
+// of the shell or of a template, a verb of a format (%s, %(password)s), but not a password whose
+// first character is percent-encoded (%40).
+func reference(value string) bool {
+	if strings.HasPrefix(value, "$") || strings.HasPrefix(value, "{") ||
+		strings.Contains(value, "${") || strings.Contains(value, "{{") {
+		return true
+	}
+	return len(value) > 1 && value[0] == '%' && (value[1] == '(' || isLetter(value[1]))
+}
+
+func isLetter(c byte) bool {
+	return 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z'
 }
 
 // authorization is the name of an Authorization header, or of a proxy, and what separates it from

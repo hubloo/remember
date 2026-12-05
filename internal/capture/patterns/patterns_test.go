@@ -196,6 +196,36 @@ func TestRedactAuthorizationHeaders(t *testing.T) {
 	})
 }
 
+func TestRedactURLCredentials(t *testing.T) {
+	runRedacts(t, []redacts{
+		{
+			"a database", "DATABASE_URL=postgres://app:Fake%40pass1@localhost:5432/app?sslmode=disable",
+			"DATABASE_URL=postgres://[redacted url credentials]@localhost:5432/app?sslmode=disable",
+		},
+		{"a password percent-encoded", "amqp://app:%40Fake1@broker:5672", "amqp://[redacted url credentials]@broker:5672"},
+		{
+			"a password with an @ left as it is", "mongodb://admin:P@ssw0rd@db:27017/app?authSource=admin",
+			"mongodb://[redacted url credentials]@db:27017/app?authSource=admin",
+		},
+		{"an @ in the path", "https://app:fake-pass@example.com/@someone", "https://[redacted url credentials]@example.com/@someone"},
+		{"a password alone", `redis.from_url("redis://:fakepass@cache:6379/0")`, `redis.from_url("redis://[redacted url credentials]@cache:6379/0")`},
+		{
+			"a clone over https", "git clone https://someone:fake-password@example.com/team/app.git",
+			"git clone https://[redacted url credentials]@example.com/team/app.git",
+		},
+		{"a user alone", "git clone ssh://git@github.com/cli/cli.git", "git clone ssh://git@github.com/cli/cli.git"},
+		{"a remote of git", "git@github.com:cli/cli.git", "git@github.com:cli/cli.git"},
+		{"a variable", `url := "postgres://app:${DB_PASSWORD}@db/app"`, `url := "postgres://app:${DB_PASSWORD}@db/app"`},
+		{"a variable of the shell", "mysql://root:$MYSQL_PASSWORD@db", "mysql://root:$MYSQL_PASSWORD@db"},
+		{
+			"a format", `fmt.Sprintf("postgres://%s:%s@%s/%s", user, password, host, name)`,
+			`fmt.Sprintf("postgres://%s:%s@%s/%s", user, password, host, name)`,
+		},
+		{"a template", `f"amqp://{user}:{password}@{host}"`, `f"amqp://{user}:{password}@{host}"`},
+		{"a mention in a path", "https://example.com/@someone:status", "https://example.com/@someone:status"},
+	})
+}
+
 func TestRedactKeepsTextWithoutSecrets(t *testing.T) {
 	runRedacts(t, []redacts{
 		{"empty", "", ""},
