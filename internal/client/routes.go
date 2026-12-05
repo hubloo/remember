@@ -33,8 +33,8 @@ var (
 	restoreRoute       = route{http.MethodPost, "/v1/admin/restore"}
 )
 
-// ask calls the route r at path with query and in, once the version of the server is checked,
-// and returns its answer.
+// ask calls the route r at path with query and in, checking the server serves APIVersion, and
+// returns its answer.
 func ask[Out any, POut interface {
 	*Out
 	proto.Message
@@ -49,7 +49,7 @@ func ask[Out any, POut interface {
 
 func (c *client) GetVersion(ctx context.Context, _ *rememberv1.GetVersionRequest) (*rememberv1.GetVersionResponse, error) {
 	out := &rememberv1.GetVersionResponse{}
-	if err := c.send(ctx, versionRoute, versionRoute.pattern, nil, nil, out); err != nil {
+	if _, err := c.send(ctx, versionRoute, versionRoute.pattern, nil, nil, out); err != nil {
 		return nil, err
 	}
 	return out, nil

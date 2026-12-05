@@ -2,8 +2,8 @@
 // agent, the MCP server of a session, `remember join`, the administration. It reaches the server
 // this machine is paired with over mutual TLS, as the pairing in the folder of the client says, or
 // the server of this very machine over its Unix socket when the machine is paired with none. It
-// speaks the API of docs/api.md, in JSON unless told to speak protobuf, and reads the version of
-// the server before its first call, unless told an earlier client did.
+// speaks the API of docs/api.md, in JSON unless told to speak protobuf, and checks that the server
+// serves its version of the API on the answers of its calls, without a request of its own.
 package client
 
 import (
@@ -21,8 +21,9 @@ var (
 	// handshake that failed or ran out of time, a request that never left. The server did nothing,
 	// so that a hook falls back on what the machine keeps, and a write is safe to send again.
 	ErrUnreachable = errors.New("UNREACHABLE")
-	// ErrIncompatibleAPI is returned when the server does not serve APIVersion: the client refuses
-	// it rather than misread it.
+	// ErrIncompatibleAPI is returned when the server answers a failure and does not serve
+	// APIVersion: the client refuses it rather than misread it. A success is kept whatever the
+	// server serves, since the server did what it was asked.
 	ErrIncompatibleAPI = errors.New("INCOMPATIBLE_API")
 	// ErrUnexpectedAnswer is returned for an answer the client cannot read, such as one too large, or
 	// not in the encoding it asked for.
@@ -71,10 +72,13 @@ var (
 //
 // A call fails with ErrUnreachable only when nothing reached the server; with an *Error, which
 // wraps the sentinel of its code, when the server answered one; with ErrIncompatibleAPI when the
-// server does not serve APIVersion, which the first call of a Client reads unless WithVersionChecked
-// says an earlier one did. Any other failure, an answer that never came among them, may have
-// happened after the server did its work. An error says what failed, never what was asked nor
-// answered, and a Client logs nothing.
+// server answered a failure and does not serve APIVersion. The Client tells whether it does from
+// the versions of the API an answer names, or, for a failure whose answer names none, from the
+// version of the server, read with a request of its own; once the server serves APIVersion, it
+// checks no more.
+// Any other failure, an answer that never came among them, may have happened after the server did
+// its work. An error says what failed, never what was asked nor answered, and a Client logs
+// nothing.
 //
 // A Client is safe for concurrent use.
 type Client interface {
