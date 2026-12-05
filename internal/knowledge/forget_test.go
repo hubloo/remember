@@ -66,6 +66,8 @@ func TestForgettingAnEntryRewritesItsFactsAndTheSummariesOfItsSession(t *testing
 	assert.Len(t, h.draftsDue(), 2, "the drafts came from other entries")
 	assert.Equal(t, []int64{m.firstEntry}, h.dropper.dropped)
 	assert.Equal(t, []string{knowledge.RewriteWorkName}, h.waker.woken)
+	assert.Zero(t, h.purgesAsked(h.owner), "the rewrite asks for the purge, once the last copy of the entry goes")
+	assert.Zero(t, h.purgesAsked(h.other))
 	jobs := h.rewritesDue()
 	require.Len(t, jobs, 1)
 	w, err := h.rewrite(h.owner, jobs[0].ID)
@@ -200,6 +202,7 @@ func TestForgettingARecordThatCameFromNothingKeepsNoRewrite(t *testing.T) {
 	}
 	assert.Empty(t, h.rewritesDue())
 	assert.Empty(t, h.waker.woken, "no rewrite, nothing to wake")
+	assert.Equal(t, 2, h.purgesAsked(h.owner), "with no rewrite, each forget asks for a purge")
 }
 
 func TestForgettingARecordThePersonDoesNotHoldIsNotFound(t *testing.T) {
@@ -215,6 +218,8 @@ func TestForgettingARecordThePersonDoesNotHoldIsNotFound(t *testing.T) {
 	}
 	h.mustFact(h.other, theirs)
 	assert.Equal(t, []int64{m.noSource}, h.dropper.dropped)
+	assert.Equal(t, 1, h.purgesAsked(h.owner), "a forget that finds nothing asks for no purge")
+	assert.Zero(t, h.purgesAsked(h.other))
 }
 
 func TestForgetFailsWhenADropperFails(t *testing.T) {

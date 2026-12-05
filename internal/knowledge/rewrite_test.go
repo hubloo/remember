@@ -84,6 +84,7 @@ func TestARewriteTakesTheForgottenRecordOutOfTheRecordsItCameFrom(t *testing.T) 
 	assert.Equal(t, "The socket lives in a folder of the server.\nA session saw it.", doc.Text)
 	assert.Equal(t, "The socket lives in a folder of the server.", doc.FirstLine)
 	assert.Equal(t, 2, doc.Puts)
+	assert.Equal(t, 1, h.purgesAsked(h.owner), "the end of the rewrite asked for the purge, the forget did not")
 	_, err := h.rewrite(h.owner, row)
 	require.ErrorIs(t, err, knowledge.ErrRewriteNotFound, "the text of the forgotten record goes with its rewrite")
 }
@@ -199,6 +200,7 @@ func TestARewriteTheModelFailsForTheLastTimeEmptiesEveryRecordAndDeletesItsDraft
 	_, err := h.draft(h.owner, m.draft)
 	require.ErrorIs(t, err, knowledge.ErrDraftNotFound)
 	assert.Contains(t, h.logs.String(), `"drafts":[`+id(m.draft)+`]`)
+	assert.Equal(t, 1, h.purgesAsked(h.owner), "the end of the rewrite that emptied asked for the purge")
 	_, err = h.rewrite(h.owner, row)
 	require.ErrorIs(t, err, knowledge.ErrRewriteNotFound)
 }
@@ -289,8 +291,30 @@ func TestARewriteWhoseRecordsAreAllForgottenAsksNothing(t *testing.T) {
 	require.NoError(t, h.mem.Rewrite(t.Context(), h.owner, row))
 
 	assert.Empty(t, h.model.asked())
+	assert.Equal(t, 1, h.purgesAsked(h.owner), "a rewrite with nothing left asks for the purge as it ends")
 	_, err := h.rewrite(h.owner, row)
 	require.ErrorIs(t, err, knowledge.ErrRewriteNotFound)
+}
+
+func TestARewriteOfDraftsAloneAsksForAPurgeAsItEnds(t *testing.T) {
+	h := newHarness(t)
+	m := twoSessions(h)
+	row := forgetSecondEntry(t, h, m)
+	for _, forgotten := range []int64{m.firstSummary, m.secondSource} {
+		_, err := h.mem.Forget(t.Context(), h.owner, forgotten)
+		require.NoError(t, err)
+	}
+	asked := h.purgesAsked(h.owner)
+	h.model.answer(map[string]any{"records": []map[string]string{
+		{"id": "draft-" + id(m.draft), "statement": "The recap lists the threads.", "why": "A session met it."},
+	}})
+
+	require.NoError(t, h.mem.Rewrite(t.Context(), h.owner, row))
+
+	d, err := h.draft(h.owner, m.draft)
+	require.NoError(t, err)
+	assert.Equal(t, "The recap lists the threads.", d.Statement)
+	assert.Equal(t, asked+1, h.purgesAsked(h.owner), "the document of the forgotten entry left the index with the forget")
 }
 
 func TestARewriteSkipsARecordForgottenWhileTheModelWorks(t *testing.T) {
@@ -349,6 +373,7 @@ func TestARewriteThatFailsKeepsTheForgottenTextAndChangesNothing(t *testing.T) {
 			assert.Equal(t, "Moved the socket.", fields["text"])
 			assert.Zero(t, rewrites)
 			assert.Equal(t, "The socket lives in the data folder.", h.mustFact(h.owner, m.bothSources).Statement)
+			assert.Zero(t, h.purgesAsked(h.owner), "the forgotten text is still there: no purge yet")
 		})
 	}
 }
