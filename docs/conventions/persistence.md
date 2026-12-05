@@ -5,9 +5,10 @@
 - The repository interfaces live in their domain package (`internal/journal`, …), in our
   vocabulary; no SQL leaks out of them.
 - The implementations live in a sub-package named after the engine (`internal/journal/sqlite`).
-- The database itself is opened by `internal/database/<engine>`; the schema lives in
-  `internal/database/migrations/<engine>/`, one SQL file per migration, applied in the order of
-  their names and recorded in `schema_migrations`. A migration is committed alone:
+- The database itself is opened by `internal/database/<engine>`, and by the doctor to read alone
+  beside the server (`OpenReadOnly`), which creates nothing, not even a WAL, and migrates nothing;
+  the schema lives in `internal/database/migrations/<engine>/`, one SQL file per migration, applied in the
+  order of their names and recorded in `schema_migrations`. A migration is committed alone:
   `feat(database): add the <snake_name> migration`. Two branches that each add one may take the
   same number: both apply, in the order of their whole names on a new database but in the order
   they landed on one migrated in between, so two migrations with the same number never depend on
