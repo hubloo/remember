@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,7 +15,6 @@ import (
 
 	"github.com/hubloo/remember/internal/agent"
 	"github.com/hubloo/remember/internal/capture"
-	"github.com/hubloo/remember/internal/capture/patterns"
 	rememberv1 "github.com/hubloo/remember/pkg/gen/remember/v1"
 )
 
@@ -29,22 +27,6 @@ func (plain) Redact(text string) string { return text }
 func (plain) NamesSecretFile(string) bool { return false }
 
 var _ capture.SecretFilter = plain{}
-
-// widest is a secret filter that keeps the length of the longest text it was given to redact.
-type widest struct {
-	capture.SecretFilter
-	longest atomic.Int64
-}
-
-func (w *widest) Redact(text string) string {
-	for n := int64(len(text)); ; {
-		seen := w.longest.Load()
-		if n <= seen || w.longest.CompareAndSwap(seen, n) {
-			break
-		}
-	}
-	return w.SecretFilter.Redact(text)
-}
 
 // lastTrace returns the last trace the server was sent.
 func (m *machine) lastTrace() *rememberv1.TurnTrace {
@@ -307,24 +289,18 @@ func (m *machine) dumpLogs() {
 	}
 }
 
-func TestTurnEndQueuesATurnOfHugeOutputsRedactingThemOnlyOnceBound(t *testing.T) {
+func TestTurnEndQueuesAHugeOutputRedactedThenCut(t *testing.T) {
 	t.Parallel()
 	m := newMachine(t)
-	filter := &widest{SecretFilter: patterns.New()}
-	m.parts.Filter = filter
-	m.dumpLogs()
+	m.message("Dump the log.")
+	m.tool("Bash", map[string]any{"command": "cat logs/0.log"}, hugeOutput)
 
 	m.answer("Dumped.")
 
-	// The redaction of megabytes would spend the budget of the hook: the filter reads only what
-	// the bound keeps of each output, around its cut.
-	assert.Less(t, filter.longest.Load(), int64(len(hugeOutput)/16), "the outputs are bound before their secrets are redacted")
-	trace := m.lastTrace()
-	require.Len(t, trace.GetActions(), 12)
-	for _, a := range trace.GetActions() {
-		assert.LessOrEqual(t, len(a.GetOutput()), capture.DefaultOutputBudget)
-		assert.NotContains(t, a.GetOutput(), githubToken)
-	}
+	output := m.lastTrace().GetActions()[0].GetOutput()
+	assert.LessOrEqual(t, len(output), capture.DefaultOutputBudget)
+	assert.NotContains(t, output, githubToken)
+	assert.True(t, strings.HasPrefix(output, capture.Marker("github token")), "the secret at its start is redacted, not cut")
 }
 
 func TestTurnEndTakesTheTimeOfItsHookForATurnWithoutTime(t *testing.T) {

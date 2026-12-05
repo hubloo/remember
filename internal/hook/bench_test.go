@@ -85,7 +85,7 @@ func BenchmarkRecallFromAFarServer(b *testing.B) {
 }
 
 // BenchmarkTurnEndOfHugeOutputs measures the end of a turn of 12 actions that each printed 2 MiB,
-// the secrets of which the hook redacts once it bound them:
+// the secrets of which the hook redacts whole before it cuts them:
 //
 //	colony run test:package -- ./internal/hook -run '^$' -bench HugeOutputs
 func BenchmarkTurnEndOfHugeOutputs(b *testing.B) {

@@ -1,11 +1,14 @@
 package hook_test
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"math/rand/v2"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 
@@ -86,4 +89,40 @@ func TestNoPartOfAKeyLongerThanTheCutsOfItsOutputReachesTheServer(t *testing.T) 
 			m.sentNone(prefixes(lines, 32)...)
 		})
 	}
+}
+
+func TestTheDataOfASecretPrintedBeforeItsKindNeverReachesTheServer(t *testing.T) {
+	m := newMachine(t)
+	dsn := base64.StdEncoding.EncodeToString([]byte("postgres://app:" + "hunter2-garden" + "@db:5432/garden"))
+	printed, err := json.MarshalIndent(map[string]any{
+		"apiVersion": "v1",
+		"kind":       "Secret",
+		"type":       "Opaque",
+		"data":       map[string]any{"dsn": dsn, "zz-ca.crt": strings.Repeat("Q0VSVElGSUNBVEU", 600)[:9000]},
+		"metadata": map[string]any{
+			"name": "db", "namespace": "default", "annotations": map[string]any{"note": strings.Repeat("x ", 8000)},
+		},
+	}, "", "    ")
+	require.NoError(t, err)
+	require.Less(t, strings.Index(string(printed), dsn), strings.Index(string(printed), `"kind"`), "the data comes before the kind")
+	require.NotContains(t, patterns.New().Redact(string(printed)), dsn, "the filter recognizes the data of the whole Secret")
+	m.message("Why does the app not reach its database?")
+	m.tool("Bash", map[string]any{"command": "oc get secret db -o json"}, string(printed))
+
+	m.answer("Its password changed.")
+
+	m.sentNone(dsn)
+}
+
+func TestTheOutputOfACommandOfSecretsAmidALongInputNeverReachesTheServer(t *testing.T) {
+	m := newMachine(t)
+	password := "Vq8" + "-mT2r-" + "Lp5w"
+	steps := strings.Repeat("echo building the release of the planner; ", 250)
+	m.message("Deploy the planner.")
+	m.tool("Bash", map[string]any{"command": steps + "security find-generic-password -s deploy -w; " + steps}, password)
+
+	m.answer("Deployed.")
+
+	m.sentNone(password)
+	assert.Equal(t, capture.DroppedOutput, m.lastTrace().GetActions()[0].GetOutput())
 }
