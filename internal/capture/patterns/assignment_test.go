@@ -357,3 +357,15 @@ func TestRedactTheSecretArgumentsOfACall(t *testing.T) {
 	}
 	runRedacts(t, cases)
 }
+
+func TestRedactAKeyThatProseNames(t *testing.T) {
+	key := strings.Repeat("3f2a9c1e", 4)
+	runLeaks(t, []leak{
+		{"an api key", "my openweather api key is " + key, key},
+		{"a license key", "The license key LK-2041-ABCD-9921 expires soon.", "LK-2041-ABCD-9921"},
+		{"a key that looks generated", "use the key 9fK2mQ7xL4pZ8wR1 for the staging bucket", "9fK2mQ7xL4pZ8wR1"},
+	})
+	runRedacts(t, []redacts{
+		{"a key of a map", "the key user-42 is cached", "the key user-42 is cached"},
+	})
+}
