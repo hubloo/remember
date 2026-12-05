@@ -23,6 +23,12 @@ const (
 	PriorityRecall
 )
 
+// interactive tells whether an agent waits for the calls of priority p: the recall and remember,
+// whose share of each model the work in the background never takes.
+func (p Priority) interactive() bool {
+	return p >= PriorityRemember
+}
+
 type priorityKey struct{}
 
 // WithPriority returns ctx, whose calls of a model are served with priority p.

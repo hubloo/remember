@@ -86,16 +86,46 @@ var ping = model.Request{Prompt: "ping"}
 func TestALimiterLetsAsManyCallsRunAtOnceAsItHasPlaces(t *testing.T) {
 	waited := make(signals[jobs.Priority], 10)
 	l := jobs.NewLimiter(2, func(p jobs.Priority) { waited <- p })
-	require.NoError(t, l.Acquire(t.Context()))
-	require.NoError(t, l.Acquire(t.Context()))
+	recall := jobs.WithPriority(t.Context(), jobs.PriorityRecall)
+	require.NoError(t, l.Acquire(recall))
+	require.NoError(t, l.Acquire(recall))
 	acquired := make(signals[error], 1)
 
-	go func() { acquired <- l.Acquire(t.Context()) }()
+	go func() { acquired <- l.Acquire(recall) }()
 
-	assert.Equal(t, jobs.PriorityRest, waited.next(t))
+	assert.Equal(t, jobs.PriorityRecall, waited.next(t))
 	assert.Empty(t, acquired)
-	l.Release()
+	l.Release(jobs.PriorityRecall)
 	require.NoError(t, acquired.next(t))
+}
+
+func TestTheBackgroundLeavesAPlaceForTheCallsAnAgentWaitsFor(t *testing.T) {
+	waited := make(signals[jobs.Priority], 10)
+	l := jobs.NewLimiter(3, func(p jobs.Priority) { waited <- p })
+	journal := jobs.WithPriority(t.Context(), jobs.PriorityJournal)
+	require.NoError(t, l.Acquire(journal))
+	require.NoError(t, l.Acquire(jobs.WithPriority(t.Context(), jobs.PrioritySessionEnd)))
+	third := make(signals[error], 1)
+	go func() { third <- l.Acquire(journal) }()
+	require.Equal(t, jobs.PriorityJournal, waited.next(t), "the background holds two places of three at most")
+	acquired := make(signals[error], 2)
+
+	go func() { acquired <- l.Acquire(jobs.WithPriority(t.Context(), jobs.PriorityRecall)) }()
+
+	require.NoError(t, acquired.next(t), "the recall takes the place the background leaves")
+	l.Release(jobs.PriorityRecall)
+	assert.Empty(t, third, "the place freed stays for the calls an agent waits for")
+	go func() { acquired <- l.Acquire(jobs.WithPriority(t.Context(), jobs.PriorityRemember)) }()
+	require.NoError(t, acquired.next(t))
+	l.Release(jobs.PrioritySessionEnd)
+	require.NoError(t, third.next(t), "a place of the background goes to the background")
+	assert.Empty(t, waited)
+}
+
+func TestALimiterOfOnePlaceKeepsNoneForTheCallsAnAgentWaitsFor(t *testing.T) {
+	l := jobs.NewLimiter(1, nil)
+
+	require.NoError(t, l.Acquire(jobs.WithPriority(t.Context(), jobs.PriorityJournal)))
 }
 
 func TestALimiterServesTheGreatestPriorityFirstThenTheFirstCome(t *testing.T) {
@@ -122,10 +152,17 @@ func TestALimiterServesTheGreatestPriorityFirstThenTheFirstCome(t *testing.T) {
 		require.Equal(t, call.priority, waited.next(t))
 	}
 
+	priorities := map[string]jobs.Priority{
+		"rest": jobs.PriorityRest, "journal-1": jobs.PriorityJournal, "recall": jobs.PriorityRecall,
+		"journal-2": jobs.PriorityJournal, "remember": jobs.PriorityRemember, "end": jobs.PrioritySessionEnd,
+	}
 	var order []string
+	ending := jobs.PriorityRest
 	for range 6 {
-		l.Release()
-		order = append(order, served.next(t))
+		l.Release(ending)
+		name := served.next(t)
+		order = append(order, name)
+		ending = priorities[name]
 	}
 
 	assert.Equal(t, []string{"recall", "remember", "journal-1", "journal-2", "end", "rest"}, order)
@@ -145,9 +182,9 @@ func TestACallWhoseContextEndsLeavesTheQueue(t *testing.T) {
 	cancel()
 
 	require.ErrorIs(t, given.next(t), context.Canceled)
-	l.Release()
+	l.Release(jobs.PriorityRest)
 	require.NoError(t, other.next(t), "the place goes to the call that still waits")
-	l.Release()
+	l.Release(jobs.PriorityRest)
 	require.NoError(t, l.Acquire(t.Context()), "no place was lost")
 }
 
@@ -170,9 +207,10 @@ func TestBoundRunsAtMostTheLimitOfEachRoleAtOnce(t *testing.T) {
 	fastModel, err := r.Model(model.Fast)
 	require.NoError(t, err)
 	ended := make(signals[error], 10)
+	recall := jobs.WithPriority(t.Context(), jobs.PriorityRecall)
 	complete := func(m model.Model) {
 		go func() {
-			_, err := m.Complete(t.Context(), ping)
+			_, err := m.Complete(recall, ping)
 			ended <- err
 		}()
 	}
@@ -195,6 +233,43 @@ func TestBoundRunsAtMostTheLimitOfEachRoleAtOnce(t *testing.T) {
 	assert.Empty(t, waited)
 }
 
+func TestBoundRunsARecallAtOnceWhileTheBackgroundHoldsItsPlaces(t *testing.T) {
+	strong := newHeld()
+	waited := make(signals[jobs.Priority], 10)
+	r := jobs.BoundWatched(registry{model.Strong: strong}, jobs.Limits{Strong: 3},
+		func(_ model.Role, p jobs.Priority) { waited <- p })
+	m, err := r.Model(model.Strong)
+	require.NoError(t, err)
+	ended := make(signals[error], 10)
+	complete := func(p jobs.Priority) {
+		go func() {
+			_, err := m.Complete(jobs.WithPriority(t.Context(), p), ping)
+			ended <- err
+		}()
+	}
+	var background []*heldCall
+	for range 2 {
+		complete(jobs.PriorityJournal)
+		background = append(background, strong.running(t))
+	}
+	complete(jobs.PrioritySessionEnd)
+	require.Equal(t, jobs.PrioritySessionEnd, waited.next(t))
+
+	complete(jobs.PriorityRecall)
+
+	recall := strong.running(t)
+	close(recall.done)
+	require.NoError(t, ended.next(t))
+	close(background[0].done)
+	require.NoError(t, ended.next(t))
+	end := strong.running(t)
+	for _, c := range []*heldCall{background[1], end} {
+		close(c.done)
+		require.NoError(t, ended.next(t))
+	}
+	assert.Empty(t, waited)
+}
+
 func TestBoundTakesTheDefaultLimitForALimitBelowOne(t *testing.T) {
 	strong := newHeld()
 	waited := make(signals[model.Role], 10)
@@ -203,10 +278,11 @@ func TestBoundTakesTheDefaultLimitForALimitBelowOne(t *testing.T) {
 	m, err := r.Model(model.Strong)
 	require.NoError(t, err)
 	ended := make(signals[error], 10)
+	recall := jobs.WithPriority(t.Context(), jobs.PriorityRecall)
 
 	for range jobs.DefaultLimits.Strong + 1 {
 		go func() {
-			_, err := m.Complete(t.Context(), ping)
+			_, err := m.Complete(recall, ping)
 			ended <- err
 		}()
 	}
