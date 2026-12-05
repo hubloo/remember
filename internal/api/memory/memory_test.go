@@ -96,6 +96,7 @@ func TestSearchSearchesTheScopeForThePersonOfTheCaller(t *testing.T) {
 	assert.Equal(t, rememberv1.Level_LEVEL_USER, answer.GetResults()[3].GetLevel(), "a fact of the user")
 	assert.Nil(t, answer.GetResults()[3].GetCreatedAt(), "no date is no time")
 	assert.Empty(t, answer.GetKnownProjects())
+	assert.False(t, answer.GetUnknownProject())
 }
 
 func TestSearchReadsTheScopeOfTheRequestCurrentForOneItDoesNotKnow(t *testing.T) {
@@ -123,7 +124,7 @@ func TestSearchAnswersTheProjectsOfThePersonForANameOfNone(t *testing.T) {
 	f := newFixture(t)
 	f.searcher.EXPECT().Search(mock.Anything, int64(3), mock.MatchedBy(func(q search.Query) bool {
 		return q.Scope == search.ScopeNamed && q.Named == "rust"
-	})).Return(search.Results{KnownProjects: []project.Project{golang, {Key: "folder:notes"}}}, nil).Once()
+	})).Return(search.Results{Unknown: true, KnownProjects: []project.Project{golang, {Key: "folder:notes"}}}, nil).Once()
 
 	rec := f.Do(apitest.Laptop, http.MethodPost, "/v1/search", &rememberv1.SearchRequest{
 		Query: "tests", Scope: rememberv1.SearchScope_SEARCH_SCOPE_NAMED, ProjectName: "rust",
@@ -131,10 +132,26 @@ func TestSearchAnswersTheProjectsOfThePersonForANameOfNone(t *testing.T) {
 
 	answer := &rememberv1.SearchResponse{}
 	apitest.Read(t, rec, answer)
+	assert.True(t, answer.GetUnknownProject())
 	assert.Empty(t, answer.GetResults())
 	require.Len(t, answer.GetKnownProjects(), 2)
 	assert.Equal(t, golangRef.String(), answer.GetKnownProjects()[0].String())
 	assert.Equal(t, "notes", answer.GetKnownProjects()[1].GetName())
+}
+
+func TestSearchTellsANameUnknownToAPersonWithoutProjects(t *testing.T) {
+	f := newFixture(t)
+	f.searcher.EXPECT().Search(mock.Anything, int64(3), mock.Anything).Return(search.Results{Unknown: true}, nil).Once()
+
+	rec := f.Do(apitest.Laptop, http.MethodPost, "/v1/search", &rememberv1.SearchRequest{
+		Query: "tests", Scope: rememberv1.SearchScope_SEARCH_SCOPE_NAMED, ProjectName: "rust",
+	})
+
+	answer := &rememberv1.SearchResponse{}
+	apitest.Read(t, rec, answer)
+	assert.True(t, answer.GetUnknownProject())
+	assert.Empty(t, answer.GetResults())
+	assert.Empty(t, answer.GetKnownProjects())
 }
 
 func TestSearchRefusesAnEmptyQuery(t *testing.T) {

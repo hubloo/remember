@@ -55,8 +55,9 @@ func routes(s search.Searcher, r records.Records, k knowledge.Knowledge) []api.R
 	}
 }
 
-// search answers the best SearchResults live records of the scope that match the query, or the
-// projects of the person when the project NAMED looks in is none of them, or several.
+// search answers the best SearchResults live records of the scope that match the query, or, when
+// the project NAMED looks in is none of the person's or several, that it is unknown, with the
+// projects of the person.
 func (m *memory) search(ctx context.Context, id transport.Identity, req *rememberv1.SearchRequest) (*rememberv1.SearchResponse, error) {
 	scope, ok := scopes[req.GetScope()]
 	if !ok {
@@ -72,7 +73,7 @@ func (m *memory) search(ctx context.Context, id transport.Identity, req *remembe
 	if err != nil {
 		return nil, err
 	}
-	answer := &rememberv1.SearchResponse{}
+	answer := &rememberv1.SearchResponse{UnknownProject: found.Unknown}
 	for _, hit := range found.Hits {
 		answer.Results = append(answer.Results, &rememberv1.SearchResult{
 			Id:        convert.WireID(hit.ID),
