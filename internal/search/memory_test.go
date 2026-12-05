@@ -288,8 +288,12 @@ func TestQuantizedVectorsRankTheNearestAsFloat32Does(t *testing.T) {
 		for i := range q {
 			q[i] += float32(r.NormFloat64()) * 0.05
 		}
+		cosines := make(map[int64]float64, n)
+		for _, e := range all {
+			cosines[e.Document.ID] = cosine(e.Values, q)
+		}
 		want := slices.Clone(all)
-		slices.SortFunc(want, func(a, b Embedded) int { return cmp.Compare(cosine(b.Values, q), cosine(a.Values, q)) })
+		slices.SortFunc(want, func(a, b Embedded) int { return cmp.Compare(cosines[b.Document.ID], cosines[a.Document.ID]) })
 
 		near, err := m.scan(t.Context(), 1, Filter{All: true}, [][]float32{q}, k)
 		require.NoError(t, err)
