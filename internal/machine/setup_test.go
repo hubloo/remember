@@ -47,6 +47,7 @@ func TestSetupPlugsRememberIntoTheAgentWithThisProgram(t *testing.T) {
 		"Changed "+settings+" and "+config+".\n"+
 		"Restart the sessions of claude-code that run for them to see it.\n", r.out)
 	assert.Equal(t, false, readJSON(t, settings)["autoMemoryEnabled"])
+	assert.Equal(t, map[string]any{"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}, readJSON(t, settings)["env"])
 	server := readJSON(t, config)["mcpServers"].(map[string]any)["remember"].(map[string]any)
 	assert.Equal(t, program, server["command"])
 	assert.Equal(t, []any{"mcp"}, server["args"])
@@ -70,9 +71,10 @@ func TestSetupRemovePutsBackWhatSetupChanged(t *testing.T) {
 	homes(t)
 	settings, config := claudeFiles(t)
 	require.NoError(t, os.MkdirAll(filepath.Dir(settings), 0o700))
-	before := "{\n  \"autoMemoryEnabled\": true,\n  \"theme\": \"dark\"\n}\n"
+	before := "{\n  \"autoMemoryEnabled\": true,\n  \"theme\": \"dark\",\n  \"env\": {\n    \"CLAUDE_CODE_DISABLE_AUTO_MEMORY\": \"0\"\n  }\n}\n"
 	require.NoError(t, os.WriteFile(settings, []byte(before), 0o600))
 	require.Equal(t, 0, run(t, []string{"setup", "claude-code"}).code)
+	require.Equal(t, map[string]any{"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}, readJSON(t, settings)["env"])
 
 	r := run(t, []string{"setup", "claude-code", "--remove"})
 
