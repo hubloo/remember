@@ -431,6 +431,66 @@ func (_c *Agent_Setup_Call) RunAndReturn(run func(ctx context.Context, options a
 	return _c
 }
 
+// Status provides a mock function for the type Agent
+func (_mock *Agent) Status(ctx context.Context) (agent.Status, error) {
+	ret := _mock.Called(ctx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Status")
+	}
+
+	var r0 agent.Status
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context) (agent.Status, error)); ok {
+		return returnFunc(ctx)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context) agent.Status); ok {
+		r0 = returnFunc(ctx)
+	} else {
+		r0 = ret.Get(0).(agent.Status)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = returnFunc(ctx)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Agent_Status_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Status'
+type Agent_Status_Call struct {
+	*mock.Call
+}
+
+// Status is a helper method to define mock.On call
+//   - ctx context.Context
+func (_e *Agent_Expecter) Status(ctx any) *Agent_Status_Call {
+	return &Agent_Status_Call{Call: _e.mock.On("Status", ctx)}
+}
+
+func (_c *Agent_Status_Call) Run(run func(ctx context.Context)) *Agent_Status_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *Agent_Status_Call) Return(status agent.Status, err error) *Agent_Status_Call {
+	_c.Call.Return(status, err)
+	return _c
+}
+
+func (_c *Agent_Status_Call) RunAndReturn(run func(ctx context.Context) (agent.Status, error)) *Agent_Status_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // NewRegistry creates a new instance of Registry. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
 // The first argument is typically a *testing.T value.
 func NewRegistry(t interface {
