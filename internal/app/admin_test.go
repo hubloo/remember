@@ -193,7 +193,7 @@ func TestTheAdministrationRefusesAHomeItCannotUse(t *testing.T) {
 	home(t)
 	t.Setenv("REMEMBER_HOME", "relative")
 
-	for _, args := range [][]string{{"pair"}, {"users"}} {
+	for _, args := range [][]string{{"pair"}, {"users"}, {"restore", "records.jsonl"}} {
 		code, _, _ := run(t.Context(), administering(), nil, args...)
 
 		assert.Equal(t, cli.ExitRefused, code, args)

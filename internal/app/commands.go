@@ -18,7 +18,7 @@ import (
 )
 
 // Commands are the commands of the server: serve, install, uninstall, provider, and those of its
-// administration, over its socket: pair and users.
+// administration, over its socket: pair, users and restore.
 func Commands() []*cobra.Command {
 	return commands(system{
 		autostart:    openAutostart,
@@ -41,6 +41,7 @@ func commands(sys system) []*cobra.Command {
 		providerCommand(sys),
 		pairCommand(sys),
 		usersCommand(sys),
+		restoreCommand(sys),
 	}
 }
 
