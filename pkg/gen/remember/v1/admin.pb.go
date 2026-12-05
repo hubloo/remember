@@ -616,6 +616,237 @@ func (x *RestoreResponse) GetIds() []uint64 {
 	return nil
 }
 
+// GetStatusRequest asks how the server stands.
+type GetStatusRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetStatusRequest) Reset() {
+	*x = GetStatusRequest{}
+	mi := &file_remember_v1_admin_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetStatusRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetStatusRequest) ProtoMessage() {}
+
+func (x *GetStatusRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_remember_v1_admin_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetStatusRequest.ProtoReflect.Descriptor instead.
+func (*GetStatusRequest) Descriptor() ([]byte, []int) {
+	return file_remember_v1_admin_proto_rawDescGZIP(), []int{10}
+}
+
+// GetStatusResponse is how the server stands.
+type GetStatusResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The embedder of the server.
+	Embedder      *EmbedderStatus `protobuf:"bytes,1,opt,name=embedder,proto3" json:"embedder,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetStatusResponse) Reset() {
+	*x = GetStatusResponse{}
+	mi := &file_remember_v1_admin_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetStatusResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetStatusResponse) ProtoMessage() {}
+
+func (x *GetStatusResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_remember_v1_admin_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetStatusResponse.ProtoReflect.Descriptor instead.
+func (*GetStatusResponse) Descriptor() ([]byte, []int) {
+	return file_remember_v1_admin_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *GetStatusResponse) GetEmbedder() *EmbedderStatus {
+	if x != nil {
+		return x.Embedder
+	}
+	return nil
+}
+
+// EmbedderStatus is where the embedder of the server stands. Until it is ready, the search of the
+// memory uses the words alone.
+type EmbedderStatus struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The model it runs, such as bge-m3.
+	Model string `protobuf:"bytes,1,opt,name=model,proto3" json:"model,omitempty"`
+	// Whether it embeds now.
+	Ready bool `protobuf:"varint,2,opt,name=ready,proto3" json:"ready,omitempty"`
+	// Why it is not ready: what failed last, or what keeps it from ever being ready; empty while it
+	// gets ready the first time, and once it is.
+	Error string `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
+	// When it tries again after its error; unset when it does not.
+	RetryAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=retry_at,json=retryAt,proto3" json:"retry_at,omitempty"`
+	// The files it fetches now, once each: the model and the runtime that runs it.
+	Downloads     []*Download `protobuf:"bytes,5,rep,name=downloads,proto3" json:"downloads,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EmbedderStatus) Reset() {
+	*x = EmbedderStatus{}
+	mi := &file_remember_v1_admin_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EmbedderStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EmbedderStatus) ProtoMessage() {}
+
+func (x *EmbedderStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_remember_v1_admin_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EmbedderStatus.ProtoReflect.Descriptor instead.
+func (*EmbedderStatus) Descriptor() ([]byte, []int) {
+	return file_remember_v1_admin_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *EmbedderStatus) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *EmbedderStatus) GetReady() bool {
+	if x != nil {
+		return x.Ready
+	}
+	return false
+}
+
+func (x *EmbedderStatus) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *EmbedderStatus) GetRetryAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.RetryAt
+	}
+	return nil
+}
+
+func (x *EmbedderStatus) GetDownloads() []*Download {
+	if x != nil {
+		return x.Downloads
+	}
+	return nil
+}
+
+// Download is how far the fetch of a file stands.
+type Download struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The file, by its path in the downloads folder of the server.
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// The bytes fetched so far.
+	DoneBytes int64 `protobuf:"varint,2,opt,name=done_bytes,json=doneBytes,proto3" json:"done_bytes,omitempty"`
+	// The bytes of the whole file.
+	TotalBytes    int64 `protobuf:"varint,3,opt,name=total_bytes,json=totalBytes,proto3" json:"total_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Download) Reset() {
+	*x = Download{}
+	mi := &file_remember_v1_admin_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Download) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Download) ProtoMessage() {}
+
+func (x *Download) ProtoReflect() protoreflect.Message {
+	mi := &file_remember_v1_admin_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Download.ProtoReflect.Descriptor instead.
+func (*Download) Descriptor() ([]byte, []int) {
+	return file_remember_v1_admin_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *Download) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *Download) GetDoneBytes() int64 {
+	if x != nil {
+		return x.DoneBytes
+	}
+	return 0
+}
+
+func (x *Download) GetTotalBytes() int64 {
+	if x != nil {
+		return x.TotalBytes
+	}
+	return 0
+}
+
 var File_remember_v1_admin_proto protoreflect.FileDescriptor
 
 const file_remember_v1_admin_proto_rawDesc = "" +
@@ -659,12 +890,28 @@ const file_remember_v1_admin_proto_rawDesc = "" +
 	"\x03why\x18\r \x01(\tR\x03why\x12&\n" +
 	"\x0freplaced_by_ref\x18\x0e \x01(\tR\rreplacedByRef\"#\n" +
 	"\x0fRestoreResponse\x12\x10\n" +
-	"\x03ids\x18\x01 \x03(\x04R\x03ids2\xd3\x03\n" +
+	"\x03ids\x18\x01 \x03(\x04R\x03ids\"\x12\n" +
+	"\x10GetStatusRequest\"L\n" +
+	"\x11GetStatusResponse\x127\n" +
+	"\bembedder\x18\x01 \x01(\v2\x1b.remember.v1.EmbedderStatusR\bembedder\"\xbe\x01\n" +
+	"\x0eEmbedderStatus\x12\x14\n" +
+	"\x05model\x18\x01 \x01(\tR\x05model\x12\x14\n" +
+	"\x05ready\x18\x02 \x01(\bR\x05ready\x12\x14\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\x125\n" +
+	"\bretry_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\aretryAt\x123\n" +
+	"\tdownloads\x18\x05 \x03(\v2\x15.remember.v1.DownloadR\tdownloads\"^\n" +
+	"\bDownload\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
+	"\n" +
+	"done_bytes\x18\x02 \x01(\x03R\tdoneBytes\x12\x1f\n" +
+	"\vtotal_bytes\x18\x03 \x01(\x03R\n" +
+	"totalBytes2\xb9\x04\n" +
 	"\fAdminService\x12u\n" +
 	"\rCreatePairing\x12!.remember.v1.CreatePairingRequest\x1a\".remember.v1.CreatePairingResponse\"\x1d\x82\xd3\xe4\x93\x02\x17:\x01*\"\x12/v1/admin/pairings\x12g\n" +
 	"\n" +
 	"ListPeople\x12\x1e.remember.v1.ListPeopleRequest\x1a\x1f.remember.v1.ListPeopleResponse\"\x18\x82\xd3\xe4\x93\x02\x12\x12\x10/v1/admin/people\x12\x7f\n" +
-	"\rRemoveMachine\x12!.remember.v1.RemoveMachineRequest\x1a\".remember.v1.RemoveMachineResponse\"'\x82\xd3\xe4\x93\x02!*\x1f/v1/admin/machines/{machine_id}\x12b\n" +
+	"\rRemoveMachine\x12!.remember.v1.RemoveMachineRequest\x1a\".remember.v1.RemoveMachineResponse\"'\x82\xd3\xe4\x93\x02!*\x1f/v1/admin/machines/{machine_id}\x12d\n" +
+	"\tGetStatus\x12\x1d.remember.v1.GetStatusRequest\x1a\x1e.remember.v1.GetStatusResponse\"\x18\x82\xd3\xe4\x93\x02\x12\x12\x10/v1/admin/status\x12b\n" +
 	"\aRestore\x12\x1b.remember.v1.RestoreRequest\x1a\x1c.remember.v1.RestoreResponse\"\x1c\x82\xd3\xe4\x93\x02\x16:\x01*\"\x11/v1/admin/restoreB\xa5\x01\n" +
 	"\x0fcom.remember.v1B\n" +
 	"AdminProtoP\x01Z9github.com/hubloo/remember/pkg/gen/remember/v1;rememberv1\xa2\x02\x03RXX\xaa\x02\vRemember.V1\xca\x02\vRemember\\V1\xe2\x02\x17Remember\\V1\\GPBMetadata\xea\x02\fRemember::V1b\x06proto3"
@@ -681,7 +928,7 @@ func file_remember_v1_admin_proto_rawDescGZIP() []byte {
 	return file_remember_v1_admin_proto_rawDescData
 }
 
-var file_remember_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_remember_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_remember_v1_admin_proto_goTypes = []any{
 	(*CreatePairingRequest)(nil),  // 0: remember.v1.CreatePairingRequest
 	(*CreatePairingResponse)(nil), // 1: remember.v1.CreatePairingResponse
@@ -693,44 +940,53 @@ var file_remember_v1_admin_proto_goTypes = []any{
 	(*RestoreRequest)(nil),        // 7: remember.v1.RestoreRequest
 	(*RestoredRecord)(nil),        // 8: remember.v1.RestoredRecord
 	(*RestoreResponse)(nil),       // 9: remember.v1.RestoreResponse
-	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
-	(*Person)(nil),                // 11: remember.v1.Person
-	(*Machine)(nil),               // 12: remember.v1.Machine
-	(Kind)(0),                     // 13: remember.v1.Kind
-	(*ProjectRef)(nil),            // 14: remember.v1.ProjectRef
-	(Level)(0),                    // 15: remember.v1.Level
-	(JournalGenre)(0),             // 16: remember.v1.JournalGenre
-	(FactNature)(0),               // 17: remember.v1.FactNature
-	(FactOrigin)(0),               // 18: remember.v1.FactOrigin
-	(FactState)(0),                // 19: remember.v1.FactState
+	(*GetStatusRequest)(nil),      // 10: remember.v1.GetStatusRequest
+	(*GetStatusResponse)(nil),     // 11: remember.v1.GetStatusResponse
+	(*EmbedderStatus)(nil),        // 12: remember.v1.EmbedderStatus
+	(*Download)(nil),              // 13: remember.v1.Download
+	(*timestamppb.Timestamp)(nil), // 14: google.protobuf.Timestamp
+	(*Person)(nil),                // 15: remember.v1.Person
+	(*Machine)(nil),               // 16: remember.v1.Machine
+	(Kind)(0),                     // 17: remember.v1.Kind
+	(*ProjectRef)(nil),            // 18: remember.v1.ProjectRef
+	(Level)(0),                    // 19: remember.v1.Level
+	(JournalGenre)(0),             // 20: remember.v1.JournalGenre
+	(FactNature)(0),               // 21: remember.v1.FactNature
+	(FactOrigin)(0),               // 22: remember.v1.FactOrigin
+	(FactState)(0),                // 23: remember.v1.FactState
 }
 var file_remember_v1_admin_proto_depIdxs = []int32{
-	10, // 0: remember.v1.CreatePairingResponse.expires_at:type_name -> google.protobuf.Timestamp
+	14, // 0: remember.v1.CreatePairingResponse.expires_at:type_name -> google.protobuf.Timestamp
 	4,  // 1: remember.v1.ListPeopleResponse.people:type_name -> remember.v1.AdminPerson
-	11, // 2: remember.v1.AdminPerson.person:type_name -> remember.v1.Person
-	12, // 3: remember.v1.AdminPerson.machines:type_name -> remember.v1.Machine
+	15, // 2: remember.v1.AdminPerson.person:type_name -> remember.v1.Person
+	16, // 3: remember.v1.AdminPerson.machines:type_name -> remember.v1.Machine
 	8,  // 4: remember.v1.RestoreRequest.records:type_name -> remember.v1.RestoredRecord
-	13, // 5: remember.v1.RestoredRecord.kind:type_name -> remember.v1.Kind
-	14, // 6: remember.v1.RestoredRecord.project:type_name -> remember.v1.ProjectRef
-	15, // 7: remember.v1.RestoredRecord.level:type_name -> remember.v1.Level
-	10, // 8: remember.v1.RestoredRecord.created_at:type_name -> google.protobuf.Timestamp
-	16, // 9: remember.v1.RestoredRecord.genre:type_name -> remember.v1.JournalGenre
-	17, // 10: remember.v1.RestoredRecord.nature:type_name -> remember.v1.FactNature
-	18, // 11: remember.v1.RestoredRecord.origin:type_name -> remember.v1.FactOrigin
-	19, // 12: remember.v1.RestoredRecord.state:type_name -> remember.v1.FactState
-	0,  // 13: remember.v1.AdminService.CreatePairing:input_type -> remember.v1.CreatePairingRequest
-	2,  // 14: remember.v1.AdminService.ListPeople:input_type -> remember.v1.ListPeopleRequest
-	5,  // 15: remember.v1.AdminService.RemoveMachine:input_type -> remember.v1.RemoveMachineRequest
-	7,  // 16: remember.v1.AdminService.Restore:input_type -> remember.v1.RestoreRequest
-	1,  // 17: remember.v1.AdminService.CreatePairing:output_type -> remember.v1.CreatePairingResponse
-	3,  // 18: remember.v1.AdminService.ListPeople:output_type -> remember.v1.ListPeopleResponse
-	6,  // 19: remember.v1.AdminService.RemoveMachine:output_type -> remember.v1.RemoveMachineResponse
-	9,  // 20: remember.v1.AdminService.Restore:output_type -> remember.v1.RestoreResponse
-	17, // [17:21] is the sub-list for method output_type
-	13, // [13:17] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	17, // 5: remember.v1.RestoredRecord.kind:type_name -> remember.v1.Kind
+	18, // 6: remember.v1.RestoredRecord.project:type_name -> remember.v1.ProjectRef
+	19, // 7: remember.v1.RestoredRecord.level:type_name -> remember.v1.Level
+	14, // 8: remember.v1.RestoredRecord.created_at:type_name -> google.protobuf.Timestamp
+	20, // 9: remember.v1.RestoredRecord.genre:type_name -> remember.v1.JournalGenre
+	21, // 10: remember.v1.RestoredRecord.nature:type_name -> remember.v1.FactNature
+	22, // 11: remember.v1.RestoredRecord.origin:type_name -> remember.v1.FactOrigin
+	23, // 12: remember.v1.RestoredRecord.state:type_name -> remember.v1.FactState
+	12, // 13: remember.v1.GetStatusResponse.embedder:type_name -> remember.v1.EmbedderStatus
+	14, // 14: remember.v1.EmbedderStatus.retry_at:type_name -> google.protobuf.Timestamp
+	13, // 15: remember.v1.EmbedderStatus.downloads:type_name -> remember.v1.Download
+	0,  // 16: remember.v1.AdminService.CreatePairing:input_type -> remember.v1.CreatePairingRequest
+	2,  // 17: remember.v1.AdminService.ListPeople:input_type -> remember.v1.ListPeopleRequest
+	5,  // 18: remember.v1.AdminService.RemoveMachine:input_type -> remember.v1.RemoveMachineRequest
+	10, // 19: remember.v1.AdminService.GetStatus:input_type -> remember.v1.GetStatusRequest
+	7,  // 20: remember.v1.AdminService.Restore:input_type -> remember.v1.RestoreRequest
+	1,  // 21: remember.v1.AdminService.CreatePairing:output_type -> remember.v1.CreatePairingResponse
+	3,  // 22: remember.v1.AdminService.ListPeople:output_type -> remember.v1.ListPeopleResponse
+	6,  // 23: remember.v1.AdminService.RemoveMachine:output_type -> remember.v1.RemoveMachineResponse
+	11, // 24: remember.v1.AdminService.GetStatus:output_type -> remember.v1.GetStatusResponse
+	9,  // 25: remember.v1.AdminService.Restore:output_type -> remember.v1.RestoreResponse
+	21, // [21:26] is the sub-list for method output_type
+	16, // [16:21] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_remember_v1_admin_proto_init() }
@@ -747,7 +1003,7 @@ func file_remember_v1_admin_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_remember_v1_admin_proto_rawDesc), len(file_remember_v1_admin_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   10,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
