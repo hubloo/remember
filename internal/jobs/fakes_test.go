@@ -191,9 +191,10 @@ func (c *fakeClock) idle(t *testing.T) time.Duration {
 type fakeWork struct {
 	name string
 
-	mu     sync.Mutex
-	due    []string
-	dueErr error
+	mu       sync.Mutex
+	due      []string
+	dueErr   error
+	duePanic bool
 
 	// asked receives the limit of each call of Due, and runs each call of Run.
 	asked    chan int
@@ -230,6 +231,9 @@ func (w *fakeWork) Due(_ context.Context, limit int) ([]string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.asked <- limit
+	if w.duePanic {
+		panic("the table of the work broke")
+	}
 	if w.dueErr != nil {
 		return nil, w.dueErr
 	}
@@ -268,6 +272,13 @@ func (w *fakeWork) failDue(err error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.dueErr = err
+}
+
+// panicDue has Due panic, or no more for false.
+func (w *fakeWork) panicDue(panics bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.duePanic = panics
 }
 
 // next returns the next item the runner runs.

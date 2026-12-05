@@ -277,6 +277,35 @@ func TestTheRunnerKeepsTheCodeOfAnErrorAlone(t *testing.T) {
 	assert.NotContains(t, h.logs.String(), "deploy key")
 }
 
+func TestAnItemThatPanicsFailsAndTheRunnerGoesOn(t *testing.T) {
+	w := newFakeWork("journal", "a", "b")
+	h := start(t, newFakeLedger(), jobs.Register(w))
+	h.clock.idle(t)
+
+	w.next(t).finish(errPanic)
+
+	assert.Equal(t, "b", w.next(t).key)
+	require.Len(t, h.ledger.all(), 1)
+	assert.Equal(t, "JOB_PANICKED", h.ledger.all()[0].Error)
+	assert.Contains(t, h.logs.String(), `"message":"item panicked"`)
+	assert.NotContains(t, h.logs.String(), "the item broke", "the value of the panic could hold what the item holds")
+}
+
+func TestAWorkWhoseItemsPanicIsAskedAgainAtTheNextPoll(t *testing.T) {
+	w := newFakeWork("journal", "a")
+	w.panicDue(true)
+	h := start(t, newFakeLedger(), jobs.Register(w))
+
+	assert.Equal(t, jobs.PollEvery, h.clock.idle(t))
+	assert.Contains(t, h.logs.String(), `"message":"work panicked"`)
+	assert.Contains(t, h.logs.String(), `"error":"JOB_PANICKED"`)
+	assert.NotContains(t, h.logs.String(), "the table of the work broke")
+	w.panicDue(false)
+	h.clock.advance(jobs.PollEvery)
+
+	assert.Equal(t, "a", w.next(t).key)
+}
+
 func TestCodeFindsTheCodeOfAnError(t *testing.T) {
 	for want, err := range map[string]error{
 		"ITEM_BROKEN":       errBroken,

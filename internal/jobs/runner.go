@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -31,6 +32,9 @@ type clock interface {
 	// After returns a channel that receives the time once d has passed.
 	After(d time.Duration) <-chan time.Time
 }
+
+// errPanicked is the failure of an item whose run panicked.
+var errPanicked = errors.New("JOB_PANICKED")
 
 // workName is the form of the name of a work: lowercase words joined by dots or hyphens.
 var workName = regexp.MustCompile(`^[a-z0-9]+([.-][a-z0-9]+)*$`)
@@ -190,7 +194,7 @@ func (r *runner) step(ctx, runs context.Context, l *lane) time.Duration {
 	// The items running or waiting for their next try come first, the oldest: asking for them too
 	// leaves room for free items ready. The work leaves out the items set aside, however many.
 	limit := free + len(l.running) + l.waiting()
-	keys, err := l.work.Due(ctx, limit)
+	keys, err := r.due(ctx, l, limit)
 	if err != nil {
 		if ctx.Err() == nil {
 			r.log.Error().Err(err).Str("work", l.name).Msg("ask a work for its items")
@@ -268,7 +272,33 @@ func (r *runner) nextTry(l *lane, now time.Time) time.Duration {
 // launch runs the item key of l with the context runs.
 func (r *runner) launch(runs context.Context, l *lane, key string) {
 	l.running[key] = struct{}{}
-	go func() { l.ended <- ended{key: key, err: l.work.Run(runs, key)} }()
+	go func() { l.ended <- ended{key: key, err: r.run(runs, l, key)} }()
+}
+
+// due asks l for its items ready, and turns a panic into an error, which the dispatcher logs and
+// asks again at the next poll: a work must not stop the server, which its supervisor would start
+// again into the same panic. The log keeps the stack, never the value of the panic.
+func (r *runner) due(ctx context.Context, l *lane, limit int) (keys []string, err error) {
+	defer func() {
+		if recover() != nil {
+			r.log.Error().Str("work", l.name).Bytes("stack", debug.Stack()).Msg("work panicked")
+			keys, err = nil, errPanicked
+		}
+	}()
+	return l.work.Due(ctx, limit)
+}
+
+// run runs the item key of l, and turns a panic into a failure of the item, so that one item
+// cannot stop the server. The log keeps the stack, never the value of the panic, which could hold
+// what the item holds.
+func (r *runner) run(ctx context.Context, l *lane, key string) (err error) {
+	defer func() {
+		if recover() != nil {
+			r.log.Error().Str("work", l.name).Str("key", key).Bytes("stack", debug.Stack()).Msg("item panicked")
+			err = errPanicked
+		}
+	}()
+	return l.work.Run(ctx, key)
 }
 
 // end records how the run of an item of l ended, runs being the context it ran with. An item that
