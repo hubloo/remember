@@ -12,14 +12,18 @@ import (
 // key.pem:2:).
 const pemLinePrefix = `[ \t]*(?:(?:[^\s:]+[:-])?[0-9]+[\t:→-])?[ \t]*`
 
+// armorHeader is a header of a block of PEM (Proc-Type, DEK-Info, Comment) or of the ASCII armor
+// of PGP (Version, Comment, Charset, Hash), before the blank line of its armor.
+const armorHeader = `(?:Proc-Type|DEK-Info|Comment|Version|Charset|Hash): `
+
 var (
 	// pemLast is the last line of a private key in PEM.
 	pemLast = regexp.MustCompile(`-----END ` + pemHeader)
 	// pemLine is a line of a private key in PEM before its last, after the prefix a line may have:
-	// a line of base64 (16 characters at least, or ended by its padding), a header, or an empty
-	// line.
-	pemLine = regexp.MustCompile(`^(` + pemLinePrefix + `)(?:[A-Za-z0-9+/]{16,}=*|[A-Za-z0-9+/]*={1,2}|` +
-		`(?:Proc-Type|DEK-Info|Comment): .*|)\\?\r?$`)
+	// a line of base64 (16 characters at least, or ended by its padding), the checksum of an armor
+	// of PGP (=XXXX), a header, or an empty line.
+	pemLine = regexp.MustCompile(`^(` + pemLinePrefix + `)(?:[A-Za-z0-9+/]{16,}=*|[A-Za-z0-9+/]*={1,2}|=[A-Za-z0-9+/]{4}|` +
+		armorHeader + `.*|)\\?\r?$`)
 	// pemTail is the base64 that ends a line, which may be the part of a line of a key a cut left.
 	pemTail = regexp.MustCompile(`[A-Za-z0-9+/=]{16,}$`)
 )
