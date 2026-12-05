@@ -27,8 +27,9 @@ type Work interface {
 	// out the items set aside, whose Attempts in the Ledger are SetAside. A key is an opaque
 	// identifier, never what the item holds, and names its item until it is done.
 	Due(ctx context.Context, limit int) ([]string, error)
-	// Run runs the item key. An error is a failure, which the runner tries again later; an error
-	// that wraps ErrLater, an outage, which it tries again without counting it. An item already
-	// done, or gone, is no failure: Run does nothing and returns nil.
+	// Run runs the item key, its calls of a model with the priority of the work (WithPriority). An
+	// error is a failure, which the runner tries again later; an error that wraps ErrLater, an
+	// outage, which it tries again without counting it. An item already done, or gone, is no
+	// failure: Run does nothing and returns nil.
 	Run(ctx context.Context, key string) error
 }
