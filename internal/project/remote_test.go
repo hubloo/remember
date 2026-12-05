@@ -43,6 +43,8 @@ func TestOfRemote(t *testing.T) {
 		"suffix in upper case on github": {"https://github.com/golang/go.GIT", goProject},
 		"suffix in any case on github":   {"git@github.com:Golang/Go.Git", goProject},
 		"github ignores case":            {"https://GitHub.com/Golang/Go", goProject},
+		"ssh of github on port 443":      {"ssh://git@ssh.github.com:443/golang/go.git", goProject},
+		"ssh of github in upper case":    {"ssh://git@SSH.GitHub.com:443/Golang/Go.git", goProject},
 		"github ignores case in scp":     {"git@GITHUB.COM:Golang/Go.git", goProject},
 		"https with a port":              {"https://github.com:443/golang/go.git", goProject},
 		"ssh with a port and a password": {"ssh://git:secret@github.com:2222/golang/go.git", goProject},
@@ -62,6 +64,14 @@ func TestOfRemote(t *testing.T) {
 		"another host keeps the case of its path": {
 			"https://Git.Example.com/Team/Tool.git",
 			project.Project{Key: "git.example.com/Team/Tool", Organization: "git.example.com/Team", Name: "Tool"},
+		},
+		"ssh of gitlab on port 443": {
+			"ssh://git@altssh.gitlab.com:443/gitlab-org/api/client-go.git",
+			project.Project{Key: "gitlab.com/gitlab-org/api/client-go", Organization: "gitlab.com/gitlab-org", Name: "client-go"},
+		},
+		"an ssh alias stays as written": {
+			"git@github-work:golang/go.git",
+			project.Project{Key: "github-work/golang/go", Organization: "github-work/golang", Name: "go"},
 		},
 		"another host keeps a suffix in another case": {
 			"https://git.example.com/team/tool.GIT",

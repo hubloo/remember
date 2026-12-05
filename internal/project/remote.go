@@ -15,6 +15,12 @@ import (
 // the case of its paths, since it may tell them apart.
 var caseless = map[string]bool{"github.com": true, "gitlab.com": true}
 
+// canonicalHosts are the hosts GitHub and GitLab serve ssh on port 443 from, for the networks that
+// let nothing else out, each with the host of the same repositories: a clone through either is
+// one project. An alias of the ssh configuration of a person, which may stand for any host, is
+// left as written.
+var canonicalHosts = map[string]string{"ssh.github.com": "github.com", "altssh.gitlab.com": "gitlab.com"}
+
 // hostingSchemes are the schemes of the URLs git reaches a server with.
 var hostingSchemes = map[string]bool{
 	"https": true, "http": true, "ssh": true, "git": true, "git+ssh": true, "ssh+git": true,
@@ -31,8 +37,8 @@ var hostName = regexp.MustCompile(`^[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?(\.
 // OfRemote returns the project of the repository a git remote URL names on a server, the same for
 // every form of the URL: its key is host/owner/repo, the host in lower case, without user,
 // password, port, scheme or .git suffix, the whole in lower case on the hosts that ignore case
-// (GitHub, GitLab), where the suffix is dropped in any case too. The credentials of the URL never
-// reach the project.
+// (GitHub, GitLab), where the suffix is dropped in any case too. The hosts of their ssh on port 443
+// are theirs. The credentials of the URL never reach the project.
 //
 // The forms that name a server are a URL of scheme https, http, ssh, git, git+ssh or ssh+git, and
 // the [user@]host:path form of ssh; the host is a DNS name, a single label (an ssh alias,
@@ -46,6 +52,9 @@ func OfRemote(raw string) (Project, bool) {
 		return Project{}, false
 	}
 	host = strings.ToLower(host)
+	if canonical, ok := canonicalHosts[host]; ok {
+		host = canonical
+	}
 	if caseless[host] {
 		repoPath = strings.ToLower(repoPath)
 	}
