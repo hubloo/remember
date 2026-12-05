@@ -18,6 +18,9 @@ func TestClaudeCodePassesTheContractOfAModel(t *testing.T) {
 			Answer:   f.succeed,
 			Refuse:   func() { f.printResult(map[string]any{"is_error": true, "stop_reason": "refusal"}) },
 			Truncate: func() { f.printResult(map[string]any{"is_error": true, "api_error": "max_output_tokens"}) },
+			Overflow: func() {
+				f.printResult(map[string]any{"is_error": true, "api_error_status": 400, "terminal_reason": "prompt_too_long"})
+			},
 			Reject:   func() { f.printResult(map[string]any{"is_error": true, "api_error_status": 401}) },
 			Fail:     func() { f.printResult(map[string]any{"is_error": true, "api_error_status": 500}) },
 			Hang:     f.hang,

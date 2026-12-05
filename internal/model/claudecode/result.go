@@ -24,6 +24,9 @@ type result struct {
 	StructuredOutput json.RawMessage `json:"structured_output"`
 	// StopReason is why the model stopped: refusal when it refused to answer.
 	StopReason string `json:"stop_reason"`
+	// TerminalReason is why the call ended: prompt_too_long for a prompt over what the model
+	// reads at once.
+	TerminalReason string `json:"terminal_reason"`
 	// APIError names what went wrong, such as no_credential or max_output_tokens.
 	APIError string `json:"api_error"`
 	// APIErrorStatus is the HTTP status of the error of the API, zero without one.
@@ -97,6 +100,8 @@ func (r result) err() error {
 		return fmt.Errorf("%w: the model refused to answer", model.ErrRefused)
 	case r.APIError == "max_output_tokens" || r.StopReason == "max_tokens":
 		return fmt.Errorf("%w: the answer reached the maximum output tokens", model.ErrTruncated)
+	case r.TerminalReason == "prompt_too_long":
+		return fmt.Errorf("%w: the prompt is over what the model reads at once", model.ErrPromptTooLong)
 	case !r.IsError && r.Subtype == "success":
 		return nil
 	case slices.Contains(unavailableStatuses, r.APIErrorStatus) || slices.Contains(unavailableErrors, r.APIError):

@@ -50,14 +50,17 @@ var (
 	ErrRefused = errors.New("MODEL_REFUSED")
 	// ErrTruncated is an answer cut short by the maximum output tokens of its request.
 	ErrTruncated = errors.New("MODEL_TRUNCATED")
+	// ErrPromptTooLong is a request over what the model reads at once: sent again as it is, it
+	// fails again, and only a shorter prompt passes.
+	ErrPromptTooLong = errors.New("MODEL_PROMPT_TOO_LONG")
 )
 
 // Model completes requests with one model of one provider. It is safe for concurrent use.
 type Model interface {
 	// Complete sends req and returns the answer. It fails with ErrInvalidRequest, before sending
 	// anything, for a request Validate refuses; with ErrTimeout when the timeout of req passes; with
-	// the error of ctx when ctx ends first; otherwise with ErrUnavailable, ErrRefused, ErrTruncated
-	// or ErrFailed.
+	// the error of ctx when ctx ends first; otherwise with ErrUnavailable, ErrRefused, ErrTruncated,
+	// ErrPromptTooLong or ErrFailed.
 	Complete(ctx context.Context, req Request) (Response, error)
 }
 

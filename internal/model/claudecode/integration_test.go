@@ -41,11 +41,13 @@ import (
 const checkedWith = "2.1.336"
 
 // messages is a mock of the Messages API. It answers text, or calls the StructuredOutput tool when
-// a request offers it, or fails every request with status when it is set.
+// a request offers it, or fails every request with status when it is set, and the error error, an
+// error of authentication when it is not.
 type messages struct {
 	mu       sync.Mutex
 	requests []apiRequest
 	status   int
+	error    string
 }
 
 // apiRequest is a request to the Messages API as the mock received it.
@@ -77,12 +79,15 @@ func (m *messages) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.Unmarshal(raw, &body)
 	m.mu.Lock()
 	m.requests = append(m.requests, apiRequest{Header: r.Header.Clone(), Body: body, Raw: string(raw)})
-	status := m.status
+	status, failure := m.status, m.error
 	m.mu.Unlock()
 	if status != 0 {
+		if failure == "" {
+			failure = `{"type":"authentication_error","message":"invalid x-api-key"}`
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
-		_, _ = io.WriteString(w, `{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`)
+		_, _ = io.WriteString(w, `{"type":"error","error":`+failure+`}`)
 		return
 	}
 	block := map[string]any{"type": "text", "text": ""}
@@ -385,6 +390,18 @@ func TestInstalledClaudeIsUnavailableWhenTheAPIRefusesTheKey(t *testing.T) {
 	_, err := m.Complete(t.Context(), model.Request{Prompt: "ping"})
 
 	require.ErrorIs(t, err, model.ErrUnavailable)
+}
+
+func TestInstalledClaudeTellsAPromptOverWhatTheModelReads(t *testing.T) {
+	api := &messages{
+		status: http.StatusBadRequest,
+		error:  `{"type":"invalid_request_error","message":"prompt is too long: 250000 tokens > 200000 maximum"}`,
+	}
+	m := installed(t, api, newAccount(t))
+
+	_, err := m.Complete(t.Context(), model.Request{Prompt: "ping"})
+
+	require.ErrorIs(t, err, model.ErrPromptTooLong)
 }
 
 // filesHolding are the files under root that hold text.
