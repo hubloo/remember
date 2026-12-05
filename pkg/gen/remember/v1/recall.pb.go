@@ -28,7 +28,7 @@ type RecallState int32
 
 const (
 	RecallState_RECALL_STATE_UNSPECIFIED RecallState = 0
-	// The server is at work: ask again at the next action.
+	// The server is at work: ask again a moment later.
 	RecallState_RECALL_STATE_PENDING RecallState = 1
 	// The items are ready for the agent.
 	RecallState_RECALL_STATE_READY RecallState = 2
