@@ -98,6 +98,7 @@ How the domains of the memory work together, from a turn trace to a recall, is i
 | `internal/jobs`      | the work in the background: bounded model calls, retries, what always fails |
 | `internal/api`       | the routes of the server                                                    |
 | `internal/transport` | the listeners and their implementations                                     |
+| `internal/keystore`  | the key of a machine, or of the server, and its certificate                 |
 | `internal/client`    | the client of the server the commands use                                   |
 | `internal/project`   | the identity of a project, computed on the machine                          |
 | `internal/capture`   | the turn trace, the secret filter, the queue of a session                   |
