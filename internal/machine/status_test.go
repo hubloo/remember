@@ -2,11 +2,14 @@ package machine_test
 
 import (
 	"net/http"
+	"os"
 	"testing"
 
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/hubloo/remember/internal/capture/files"
 	"github.com/hubloo/remember/internal/client"
 	"github.com/hubloo/remember/internal/transport"
 	rememberv1 "github.com/hubloo/remember/pkg/gen/remember/v1"
@@ -22,7 +25,8 @@ func TestStatusTellsTheServerOfThisMachine(t *testing.T) {
 	require.Equal(t, 0, r.code, r.errOut)
 	assert.Equal(t, "server   this machine, over "+home.Socket()+"\n"+
 		"paired   with no server: acting for the owner of this one\n"+
-		"answers  remember v0.3.0 (go1.27.1), api v1\n", r.out)
+		"answers  remember v0.3.0 (go1.27.1), api v1\n"+
+		"queued   nothing\n", r.out)
 	assert.Empty(t, r.errOut)
 }
 
@@ -36,7 +40,8 @@ func TestStatusTellsTheServerTheMachineIsPairedWith(t *testing.T) {
 	require.Equal(t, 0, r.code, r.errOut)
 	assert.Equal(t, "server   "+n.url+"\n"+
 		"paired   as laptop, for ada\n"+
-		"answers  remember v0.3.0 (go1.27.1), api v1\n", r.out)
+		"answers  remember v0.3.0 (go1.27.1), api v1\n"+
+		"queued   nothing\n", r.out)
 }
 
 func TestStatusExitsFourWhenTheServerIsUnreachable(t *testing.T) {
@@ -50,7 +55,8 @@ func TestStatusExitsFourWhenTheServerIsUnreachable(t *testing.T) {
 	assert.Equal(t, cli.ExitMachine, r.code)
 	assert.Equal(t, "server   "+n.url+"\n"+
 		"paired   as laptop, for ada\n"+
-		"answers  no: unreachable\n", r.out)
+		"answers  no: unreachable\n"+
+		"queued   nothing\n", r.out)
 	assert.Contains(t, r.errOut, "remember: the server at "+n.url+" is unreachable, check the network and that the server runs: ")
 
 	homes(t)
@@ -60,6 +66,34 @@ func TestStatusExitsFourWhenTheServerIsUnreachable(t *testing.T) {
 	assert.Equal(t, cli.ExitMachine, local.code)
 	assert.Contains(t, local.out, "answers  no: unreachable\n")
 	assert.Contains(t, local.errOut, "pair this machine with a server with `remember join <code>`")
+}
+
+func TestStatusCountsWhatWaitsForTheServer(t *testing.T) {
+	home := homes(t)
+	queue := files.New(home.Queue(), 0, zerolog.Nop())
+	for _, session := range []string{"session-1", "session-1", "session-2"} {
+		require.NoError(t, queue.Append(t.Context(), session, []byte("a turn")))
+	}
+
+	r := run(t, []string{"status"})
+
+	assert.Equal(t, cli.ExitMachine, r.code, "the server is unreachable")
+	assert.Contains(t, r.out, "answers  no: unreachable\n"+
+		"queued   3 records of 2 sessions wait for the server\n")
+}
+
+func TestStatusSaysWhenTheQueuesCannotBeRead(t *testing.T) {
+	home := homes(t)
+	serveSocket(t, home, api{})
+	require.NoError(t, os.MkdirAll(home.ClientDir(), 0o700))
+	require.NoError(t, os.WriteFile(home.Queue(), []byte("no folder"), 0o600))
+
+	r := run(t, []string{"status"})
+
+	assert.Equal(t, cli.ExitMachine, r.code)
+	assert.Contains(t, r.out, "answers  remember v0.3.0 (go1.27.1), api v1\n"+
+		"queued   unknown: the queues cannot be read\n")
+	assert.Contains(t, r.errOut, "remember: read the queues of the sessions: ")
 }
 
 func TestStatusSaysWhenTheServerServesAnotherAPI(t *testing.T) {
