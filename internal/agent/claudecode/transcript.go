@@ -105,13 +105,15 @@ func blocksOf(content []byte) []block {
 const synthetic = "<synthetic>"
 
 // notPrompts open the text of the user lines that start no turn: what a local command printed,
-// the shell commands the user ran on their own and their output, and the notice of an interrupted
-// request.
+// and the shell commands the user ran on their own and their output.
 var notPrompts = []string{
 	"<local-command-stdout>", "<local-command-stderr>", "<local-command-caveat>",
 	"<bash-input>", "<bash-stdout>", "<bash-stderr>",
-	"[Request interrupted by user",
 }
+
+// interruption opens the notice Claude Code writes when the user interrupts the agent: it stands
+// for the agent, which stopped there.
+const interruption = "[Request interrupted by user"
 
 // resultBlock is a block of the results of tools as Claude Code writes it, without spaces: the
 // quotes of a text are escaped, so a line holds it only as a block.
@@ -150,7 +152,8 @@ const (
 	// asked is a message that may start a turn: what the user wrote, a command they ran, or what
 	// Claude Code told the model when it started a turn on its own.
 	asked
-	// byAgent is a line of the agent.
+	// byAgent is a line of the agent: a reply, an error of the API, or the notice of an
+	// interruption.
 	byAgent
 	// results carries the results of tools.
 	results
@@ -210,6 +213,9 @@ func (h head) user() (kind, string) {
 		text = strings.Join(parts, "\n")
 	}
 	text = strings.TrimSpace(text)
+	if strings.HasPrefix(text, interruption) {
+		return byAgent, ""
+	}
 	for _, prefix := range notPrompts {
 		if strings.HasPrefix(text, prefix) {
 			return other, ""
@@ -261,7 +267,12 @@ func (c *claudeCode) LastTurn(ctx context.Context, event agent.Event) (agent.Tur
 		return startedTurn(ctx, event)
 	}
 	read := reading{open: true}
-	if err := readBackward(ctx, event.Transcript, read.add); err != nil {
+	err := readBackward(ctx, event.Transcript, read.add)
+	switch {
+	case errors.Is(err, fs.ErrNotExist) && event.Moment == agent.MomentSessionEnd:
+		// A session ended before its first message has no transcript.
+		return agent.Turn{}, fmt.Errorf("%w: %s", agent.ErrNoTurn, event.Transcript)
+	case err != nil:
 		return agent.Turn{}, err
 	}
 	if read.open {
@@ -315,7 +326,7 @@ func readBackward(ctx context.Context, path string, add func(data []byte)) error
 }
 
 // reading gathers the last turn of a transcript from its lines, read from the end: the lines after
-// the message that started it, then the turns before it.
+// the last message that took a place, then the turns before it.
 type reading struct {
 	// open says whether the message that started the turn is still to read.
 	open     bool
@@ -332,8 +343,12 @@ func (r *reading) add(data []byte) {
 	e, ok := readEntry(data)
 	switch {
 	case !ok:
-	case e.kind == asked:
+	case e.kind == asked && r.building.followed:
 		r.start, r.open = e, false
+	case e.kind == asked:
+		// Nothing of the agent follows the message, which takes no place: a command that only ran
+		// in Claude Code, or a message the user took back. What came after it is no turn.
+		r.building = building{}
 	default:
 		r.building.add(e)
 	}
@@ -343,7 +358,9 @@ func (r *reading) add(data []byte) {
 // of each and nothing more, so that a turn of a long session holds what maxText and maxKept
 // allow, however long its lines.
 type building struct {
-	end time.Time
+	// followed says whether anything of the agent came after the message.
+	followed bool
+	end      time.Time
 	// actions are the tool calls of the turn, the last first, and results the results of those
 	// not read yet, by the id of their call.
 	actions []agent.Action
@@ -365,6 +382,9 @@ type result struct {
 func (b *building) add(e entry) {
 	if at, ok := e.time(); ok && at.After(b.end) {
 		b.end = at
+	}
+	if e.kind == byAgent {
+		b.followed = true
 	}
 	switch {
 	case e.kind == results:
@@ -431,9 +451,8 @@ type before struct {
 	// whole, since a tool call or a message came before it.
 	answer   []string
 	answered bool
-	// replied says whether the agent answered the message after the line read last: a command that
-	// only changed a setting, or a message the user took back at once, started no turn.
-	replied bool
+	// followed says whether anything of the agent came after the message read last.
+	followed bool
 }
 
 // read reads a line before the message.
@@ -446,19 +465,24 @@ func (b *before) read(data []byte) {
 	}
 }
 
+// add counts the messages that took a place: those anything of the agent follows. A command
+// that only ran in Claude Code, which changed its model or compacted the conversation, takes
+// none, nor a message the user took back before the agent replied.
 func (b *before) add(e entry) {
 	switch {
-	case e.kind == asked && b.replied:
+	case e.kind == asked && b.followed:
 		b.turns++
 		if len(b.messages) < agent.MaxEarlier {
 			b.messages = append(b.messages, cut(e.text, maxText))
 		}
-		b.replied, b.answered = false, true
+		b.followed, b.answered = false, true
 	case e.kind == asked:
-		// It started no turn: the message before may have.
-	case e.reply():
-		b.replied = true
-		b.collect(e)
+		// It took no place: the message before may have.
+	case e.kind == byAgent:
+		b.followed = true
+		if e.reply() {
+			b.collect(e)
+		}
 	}
 }
 
