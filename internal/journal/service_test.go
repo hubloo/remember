@@ -28,6 +28,7 @@ func TestStoreKeepsATraceAndRecordsItsTurnInItsSession(t *testing.T) {
 	p, ok := h.pending(t, h.owner, due[0].ID)
 	require.True(t, ok)
 	assert.Equal(t, journal.Pending{ID: due[0].ID, Machine: 7, Trace: tr}, p)
+	assert.Equal(t, []string{journal.WorkName}, h.waker.names(), "the writer is woken")
 }
 
 func TestStoreKeepsNothingOfATurnItsSessionReceivedAlready(t *testing.T) {
@@ -43,6 +44,7 @@ func TestStoreKeepsNothingOfATurnItsSessionReceivedAlready(t *testing.T) {
 	}
 
 	assert.Empty(t, h.due(t), "a turn journaled or below it is not kept again")
+	assert.Len(t, h.waker.names(), 1, "nothing new wakes the writer")
 }
 
 func TestStoreRefusesATraceThatIsNotValidAndKeepsNothing(t *testing.T) {
@@ -65,6 +67,7 @@ func TestStoreKeepsNothingWhenItsSessionCannotTakeTheTurn(t *testing.T) {
 
 	require.ErrorIs(t, err, errFailure)
 	assert.Empty(t, h.due(t))
+	assert.Empty(t, h.waker.names())
 }
 
 func TestStoreKeepsTheTracesOfEachPersonApart(t *testing.T) {
