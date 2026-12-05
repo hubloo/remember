@@ -3,7 +3,6 @@ package claudecode
 import (
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 
 	"github.com/hubloo/remember/internal/agent"
 )
@@ -110,19 +109,18 @@ func editGroups(f *jsonFile, event string, raw json.RawMessage, keep func(handle
 
 // installHooks adds the handler of Remember at each of its events, once, and removes its handlers
 // from anywhere else: those of a program that moved, of an event it no longer uses.
-func installHooks(f *jsonFile, program string) error {
-	all, _, err := hooksOf(f)
+func installHooks(f *jsonFile, rec *record, program string) error {
+	all, existed, err := hooksOf(f)
 	if err != nil {
 		return err
 	}
-	ours := oursFor(program)
 	changed := false
 	installed := map[string]bool{}
 	for i := 0; i < len(all); i++ {
 		event := all[i].key
 		want := wanted(event, program)
 		groups, edited, err := editGroups(f, event, all[i].value, func(h json.RawMessage) bool {
-			if !ours(commandOf(h)) {
+			if !rec.ours(commandOf(h)) {
 				return true
 			}
 			if want != nil && !installed[event] && same(h, want) {
@@ -164,6 +162,8 @@ func installHooks(f *jsonFile, program string) error {
 			if err := json.Unmarshal(raw, &groups); err != nil {
 				return fmt.Errorf("%w: %s: the %s hooks are not a list", agent.ErrInvalidSettings, f.name, h.event)
 			}
+		} else {
+			rec.created(place{File: inSettings, Path: []string{hooksKey, h.event}})
 		}
 		if err := all.setValue(h.event, append(groups, group)); err != nil {
 			return err
@@ -172,65 +172,40 @@ func installHooks(f *jsonFile, program string) error {
 	if !changed {
 		return nil
 	}
+	if !existed {
+		rec.created(place{File: inSettings, Path: []string{hooksKey}})
+	}
 	f.dirty = true
 	return f.root.setValue(hooksKey, all)
 }
 
-// removeHooks removes the handlers of Remember from every event, and the lists of handlers and the
-// hooks it leaves empty.
-func removeHooks(f *jsonFile, ours func(command string) bool) error {
+// removeHooks removes the handlers of Remember from every event, and returns the places it took
+// any from.
+func removeHooks(f *jsonFile, ours func(command string) bool) ([]place, error) {
 	all, existed, err := hooksOf(f)
 	if err != nil || !existed {
-		return err
+		return nil, err
 	}
-	changed := false
-	for i := 0; i < len(all); i++ {
+	var touched []place
+	for i := range all {
 		event := all[i].key
 		groups, edited, err := editGroups(f, event, all[i].value, func(h json.RawMessage) bool {
 			return !ours(commandOf(h))
 		})
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !edited {
 			continue
 		}
-		changed = true
-		if len(groups) == 0 {
-			all.remove(event)
-			i--
-			continue
-		}
 		if err := all.setValue(event, groups); err != nil {
-			return err
+			return nil, err
 		}
+		touched = append(touched, place{File: inSettings, Path: []string{hooksKey, event}})
 	}
-	if !changed {
-		return nil
+	if len(touched) == 0 {
+		return nil, nil
 	}
 	f.dirty = true
-	if len(all) == 0 {
-		f.root.remove(hooksKey)
-		return nil
-	}
-	return f.root.setValue(hooksKey, all)
-}
-
-// programName is the name of the program of Remember, by which a hook is known as its own wherever
-// the program lives.
-const programName = "remember"
-
-// oursFor says whether the command of a handler runs a hook of Remember: program, or any program
-// named remember.
-func oursFor(program string) func(command string) bool {
-	return func(command string) bool {
-		words, ok := splitWords(command)
-		if !ok || len(words) != 3 || words[1] != "hook" {
-			return false
-		}
-		if _, err := agent.ParseMoment(words[2]); err != nil {
-			return false
-		}
-		return words[0] != "" && (words[0] == program || filepath.Base(words[0]) == programName)
-	}
+	return append(touched, place{File: inSettings, Path: []string{hooksKey}}), f.root.setValue(hooksKey, all)
 }

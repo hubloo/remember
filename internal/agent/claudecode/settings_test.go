@@ -55,20 +55,42 @@ const userSettings = `{
 }
 `
 
-// home is the home folder of a test and its settings.
+// userConfig is the configuration Claude Code keeps for a user, written without a final newline
+// as Claude Code writes it, with an MCP server of the user's own.
+const userConfig = `{
+  "numStartups": 42,
+  "autoUpdates": false,
+  "mcpServers": {
+    "garden-docs": {
+      "type": "stdio",
+      "command": "/opt/garden/bin/docs-server",
+      "args": [],
+      "env": {}
+    }
+  },
+  "projects": {
+    "/work/garden": {
+      "allowedTools": [],
+      "mcpServers": {}
+    }
+  }
+}`
+
+// home is the home folder of a test and its files.
 type home struct {
-	agent    agent.Agent
-	folders  agent.Folders
-	settings string
+	agent            agent.Agent
+	folders          agent.Folders
+	settings, config string
 }
 
 func newHome(t *testing.T) home {
 	t.Helper()
-	folders := agent.Folders{Home: t.TempDir()}
+	folders := agent.Folders{Home: t.TempDir(), State: filepath.Join(t.TempDir(), "client")}
 	return home{
 		agent:    claudecode.New(folders),
 		folders:  folders,
 		settings: filepath.Join(folders.Home, ".claude", "settings.json"),
+		config:   filepath.Join(folders.Home, ".claude.json"),
 	}
 }
 
@@ -86,12 +108,12 @@ func (h home) remove(t *testing.T) agent.Change {
 	return change
 }
 
-func TestSettingUpInstallsTheHooks(t *testing.T) {
+func TestSettingUpInstallsTheHooksTheServerAndTurnsTheMemoryOff(t *testing.T) {
 	h := newHome(t)
 
 	change := h.setup(t, program)
 
-	assert.Equal(t, agent.Change{Files: []string{h.settings}}, change)
+	assert.Equal(t, agent.Change{Files: []string{h.settings, h.config}}, change)
 	//nolint:testifylint // the bytes: the file is written as Claude Code writes it
 	assert.Equal(t, `{
   "hooks": {
@@ -161,23 +183,81 @@ func TestSettingUpInstallsTheHooks(t *testing.T) {
         ]
       }
     ]
-  }
+  },
+  "autoMemoryEnabled": false
 }
 `, read(t, h.settings))
+	//nolint:testifylint // the bytes: the file is written as Claude Code writes it
+	assert.Equal(t, `{
+  "mcpServers": {
+    "remember": {
+      "type": "stdio",
+      "command": "/opt/remember/bin/remember",
+      "args": [
+        "mcp"
+      ],
+      "env": {}
+    }
+  }
+}
+`, read(t, h.config))
 }
 
 func TestSettingUpKeepsEverythingElse(t *testing.T) {
 	h := newHome(t)
 	write(t, h.settings, userSettings)
+	write(t, h.config, userConfig)
 
 	h.setup(t, program)
 
 	settings := read(t, h.settings)
-	assert.True(t, strings.HasPrefix(settings, "{\n  \"model\": \"opus\",\n  \"autoMemoryEnabled\": true,\n  \"permissions\": {"), settings)
+	assert.True(t, strings.HasPrefix(settings, "{\n  \"model\": \"opus\",\n  \"autoMemoryEnabled\": false,\n  \"permissions\": {"), settings)
 	assert.Contains(t, settings, `"command": "check-edit && echo <ok>"`)
 	assert.Contains(t, settings, `"LEVEL": 1.50`)
 	assert.Less(t, strings.Index(settings, `"say done"`), strings.Index(settings, `hook turn-end`), "the hook of the user runs first")
 	assert.Less(t, strings.Index(settings, `"PreToolUse"`), strings.Index(settings, `"SessionStart"`))
+	config := read(t, h.config)
+	assert.True(t, strings.HasPrefix(config, "{\n  \"numStartups\": 42,\n  \"autoUpdates\": false,\n  \"mcpServers\": {\n    \"garden-docs\": {"), config)
+	assert.Less(t, strings.Index(config, `"garden-docs"`), strings.Index(config, `"remember"`))
+	assert.True(t, strings.HasSuffix(config, "\n    }\n  }\n}"), "the file still ends without a newline")
+}
+
+func TestTheMemoryAlreadyOffStaysOff(t *testing.T) {
+	h := newHome(t)
+	const settings = "{\n  \"autoMemoryEnabled\": false\n}\n"
+	write(t, h.settings, settings)
+
+	h.setup(t, program)
+	h.remove(t)
+
+	assert.Equal(t, settings, read(t, h.settings)) //nolint:testifylint // the bytes: nothing else moved
+}
+
+func TestWhatTheUserChangedSinceSetupIsTheirs(t *testing.T) {
+	h := newHome(t)
+	write(t, h.settings, userSettings)
+	write(t, h.config, userConfig)
+	h.setup(t, program)
+	write(t, h.settings, strings.Replace(read(t, h.settings), `"autoMemoryEnabled": false`, `"autoMemoryEnabled": "later"`, 1))
+	write(t, h.config, strings.Replace(read(t, h.config), program, "/opt/other/bin/server", 1))
+
+	h.remove(t)
+
+	assert.Contains(t, read(t, h.settings), `"autoMemoryEnabled": "later"`)
+	assert.Contains(t, read(t, h.config), `"/opt/other/bin/server"`)
+	assert.NotContains(t, read(t, h.settings), "hook session-start")
+}
+
+func TestAServerOfTheSameNameIsPutBack(t *testing.T) {
+	h := newHome(t)
+	const config = `{"mcpServers": {"remember": {"command": "notes-server"}}}`
+	write(t, h.config, config)
+
+	h.setup(t, program)
+	assert.Contains(t, read(t, h.config), program)
+	h.remove(t)
+
+	assert.JSONEq(t, config, read(t, h.config))
 }
 
 func TestRemovingGivesBackTheSettings(t *testing.T) {
@@ -188,9 +268,11 @@ func TestRemovingGivesBackTheSettings(t *testing.T) {
 	first := h.remove(t)
 	second := h.remove(t)
 
-	assert.Equal(t, agent.Change{Files: []string{h.settings}}, first)
+	assert.Equal(t, agent.Change{Files: []string{h.settings, h.config}}, first)
 	assert.False(t, second.Changed())
 	assert.Equal(t, userSettings, read(t, h.settings)) //nolint:testifylint // the bytes: nothing else moved
+	_, err := os.Stat(h.config)
+	require.ErrorIs(t, err, os.ErrNotExist, "the configuration setup made is gone")
 }
 
 func TestAProgramWithSpacesIsQuoted(t *testing.T) {
@@ -203,7 +285,8 @@ func TestAProgramWithSpacesIsQuoted(t *testing.T) {
 	assert.Contains(t, read(t, h.settings), `"command": "'/Users/Jo O'\\''Neil/go/bin/remember' hook action"`)
 	assert.False(t, again.Changed())
 	h.remove(t)
-	assert.JSONEq(t, "{}", read(t, h.settings))
+	_, err := os.Stat(h.settings)
+	require.ErrorIs(t, err, os.ErrNotExist, "the settings setup made are gone")
 }
 
 func TestHooksOfAnotherProgramOfRememberAreReplaced(t *testing.T) {
@@ -225,6 +308,36 @@ func TestHooksOfAnotherProgramOfRememberAreReplaced(t *testing.T) {
 	assert.NotContains(t, settings, "/old/bin")
 	assert.Equal(t, 1, strings.Count(settings, "hook action"))
 	assert.Contains(t, settings, "remember hook turn-end && say done", "a command that does more is the user's")
+}
+
+func TestRemovingWithoutTheRecordRemovesWhatIsRemembers(t *testing.T) {
+	h := newHome(t)
+	write(t, h.settings, `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}}`)
+	h.setup(t, program)
+	require.NoError(t, os.RemoveAll(h.folders.State))
+
+	change := h.remove(t)
+
+	assert.Equal(t, agent.Change{Files: []string{h.settings, h.config}}, change)
+	assert.JSONEq(t, `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}, "autoMemoryEnabled": false}`, read(t, h.settings))
+	assert.JSONEq(t, `{}`, read(t, h.config))
+}
+
+func TestRemovingForgetsWhatSetupChanged(t *testing.T) {
+	h := newHome(t)
+	h.setup(t, program)
+	entries, err := os.ReadDir(h.folders.State)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	info, err := entries[0].Info()
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+
+	h.remove(t)
+
+	entries, err = os.ReadDir(h.folders.State)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
 }
 
 func TestTheHandlersOfTheUserInAGroupOfRememberStay(t *testing.T) {
@@ -251,16 +364,34 @@ func TestHooksOfShapesRememberDoesNotKnowAreKept(t *testing.T) {
 }
 
 func TestSettingsOfTheWrongShapeAreLeftAlone(t *testing.T) {
-	for _, settings := range []string{`[]`, `{"a": }`, `{"hooks": []}`, `{"hooks": {"Stop": {}}}`, `{"hooks": {"SessionStart": {}}}`} {
+	for _, files := range []struct{ settings, config string }{
+		{settings: `[]`},
+		{settings: `{"a": }`},
+		{settings: `{"hooks": []}`},
+		{settings: `{"hooks": {"Stop": {}}}`},
+		{settings: `{"hooks": {"SessionStart": {}}}`},
+		{config: `{"mcpServers": []}`},
+		{config: `"config"`},
+	} {
 		h := newHome(t)
-		write(t, h.settings, settings)
+		for file, content := range map[string]string{h.settings: files.settings, h.config: files.config} {
+			if content != "" {
+				write(t, file, content)
+			}
+		}
 
 		_, setupErr := h.agent.Setup(t.Context(), agent.SetupOptions{Program: program})
 		_, removeErr := h.agent.Remove(t.Context())
 
-		require.ErrorIs(t, setupErr, agent.ErrInvalidSettings, settings)
-		require.ErrorIs(t, removeErr, agent.ErrInvalidSettings, settings)
-		assert.Equal(t, settings, read(t, h.settings))
+		require.ErrorIs(t, setupErr, agent.ErrInvalidSettings, files)
+		require.ErrorIs(t, removeErr, agent.ErrInvalidSettings, files)
+		for file, content := range map[string]string{h.settings: files.settings, h.config: files.config} {
+			if content != "" {
+				assert.Equal(t, content, read(t, file), files)
+			}
+		}
+		_, err := os.Stat(h.folders.State)
+		assert.ErrorIs(t, err, os.ErrNotExist, "nothing was recorded for %v", files)
 	}
 }
 
@@ -274,16 +405,20 @@ func TestAnEmptyFileIsEmptySettings(t *testing.T) {
 	assert.Contains(t, read(t, h.settings), "hook session-start")
 }
 
-func TestTheIndentationOfTheSettingsIsKept(t *testing.T) {
+func TestTheIndentationOfTheFilesIsKept(t *testing.T) {
 	h := newHome(t)
 	const settings = "{\n\t\"model\": \"opus\",\n\t\"env\": {\n\t\t\"LEVEL\": \"1\"\n\t}\n}"
 	write(t, h.settings, settings)
+	const config = "{\n    \"numStartups\": 3\n}\n"
+	write(t, h.config, config)
 
 	h.setup(t, program)
 	assert.Contains(t, read(t, h.settings), "\n\t\"hooks\": {\n\t\t\"SessionStart\": [")
+	assert.Contains(t, read(t, h.config), "\n    \"mcpServers\": {\n        \"remember\": {")
 	h.remove(t)
 
 	assert.Equal(t, settings, read(t, h.settings)) //nolint:testifylint // the bytes: nothing else moved
+	assert.Equal(t, config, read(t, h.config))     //nolint:testifylint // the bytes: nothing else moved
 }
 
 func TestASettingsFileOnOneLineIsWrittenOnSeveral(t *testing.T) {
@@ -295,7 +430,7 @@ func TestASettingsFileOnOneLineIsWrittenOnSeveral(t *testing.T) {
 	assert.True(t, strings.HasPrefix(read(t, h.settings), "{\n  \"model\": \"opus\",\n  \"hooks\": {"))
 }
 
-func TestTheModeOfTheSettingsIsKept(t *testing.T) {
+func TestTheModeOfTheFilesIsKept(t *testing.T) {
 	h := newHome(t)
 	write(t, h.settings, "{}")
 	require.NoError(t, os.Chmod(h.settings, 0o644))
@@ -307,19 +442,24 @@ func TestTheModeOfTheSettingsIsKept(t *testing.T) {
 	assert.Equal(t, os.FileMode(0o644), info.Mode().Perm())
 }
 
-func TestLinkedSettingsAreWrittenWhereTheyLive(t *testing.T) {
+func TestLinkedFilesAreWrittenWhereTheyLive(t *testing.T) {
 	h := newHome(t)
-	dotfiles := filepath.Join(t.TempDir(), "settings.json")
-	write(t, dotfiles, "{}")
-	require.NoError(t, os.MkdirAll(filepath.Dir(h.settings), 0o700))
-	require.NoError(t, os.Symlink(dotfiles, h.settings))
+	dotfiles := t.TempDir()
+	for file, target := range map[string]string{h.settings: "settings.json", h.config: "claude.json"} {
+		write(t, filepath.Join(dotfiles, target), "{}")
+		require.NoError(t, os.MkdirAll(filepath.Dir(file), 0o700))
+		require.NoError(t, os.Symlink(filepath.Join(dotfiles, target), file))
+	}
 
 	h.setup(t, program)
 
-	info, err := os.Lstat(h.settings)
-	require.NoError(t, err)
-	assert.NotZero(t, info.Mode()&os.ModeSymlink, "the link was replaced")
-	assert.Contains(t, read(t, dotfiles), "hook session-start")
+	for _, file := range []string{h.settings, h.config} {
+		info, err := os.Lstat(file)
+		require.NoError(t, err)
+		assert.NotZero(t, info.Mode()&os.ModeSymlink, "the link %s was replaced", file)
+	}
+	assert.Contains(t, read(t, filepath.Join(dotfiles, "settings.json")), "hook session-start")
+	assert.Contains(t, read(t, filepath.Join(dotfiles, "claude.json")), `"remember"`)
 }
 
 func TestSettingsThatCannotBeReadFail(t *testing.T) {
@@ -331,6 +471,15 @@ func TestSettingsThatCannotBeReadFail(t *testing.T) {
 
 	require.Error(t, setupErr)
 	require.Error(t, removeErr)
+}
+
+func TestAConfigurationThatCannotBeReadFails(t *testing.T) {
+	h := newHome(t)
+	require.NoError(t, os.MkdirAll(h.config, 0o700))
+
+	_, err := h.agent.Setup(t.Context(), agent.SetupOptions{Program: program})
+
+	require.Error(t, err)
 }
 
 func TestSettingsInAFolderThatIsAFileFail(t *testing.T) {
@@ -350,4 +499,48 @@ func TestSettingsThatCannotBeWrittenFail(t *testing.T) {
 	_, err := h.agent.Setup(t.Context(), agent.SetupOptions{Program: program})
 
 	require.Error(t, err)
+}
+
+func TestSettingUpWithoutAFolderForItsRecordFails(t *testing.T) {
+	folders := agent.Folders{Home: t.TempDir()}
+
+	_, err := claudecode.New(folders).Setup(t.Context(), agent.SetupOptions{Program: program})
+
+	require.Error(t, err)
+	entries, readErr := os.ReadDir(folders.Home)
+	require.NoError(t, readErr)
+	assert.Empty(t, entries, "nothing was written without a record")
+}
+
+func TestRemovingWithoutAFolderForItsRecordRemovesWhatIsRemembers(t *testing.T) {
+	h := newHome(t)
+	h.setup(t, program)
+
+	_, err := claudecode.New(agent.Folders{Home: h.folders.Home}).Remove(t.Context())
+
+	require.NoError(t, err)
+	assert.NotContains(t, read(t, h.settings), "hook")
+}
+
+func TestARecordThatCannotBeReadFails(t *testing.T) {
+	h := newHome(t)
+	h.setup(t, program)
+	write(t, filepath.Join(h.folders.State, "claude-code.json"), "{ not a record")
+
+	_, setupErr := h.agent.Setup(t.Context(), agent.SetupOptions{Program: program})
+	_, removeErr := h.agent.Remove(t.Context())
+
+	require.Error(t, setupErr)
+	require.Error(t, removeErr)
+}
+
+func TestARecordInAFolderThatIsAFileFails(t *testing.T) {
+	h := newHome(t)
+	write(t, h.folders.State, "")
+
+	_, setupErr := h.agent.Setup(t.Context(), agent.SetupOptions{Program: program})
+	_, removeErr := h.agent.Remove(t.Context())
+
+	require.Error(t, setupErr)
+	require.Error(t, removeErr)
 }
