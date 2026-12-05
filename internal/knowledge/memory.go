@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/rs/zerolog"
 	"go.uber.org/fx"
 
 	"github.com/hubloo/remember/internal/jobs"
@@ -32,8 +33,11 @@ type Params struct {
 	Models model.Registry
 	// Droppers drop a forgotten record from what their domains keep in memory.
 	Droppers []Dropper `group:"knowledge.droppers"`
-	// Waker wakes the rewrites once Forget has queued one.
+	// Waker wakes the rewrites once Forget has queued one, and the merges once a rewrite lets
+	// drafts go.
 	Waker jobs.Waker
+	// Log tells the rewrites that forgot more, by their ids alone.
+	Log zerolog.Logger
 }
 
 // memory is the knowledge of every person: their facts, their merging and forgetting. It is the
@@ -50,6 +54,7 @@ type memory struct {
 	model     model.Model
 	droppers  []Dropper
 	waker     jobs.Waker
+	log       zerolog.Logger
 	// mergeTurns runs the merges of a person one at a time, rewriteTurns their rewrites.
 	mergeTurns, rewriteTurns *turns
 	now                      func() time.Time
@@ -71,6 +76,7 @@ func newMemory(p Params) (*memory, error) {
 		model:        strong,
 		droppers:     p.Droppers,
 		waker:        p.Waker,
+		log:          p.Log.With().Str("module", "knowledge").Logger(),
 		mergeTurns:   newTurns(),
 		rewriteTurns: newTurns(),
 		now:          time.Now,
