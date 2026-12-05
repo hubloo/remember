@@ -165,8 +165,8 @@ func TestSettingUpInstallsTheHooksTheServerAndTurnsTheMemoryOff(t *testing.T) {
         "hooks": [
           {
             "type": "command",
-            "command": "/opt/remember/bin/remember hook user-message --async",
-            "timeout": 10,
+            "command": "/opt/remember/bin/remember hook user-message --async --watch",
+            "timeout": 60,
             "async": true
           }
         ]
@@ -340,8 +340,8 @@ func (h home) asAnOlderSetup(t *testing.T) {
         "hooks": [
           {
             "type": "command",
-            "command": "/opt/remember/bin/remember hook user-message --async",
-            "timeout": 10,
+            "command": "/opt/remember/bin/remember hook user-message --async --watch",
+            "timeout": 60,
             "async": true
           }
         ]

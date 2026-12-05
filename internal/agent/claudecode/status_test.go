@@ -51,6 +51,30 @@ func TestTheStatusOfTheHooksOfAnOlderSetupIsOutdated(t *testing.T) {
 	assert.False(t, status.SetUp())
 }
 
+func TestTheStatusOfAHookOfAMessageWithTheTimeoutOfAnOlderSetupIsOutdated(t *testing.T) {
+	h := newHome(t)
+	h.setup(t, program)
+	write(t, h.settings, strings.Replace(read(t, h.settings), `"timeout": 60`, `"timeout": 10`, 1))
+
+	status, err := h.agent.Status(t.Context())
+
+	require.NoError(t, err)
+	assert.Empty(t, status.Missing)
+	assert.True(t, status.Outdated)
+}
+
+func TestTheStatusOfAHookOfAMessageThatDoesNotWatchItsRecallIsOutdated(t *testing.T) {
+	h := newHome(t)
+	h.setup(t, program)
+	write(t, h.settings, strings.Replace(read(t, h.settings), "user-message --async --watch", "user-message --async", 1))
+
+	status, err := h.agent.Status(t.Context())
+
+	require.NoError(t, err)
+	assert.Empty(t, status.Missing)
+	assert.True(t, status.Outdated)
+}
+
 func TestTheStatusOfAMessageWithOneOfItsHooksIsOutdated(t *testing.T) {
 	h := newHome(t)
 	h.setup(t, program)
