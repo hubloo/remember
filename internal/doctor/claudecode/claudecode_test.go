@@ -343,7 +343,8 @@ func TestStatusReadsTheSettingsOfTheFolderInUse(t *testing.T) {
 	moved := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", moved)
 	settings := filepath.Join(moved, "settings.json")
-	require.NoError(t, os.WriteFile(settings, []byte(`{"autoMemoryEnabled": false, "hooks": {"Stop": [{"hooks": [`+
+	require.NoError(t, os.WriteFile(settings, []byte(`{"autoMemoryEnabled": false, "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}, `+
+		`"hooks": {"Stop": [{"hooks": [`+
 		`{"type": "command", "command": "/opt/remember/bin/remember hook turn-end"}]}]}}`), 0o600))
 
 	status, err := claudecode.NewAgent(config.Home{Dir: t.TempDir()}).Status(t.Context())

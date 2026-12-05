@@ -306,6 +306,7 @@ func Run(t *testing.T, newAgent agent.New, samples Samples) {
 		assert.False(t, after.Outdated)
 		assert.True(t, after.Server)
 		assert.True(t, after.MemoryOff)
+		assert.False(t, after.MemoryOutdated)
 		assert.Equal(t, []string{prog}, after.Programs)
 		for _, file := range after.Files {
 			assert.True(t, strings.HasPrefix(file, folders.Home), "%s is not in the home folder", file)
