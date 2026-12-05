@@ -70,7 +70,7 @@ func replacersOf(rs []Restored) ([]int, error) {
 			continue
 		}
 		if j, twice := refs[r.Ref]; twice {
-			return nil, at(i, fmt.Errorf("%w: its ref %q is the ref of records[%d] already", ErrInvalidRestore, r.Ref, j))
+			return nil, at(i, fmt.Errorf("%w: its ref is the ref of records[%d] already", ErrInvalidRestore, j))
 		}
 		refs[r.Ref] = i
 	}
@@ -83,11 +83,11 @@ func replacersOf(rs []Restored) ([]int, error) {
 		j, ok := refs[r.ReplacedByRef]
 		switch {
 		case !ok:
-			return nil, at(i, fmt.Errorf("%w: the ref %q of the fact that replaced it is the ref of no record of the restore",
-				ErrInvalidRestore, r.ReplacedByRef))
+			return nil, at(i, fmt.Errorf("%w: the ref of the fact that replaced it is the ref of no record of the restore",
+				ErrInvalidRestore))
 		case rs[j].Kind != store.KindFact:
-			return nil, at(i, fmt.Errorf("%w: the ref %q of the fact that replaced it is the ref of records[%d], which is no fact",
-				ErrInvalidRestore, r.ReplacedByRef, j))
+			return nil, at(i, fmt.Errorf("%w: the ref of the fact that replaced it is the ref of records[%d], which is no fact",
+				ErrInvalidRestore, j))
 		}
 		replacers[i] = j
 	}
