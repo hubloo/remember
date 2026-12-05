@@ -79,9 +79,17 @@ func (c Cleaner) redactValue(dec *json.Decoder, out *bytes.Buffer) bool {
 	if err != nil {
 		return false
 	}
+	return c.redactToken(dec, out, token)
+}
+
+// redactToken writes the value token starts, read from dec, as redactValue does.
+func (c Cleaner) redactToken(dec *json.Decoder, out *bytes.Buffer, token json.Token) bool {
 	switch v := token.(type) {
 	case json.Delim:
-		return c.redactContainer(dec, out, v)
+		if v == '[' {
+			return c.redactArray(dec, out)
+		}
+		return c.redactObject(dec, out)
 	case string:
 		writeJSONString(out, c.redactString(v))
 	case json.Number:
@@ -94,27 +102,74 @@ func (c Cleaner) redactValue(dec *json.Decoder, out *bytes.Buffer) bool {
 	return true
 }
 
-// redactContainer writes the object or the array open opens, through the delimiter that closes it,
-// or returns false when dec holds no JSON.
-func (c Cleaner) redactContainer(dec *json.Decoder, out *bytes.Buffer, open json.Delim) bool {
-	out.WriteString(open.String())
+// redactObject writes the object whose brace dec read, through the brace that closes it, or
+// returns false when dec holds no JSON.
+func (c Cleaner) redactObject(dec *json.Decoder, out *bytes.Buffer) bool {
+	out.WriteByte('{')
 	for i := 0; dec.More(); i++ {
 		if i > 0 {
 			out.WriteByte(',')
 		}
-		if open == '{' {
-			key, err := dec.Token()
-			name, ok := key.(string)
-			if err != nil || !ok {
-				return false
-			}
-			writeJSONString(out, name)
-			out.WriteByte(':')
+		key, err := dec.Token()
+		name, ok := key.(string)
+		if err != nil || !ok {
+			return false
 		}
+		writeJSONString(out, name)
+		out.WriteByte(':')
 		if !c.redactValue(dec, out) {
 			return false
 		}
 	}
+	return closeContainer(dec, out)
+}
+
+// redactArray writes the array whose bracket dec read, through the bracket that closes it, or
+// returns false when dec holds no JSON. An array of strings alone is redacted as lines too
+// (redactLines).
+func (c Cleaner) redactArray(dec *json.Decoder, out *bytes.Buffer) bool {
+	// The strings of the array, and the other values redacted, nil in the place of a string.
+	var texts []string
+	var values [][]byte
+	lines := true
+	for dec.More() {
+		token, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		if text, ok := token.(string); ok {
+			texts, values = append(texts, text), append(values, nil)
+			continue
+		}
+		var value bytes.Buffer
+		if !c.redactToken(dec, &value, token) {
+			return false
+		}
+		texts, values, lines = append(texts, ""), append(values, value.Bytes()), false
+	}
+	if lines {
+		texts = c.redactLines(texts)
+	}
+	out.WriteByte('[')
+	for i, text := range texts {
+		if i > 0 {
+			out.WriteByte(',')
+		}
+		switch {
+		case lines:
+			writeJSONString(out, text)
+		case values[i] != nil:
+			out.Write(values[i])
+		default:
+			writeJSONString(out, c.redactString(text))
+		}
+	}
+	return closeContainer(dec, out)
+}
+
+// closeContainer writes the delimiter that closes the object or the array dec read the values of,
+// or returns false when dec holds no JSON.
+func closeContainer(dec *json.Decoder, out *bytes.Buffer) bool {
 	token, err := dec.Token()
 	end, ok := token.(json.Delim)
 	if err != nil || !ok {
@@ -122,6 +177,65 @@ func (c Cleaner) redactContainer(dec *json.Decoder, out *bytes.Buffer, open json
 	}
 	out.WriteString(end.String())
 	return true
+}
+
+// redactLines returns the strings of an array that holds nothing else redacted, each on its own,
+// then as the lines of one text: a secret its strings split, such as a private key the source of a
+// notebook keeps line by line, is one only to the filter that reads them together. The strings the
+// filter reads otherwise together than apart become one string, redacted as they are together.
+func (c Cleaner) redactLines(lines []string) []string {
+	redacted := make([]string, len(lines))
+	for i, line := range lines {
+		redacted[i] = c.redactString(line)
+	}
+	joined := strings.Join(lines, "\n")
+	whole := c.filter.Redact(joined)
+	if whole == joined {
+		return redacted
+	}
+	// The lines redacted as texts, as the whole is: a line that holds JSON is redacted as JSON on
+	// its own, and written otherwise.
+	alone := make([]string, len(lines))
+	for i, line := range lines {
+		alone[i] = c.filter.Redact(line)
+	}
+	apart := strings.Join(alone, "\n")
+	if whole == apart {
+		return redacted
+	}
+	// What the filter read otherwise whole lies between first and last of the lines apart, and the
+	// lines from a to b hold it, the line break after a line counted as its own.
+	first := commonPrefix(apart, whole)
+	last := len(apart) - commonSuffix(apart[first:], whole[first:])
+	a, b, from, to := -1, -1, 0, 0
+	for i, start := 0, 0; i < len(alone); i++ {
+		end := start + len(alone[i])
+		if start <= last && end >= first {
+			if a < 0 {
+				a, from = i, start
+			}
+			b, to = i, end
+		}
+		start = end + 1
+	}
+	merged := whole[from : len(whole)-(len(apart)-to)]
+	return append(append(redacted[:a:a], merged), redacted[b+1:]...)
+}
+
+func commonPrefix(a, b string) int {
+	n := 0
+	for n < len(a) && n < len(b) && a[n] == b[n] {
+		n++
+	}
+	return n
+}
+
+func commonSuffix(a, b string) int {
+	n := 0
+	for n < len(a) && n < len(b) && a[len(a)-1-n] == b[len(b)-1-n] {
+		n++
+	}
+	return n
 }
 
 // redactString redacts a string of a JSON: as JSON when it holds an object or an array, as a text
