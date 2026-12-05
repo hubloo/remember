@@ -95,9 +95,7 @@ func install(ctx context.Context, sys system, flags config.Network, out io.Write
 	if err := a.Install(ctx, server); err != nil {
 		return exit(fmt.Errorf("install the server: %w", err))
 	}
-	if where := a.Where(); where != "" {
-		_, _ = fmt.Fprintf(out, "The server starts with your session: %s\n", where)
-	}
+	sayHowItStarts(ctx, a, out)
 	waitCtx, cancel := context.WithTimeout(ctx, sys.startTimeout)
 	defer cancel()
 	listeners, err := waitListening(waitCtx, log, cfg.Network.Mode == config.NetworkMTLS, sys.poll)
@@ -118,6 +116,22 @@ func install(ctx context.Context, sys system, flags config.Network, out io.Write
 	}
 	_, _ = fmt.Fprintf(out, "Its log: %s\n", server.Log())
 	return watchEmbedder(ctx, sys.admin(cfg.Home), sys.statusPoll, out)
+}
+
+// sayHowItStarts says how the session of the account starts the server a installed: with each
+// login, or, for an account without a graphical session, as on a headless Mac reached over ssh,
+// in its background session, which after a restart runs it again only once the account logs in.
+func sayHowItStarts(ctx context.Context, a autostart.Autostart, out io.Writer) {
+	if state, err := a.State(ctx); err == nil && state.Background {
+		_, _ = fmt.Fprintf(out, "The server runs now, in the background session of this account (%s): after a restart, "+
+			"it runs again only once the account logs in. After a restart, log in to the account and run "+
+			"`remember install` again; logged in at the screen, the server then starts with the graphical session "+
+			"(automatic login opens it at each boot, when FileVault is off).\n", state.Session)
+		return
+	}
+	if where := a.Where(); where != "" {
+		_, _ = fmt.Fprintf(out, "The server starts with your session: %s\n", where)
+	}
 }
 
 // installedNetwork returns the settings of the network of the server the session starts already

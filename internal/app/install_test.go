@@ -35,6 +35,9 @@ type session struct {
 	fail error
 	// before is written to the log before the server starts, as the server it replaces would.
 	before string
+	// background holds the server in the background session of the account, as a Mac without a
+	// graphical session does.
+	background bool
 
 	mu        sync.Mutex
 	installed *autostart.Server
@@ -121,7 +124,11 @@ func (s *session) State(context.Context) (autostart.State, error) {
 	if s.installed == nil {
 		return autostart.State{}, nil
 	}
-	return autostart.State{Installed: true, Server: *s.installed, Loaded: true, Running: s.stop != nil}, nil
+	state := autostart.State{Installed: true, Server: *s.installed, Loaded: true, Session: "gui/501", Running: s.stop != nil}
+	if s.background {
+		state.Session, state.Background = "user/501", true
+	}
+	return state, nil
 }
 
 func (s *session) Where() string {
@@ -169,6 +176,22 @@ func TestInstallStartsTheServerWithTheSessionAndWaitsForItToListen(t *testing.T)
 	assert.Contains(t, stdout, "Its log: "+home.ServerLog())
 	assert.NotContains(t, stdout, "reach it")
 	assert.Contains(t, get(t, home), "api_versions")
+}
+
+func TestInstallSaysPlainlyWhenTheServerRunsWithoutAGraphicalSession(t *testing.T) {
+	home := home(t)
+	s := &session{t: t, serve: []fx.Option{fakes()}, background: true}
+
+	code, stdout, stderr := run(t.Context(), installing(t, s), nil, "install")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Contains(t, stdout, "The server runs now, in the background session of this account (user/501): "+
+		"after a restart, it runs again only once the account logs in. After a restart, log in to the account and run "+
+		"`remember install` again; logged in at the screen, the server then starts with the graphical session "+
+		"(automatic login opens it at each boot, when FileVault is off).\n")
+	assert.NotContains(t, stdout, "ssh", "nothing says an ssh login starts it")
+	assert.NotContains(t, stdout, "starts with your session")
+	assert.Contains(t, stdout, "It listens on unix:"+home.Socket())
 }
 
 func TestInstallWaitsForTheNetworkInMTLS(t *testing.T) {
