@@ -22,12 +22,15 @@
   domain builds each repository on a `storesqlite.Conn`: its statements, on the database outside
   units of work (`storesqlite.NewConn(db)`) or on the transaction of one, and `conn.IDs`, the
   identifiers on the same. A repository calls `conn.Outside(ctx)` before its statements: outside
-  units of work, it refuses the `ctx` of one. For each repository a unit of work uses, the package
-  gives Fx a `store.Repository[R]`, `fx.Supply(storesqlite.Bind(newEntries))`, where `newEntries`
-  returns `R`, the interface of the repository in its domain. The domain asks Fx for it and calls it
-  with the `Tx` of its unit of work: `id, err := entries(tx).Add(ctx, personID, entry)`. The tests
-  of a SQLite repository open their database with `sqlitetest.Open` and add its people with
-  `sqlitetest.AddPerson`.
+  units of work, it refuses the `ctx` of one. What must follow its writes and never see them undone,
+  as waking the work in the background that reads them, it gives `conn.Kept(fn)`, which runs `fn`
+  once the unit of work is kept. For each repository a unit of work uses, the package gives Fx a
+  `store.Repository[R]`, `fx.Supply(storesqlite.Bind(newEntries))`, where `newEntries` returns `R`,
+  the interface of the repository in its domain; a repository that needs something of Fx is given
+  by a constructor that takes it and returns the `store.Repository[R]`. The domain asks Fx for it
+  and calls it with the `Tx` of its unit of work: `id, err := entries(tx).Add(ctx, personID, entry)`.
+  The tests of a SQLite repository open their database with `sqlitetest.Open` and add its people
+  with `sqlitetest.AddPerson`.
 
 ## SQLite
 
