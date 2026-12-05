@@ -50,6 +50,9 @@ var OpenAutostart = openAutostart
 // OwnerOf is the owner of the account named name on host.
 var OwnerOf = ownerOf
 
+// NewOwner is the account the server runs under, on its host.
+var NewOwner = newOwner
+
 // NewLock returns the Lock of a home folder.
 var NewLock = newLock
 

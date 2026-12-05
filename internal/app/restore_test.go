@@ -47,7 +47,7 @@ func restored(t *testing.T, home config.Home, lines ...string) []uint64 {
 		rs[i] = &rememberv1.RestoredRecord{}
 		require.NoError(t, protojson.Unmarshal([]byte(l), rs[i]))
 	}
-	answer, err := client.NewAdmin(home).Restore(t.Context(), &rememberv1.RestoreRequest{Person: account(t), Records: rs})
+	answer, err := client.NewAdmin(home).Restore(t.Context(), &rememberv1.RestoreRequest{Person: serverOwner.Name, Records: rs})
 	require.NoError(t, err)
 	return answer.GetIds()
 }
@@ -64,7 +64,7 @@ func TestRestoreWritesTheRecordsOfAFileIntoTheMemoryOfTheOwner(t *testing.T) {
 	code, stdout, stderr := run(t.Context(), administering(), nil, "restore", path)
 
 	require.Equal(t, 0, code, stderr)
-	assert.Equal(t, "Restored 2 of 2 records.\nThe memory of "+account(t)+" holds the 2 records of "+path+".\n", stdout)
+	assert.Equal(t, "Restored 2 of 2 records.\nThe memory of "+serverOwner.Name+" holds the 2 records of "+path+".\n", stdout)
 	ids := restored(t, home, lines...)
 	require.Len(t, ids, 2)
 	assert.NotEqual(t, ids[0], ids[1])

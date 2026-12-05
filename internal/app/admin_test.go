@@ -1,7 +1,6 @@
 package app_test
 
 import (
-	"os/user"
 	"regexp"
 	"strings"
 	"testing"
@@ -29,14 +28,6 @@ func administering() app.System {
 // administeringWith is the system of the commands of the administration, which call admin.
 func administeringWith(admin client.Admin) app.System {
 	return app.System{Admin: func(config.Home) client.Admin { return admin }}
-}
-
-// account is the name of the account the tests run as, which the server makes its owner.
-func account(t *testing.T) string {
-	t.Helper()
-	u, err := user.Current()
-	require.NoError(t, err)
-	return u.Username
 }
 
 // paired starts a server on the home of the test that pairs machines in mtls.
@@ -115,7 +106,8 @@ const minute = `\d{4}-\d\d-\d\d \d\d:\d\d`
 // when the machine was last seen.
 func serverLine(t *testing.T) *regexp.Regexp {
 	t.Helper()
-	return regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(account(t)) + `\s+.+ \(the server\)\s+1\s+` + minute +
+	return regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(serverOwner.Name) + `\s+` + regexp.QuoteMeta(serverOwner.Machine) +
+		` \(the server\)\s+1\s+` + minute +
 		`\s+(never|` + minute + `)$`)
 }
 
