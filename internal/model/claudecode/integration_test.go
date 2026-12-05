@@ -214,7 +214,6 @@ func setUp(t testing.TB, api *messages, a account) rig {
 		"HOME=" + a.home,
 		"TMPDIR=" + t.TempDir(),
 		"CLAUDE_CONFIG_DIR=" + filepath.Join(a.home, ".claude"),
-		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
 		"HTTPS_PROXY=" + proxyServer.URL,
 		"HTTP_PROXY=" + proxyServer.URL,
 		"NO_PROXY=" + strings.TrimPrefix(apiServer.URL, "http://"),
@@ -272,6 +271,7 @@ func TestInstalledClaudeLoadsTheAccountWithoutTheFlagsOfACall(t *testing.T) {
 	r := setUp(t, api, a)
 	cmd := exec.CommandContext(t.Context(), r.path, "--print", "--output-format=json", "--model=haiku")
 	cmd.Dir = t.TempDir()
+	// A call sets the last one itself; without it, claude would reach for the network.
 	cmd.Env = slices.Concat(r.env, []string{
 		"ANTHROPIC_BASE_URL=" + r.api, "ANTHROPIC_API_KEY=sk-ant-test-key", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
 	})

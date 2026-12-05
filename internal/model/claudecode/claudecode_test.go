@@ -214,6 +214,19 @@ func TestCompleteBoundsTheRetriesOfClaude(t *testing.T) {
 	assert.Equal(t, "2", f.env()["CLAUDE_CODE_MAX_RETRIES"])
 }
 
+func TestCompleteKeepsClaudeToTheRequestsOfTheModel(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+	env := serverEnv(t, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=0", "CLAUDE_CODE_ENABLE_TELEMETRY=1")
+
+	_, err := newModel(t, f, haiku, secrettest.NewFake(nil), env).Complete(t.Context(), model.Request{Prompt: "ping"})
+
+	require.NoError(t, err)
+	got := f.env()
+	assert.Equal(t, "1", got["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"])
+	assert.Equal(t, "0", got["CLAUDE_CODE_ENABLE_TELEMETRY"])
+}
+
 func TestCompleteRunsWithTheKeyAndTheBaseURLOfTheProvider(t *testing.T) {
 	f := newFakeClaude(t)
 	f.succeed("pong", model.Usage{})
