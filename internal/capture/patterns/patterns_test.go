@@ -68,6 +68,25 @@ func TestRedactPrivateKeys(t *testing.T) {
 	})
 }
 
+func TestRedactAWSKeys(t *testing.T) {
+	keyID := "AKIA" + strings.Repeat("FAKE", 4)
+	sessionKeyID := "ASIA" + strings.Repeat("TEST", 4)
+	secret := strings.Repeat("Fake/Secret+Key0", 3)[:40]
+	runRedacts(t, []redacts{
+		{"an access key id", "export AWS_ACCESS_KEY_ID=" + keyID, "export AWS_ACCESS_KEY_ID=[redacted aws access key id]"},
+		{"a temporary access key id", `"AccessKeyId": "` + sessionKeyID + `",`, `"AccessKeyId": "[redacted aws access key id]",`},
+		{
+			"a credentials file",
+			"[default]\naws_access_key_id = " + keyID + "\naws_secret_access_key = " + secret + "\nregion = eu-west-3",
+			"[default]\naws_access_key_id = [redacted aws access key id]\naws_secret_access_key = [redacted aws secret key]\nregion = eu-west-3",
+		},
+		{"a variable", "AWS_SECRET_ACCESS_KEY=" + secret + " aws s3 ls", "AWS_SECRET_ACCESS_KEY=[redacted aws secret key] aws s3 ls"},
+		{"a json answer", `{"SecretAccessKey": "` + secret + `"}`, `{"SecretAccessKey": "[redacted aws secret key]"}`},
+		{"a commit hash", "commit " + strings.Repeat("0a1b2c3d4e", 4), "commit " + strings.Repeat("0a1b2c3d4e", 4)},
+		{"an upper case word", "ASIAPACIFIC_REGION", "ASIAPACIFIC_REGION"},
+	})
+}
+
 func TestRedactKeepsTextWithoutSecrets(t *testing.T) {
 	runRedacts(t, []redacts{
 		{"empty", "", ""},
