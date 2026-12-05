@@ -28,9 +28,10 @@ service AdminService {
   rpc ListPeople(ListPeopleRequest) returns (ListPeopleResponse) {
     option (google.api.http) = {get: "/v1/admin/people"};
   }
-  // RemoveMachine forgets the key of a machine: the server refuses its requests from then on. What
-  // it sent stays in the memory of its person. The machine of the server itself is not removed
-  // (INVALID_ARGUMENT).
+  // RemoveMachine removes a machine: the server refuses its requests from then on, and keeps its
+  // key so that it never pairs again, since it may be in the wrong hands; the machine joins again
+  // with a new key. What it sent stays in the memory of its person. The machine of the server
+  // itself is not removed (INVALID_ARGUMENT).
   rpc RemoveMachine(RemoveMachineRequest) returns (RemoveMachineResponse) {
     option (google.api.http) = {delete: "/v1/admin/machines/{machine_id}"};
   }
