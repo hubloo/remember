@@ -56,6 +56,10 @@ type lane struct {
 	running map[string]struct{}
 	// attempts are those of the ledger, read when the lane begins; nil until then.
 	attempts map[string]Attempts
+	// heldUntil is when the outage that holds the lane may be over; outages counts the outages in
+	// a row, which double the hold as failures double the backoff.
+	heldUntil time.Time
+	outages   int
 }
 
 // ended is how the run of the item key ended.
@@ -141,6 +145,9 @@ func (r *runner) dispatch(ctx, runs context.Context, l *lane) {
 // the dispatcher may wait before it asks l again.
 func (r *runner) step(ctx, runs context.Context, l *lane) time.Duration {
 	now := r.clock.Now()
+	if now.Before(l.heldUntil) {
+		return l.heldUntil.Sub(now)
+	}
 	if l.attempts == nil {
 		if err := r.load(ctx, l); err != nil {
 			if ctx.Err() == nil {
@@ -218,15 +225,33 @@ func (r *runner) launch(runs context.Context, l *lane, key string) {
 // end records how the run of an item of l ended.
 func (r *runner) end(ctx context.Context, l *lane, e ended) {
 	delete(l.running, e.key)
-	if e.err == nil {
+	switch {
+	case e.err == nil:
 		r.succeeded(ctx, l, e.key)
-		return
+	case errors.Is(e.err, ErrLater):
+		r.hold(l, e, r.clock.Now())
+	default:
+		r.failed(ctx, l, e, r.clock.Now())
 	}
-	r.failed(ctx, l, e, r.clock.Now())
 }
 
-// succeeded forgets the attempts of an item that succeeded.
+// hold stops l from starting items until the outage an item met may be over, without counting it
+// against the item: what the work needs cannot be reached, and every item would fail alike. The
+// items that met the same outage while l was held change nothing.
+func (r *runner) hold(l *lane, e ended, now time.Time) {
+	if now.Before(l.heldUntil) {
+		return
+	}
+	l.outages++
+	l.heldUntil = now.Add(backoff(l.outages))
+	r.log.Warn().Str("work", l.name).Str("key", e.key).Str("error", code(e.err)).Time("until", l.heldUntil).
+		Msg("work held by an outage")
+}
+
+// succeeded forgets the attempts of an item that succeeded; the outage that held its work, if
+// any, is over.
 func (r *runner) succeeded(ctx context.Context, l *lane, key string) {
+	l.outages, l.heldUntil = 0, time.Time{}
 	if _, failed := l.attempts[key]; !failed {
 		return
 	}
@@ -276,8 +301,9 @@ func backoff(n int) time.Duration {
 var errorCode = regexp.MustCompile(`^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$`)
 
 // code returns the code of err: the text of the first error of its chain that is a code, never
-// the text around it, which could hold what the item holds. An error of a context is named after
-// it, and an error without a code is UNKNOWN.
+// the text around it, which could hold what the item holds. ErrLater comes last, so that an
+// outage says what could not be reached. An error of a context is named after it, and an error
+// without a code is UNKNOWN.
 func code(err error) string {
 	if c, ok := firstCode(err); ok {
 		return c
@@ -287,14 +313,17 @@ func code(err error) string {
 		return "DEADLINE_EXCEEDED"
 	case errors.Is(err, context.Canceled):
 		return "CANCELED"
+	case errors.Is(err, ErrLater):
+		return ErrLater.Error()
 	}
 	return "UNKNOWN"
 }
 
-// firstCode walks the chain of err, outermost first, for the first error whose text is a code.
+// firstCode walks the chain of err, outermost first, for the first error whose text is a code,
+// ErrLater aside.
 func firstCode(err error) (string, bool) {
 	for err != nil {
-		if text := err.Error(); errorCode.MatchString(text) {
+		if text := err.Error(); errorCode.MatchString(text) && text != ErrLater.Error() {
 			return text, true
 		}
 		switch wrapper := err.(type) { //nolint:errorlint // walks the chain errors.Is walks

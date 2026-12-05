@@ -224,10 +224,59 @@ func TestCodeFindsTheCodeOfAnError(t *testing.T) {
 		"CANCELED":          fmt.Errorf("call the model: %w", context.Canceled),
 		"UNKNOWN":           errors.Join(errors.New("no code here"), errors.New("Nor Here")),
 		"X1_2":              errors.New("X1_2"),
+		"MODEL_TIMEOUT":     fmt.Errorf("%w: %w", jobs.ErrLater, errors.New("MODEL_TIMEOUT")),
+		"JOB_LATER":         fmt.Errorf("embed the documents: %w", jobs.ErrLater),
 	} {
 		assert.Equal(t, want, jobs.Code(err), "%v", err)
 	}
 	assert.Equal(t, "UNKNOWN", jobs.Code(fmt.Errorf("the line %s", "THE_USER_TYPED_THIS in a sentence")))
+}
+
+func TestAnOutageHoldsTheWorkWithoutCountingAgainstTheItem(t *testing.T) {
+	outage := fmt.Errorf("%w: %w", jobs.ErrLater, errors.New("MODEL_UNAVAILABLE"))
+	w := newFakeWork("journal", "a", "b")
+	h := start(t, newFakeLedger(), jobs.Register(w))
+	h.clock.idle(t)
+	w.limit(t)
+
+	w.next(t).finish(outage)
+
+	assert.Equal(t, jobs.Backoff(1), h.clock.idle(t), "the work is held")
+	assert.Empty(t, h.ledger.all(), "an outage is no failure of the item")
+	assert.Contains(t, h.logs.String(), `"error":"MODEL_UNAVAILABLE"`)
+	h.waker.Wake("journal")
+	assert.Equal(t, jobs.Backoff(1), h.clock.idle(t), "a wake does not lift the hold")
+	assert.Empty(t, w.asked, "a work held is not asked for its items")
+	h.clock.advance(jobs.Backoff(1))
+	h.clock.idle(t)
+	a := w.next(t)
+	assert.Equal(t, "a", a.key)
+	a.finish(outage)
+	assert.Equal(t, jobs.Backoff(2), h.clock.idle(t), "a second outage in a row holds the work longer")
+	h.clock.advance(jobs.Backoff(2))
+	h.clock.idle(t)
+	w.next(t).finish(nil)
+
+	assert.Equal(t, "b", w.next(t).key, "a success ends the outage")
+	assert.Empty(t, h.ledger.all())
+}
+
+func TestTheItemsThatMeetTheSameOutageHoldTheWorkOnce(t *testing.T) {
+	w := newFakeWork("journal", "a", "b")
+	h := start(t, newFakeLedger(), jobs.Register(w, jobs.Workers(2)))
+	h.clock.idle(t)
+	first, second := w.next(t), w.next(t)
+
+	first.finish(jobs.ErrLater)
+	h.clock.idle(t)
+	second.finish(fmt.Errorf("embed: %w", jobs.ErrLater))
+
+	assert.Equal(t, jobs.Backoff(1), h.clock.idle(t))
+	assert.Contains(t, h.logs.String(), `"error":"JOB_LATER"`)
+	h.clock.advance(jobs.Backoff(1))
+	h.clock.idle(t)
+	running := map[string]bool{w.next(t).key: true, w.next(t).key: true}
+	assert.Equal(t, map[string]bool{"a": true, "b": true}, running)
 }
 
 func TestBackoffDoublesFromAMinuteToAnHour(t *testing.T) {
