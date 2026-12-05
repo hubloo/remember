@@ -568,3 +568,55 @@ func TestRedactPairingCodes(t *testing.T) {
 		{"the prefix alone", "a code starts with remember1: and its body", "a code starts with remember1: and its body"},
 	})
 }
+
+func TestNamesSecretFileFindsMoreCommandsThatPrintSecrets(t *testing.T) {
+	filter := patterns.New()
+	for _, input := range []string{
+		"az keyvault secret show --vault-name app --name db",
+		"az keyvault secret download --vault-name app --name db --file db.txt",
+		"terraform output -json",
+		"terraform output -raw db_password",
+		"terraform -chdir=infra output -json",
+		"aws configure get aws_secret_access_key",
+		"aws configure get default.aws_session_token",
+		"aws ecr get-login-password --region eu-west-3 | docker login -u AWS --password-stdin x",
+		"aws secretsmanager batch-get-secret-value --secret-id-list a b",
+		"fly auth token",
+		"flyctl auth token",
+		"pass show email/work",
+		"bw get password github",
+		"doppler secrets get DB_PASSWORD --plain",
+		"doppler secrets download --no-file",
+		"sops -d secrets.enc.yaml",
+		"sops --decrypt secrets.enc.yaml",
+		"sops decrypt secrets.enc.yaml",
+		"heroku auth:token",
+		"openssl rand -hex 32",
+		"wg genkey",
+		"kubectl get -n prod secret db -o yaml",
+		"kubectl -n prod get secret/db -o jsonpath='{.data}'",
+		"kubectl get secrets,configmaps -A",
+		"oc get secrets -n app",
+		`{"command":"kubectl get --namespace prod secrets"}`,
+		"echo $(kubectl get secrets)",
+		"kubectl get secret|jq .data",
+		"kubectl get secret; echo done",
+		"kubectl get Secret db -o yaml",
+		"kubectl get cm,secret -n app -o yaml | base64 -d",
+		"kubectl get configmap/app,secret/db -o yaml",
+		"k get secret db -o yaml",
+	} {
+		assert.True(t, filter.NamesSecretFile(input), input)
+	}
+	for _, input := range []string{
+		"kubectl get pods -n prod",
+		"kubectl get configmap secret-config",
+		"kubectl get secretstores",
+		"k get pods",
+		"terraform output",
+		"aws configure get region",
+		"pass --help",
+	} {
+		assert.False(t, filter.NamesSecretFile(input), input)
+	}
+}

@@ -29,7 +29,7 @@ func (p patterns) Redact(text string) string {
 
 // NamesSecretFile finds, in the input of a tool, a file whose content is secret under any name (a
 // .env file, credentials, a private key, a state of Terraform), or a command that prints secrets
-// (kubectl get secret, vault kv get, gcloud auth print-access-token).
+// (kubectl get secret, vault kv get, gcloud auth print-access-token, terraform output -json).
 func (p patterns) NamesSecretFile(input string) bool {
 	if envFile.MatchString(input) || secretFile.MatchString(input) || secretCommand.MatchString(input) {
 		return true
@@ -71,19 +71,35 @@ var namedEnvFile = regexp.MustCompile(fileStart + `([A-Za-z0-9_.-]+)\.env` + fil
 // envObjects are the objects of code whose env holds the environment rather than names a file.
 var envObjects = map[string]bool{"process": true, "import.meta": true, "Deno": true, "Bun": true}
 
-// secretCommand finds a command that prints secrets: a Secret of Kubernetes, a secret of AWS
-// Secrets Manager, a parameter of SSM decrypted, a secret of Google Secret Manager, a token gcloud
-// prints, a secret, a login or a token of Vault, an item of 1Password, a password of the keychain
-// of macOS, the keys of an account of Azure.
-var secretCommand = regexp.MustCompile(`\bkubectl[ \t](?:[^\n|;&]*[ \t])?get[ \t]+secrets?\b|` +
-	`\baws[ \t](?:[^\n|;&]*[ \t])?secretsmanager[ \t]+get-secret-value\b|` +
+// secretCommand finds a command that prints secrets: a Secret of Kubernetes or OpenShift, whatever
+// flags or other kinds come between, by kubectl or its alias k; a secret of AWS Secrets Manager, a
+// parameter of SSM decrypted, a secret setting of the AWS command line, the password of ECR; a
+// secret of Google Secret Manager, a token gcloud prints; a secret, a login or a token of Vault; an
+// item of 1Password, of pass, of Bitwarden; a password of the keychain of macOS; the keys of an
+// account of Azure, a secret of Key Vault; the outputs of Terraform in JSON or raw, which show the
+// sensitive ones; the token of Fly or of Heroku; a secret of Doppler; a file sops decrypts; a key
+// openssl or WireGuard makes.
+var secretCommand = regexp.MustCompile(`\b(?:kubectl|oc|k)[ \t](?:[^\n|;&]*[ \t])?get[ \t]+(?:[^\n|;&]*[ \t,/])?(?i:secrets?)(?:[^A-Za-z0-9_-]|$)|` +
+	`\baws[ \t](?:[^\n|;&]*[ \t])?secretsmanager[ \t]+(?:batch-)?get-secret-value\b|` +
 	`\baws[ \t](?:[^\n|;&]*[ \t])?ssm[ \t]+get-parameters?(?:-by-path)?\b[^\n|;&]*--with-decryption|` +
+	`\baws[ \t](?:[^\n|;&]*[ \t])?configure[ \t]+get[ \t]+[^\s"']*(?:secret|token)|` +
+	`\baws[ \t](?:[^\n|;&]*[ \t])?ecr(?:-public)?[ \t]+get-login-password\b|` +
 	`\bgcloud[ \t](?:[^\n|;&]*[ \t])?secrets[ \t]+versions[ \t]+access\b|` +
 	`\bgcloud[ \t](?:[^\n|;&]*[ \t])?auth[ \t]+(?:application-default[ \t]+)?print-[a-z-]*token\b|` +
 	`\bvault[ \t]+(?:kv[ \t]+get|read|login|token[ \t]+create)\b|` +
 	`\bop[ \t]+(?:read|item[ \t]+get)\b|` +
+	`\bpass[ \t]+show\b|` +
+	`\bbw[ \t]+get\b|` +
 	`\bsecurity[ \t]+find-[a-z-]+-password\b|` +
-	`\baz[ \t](?:[^\n|;&]*[ \t])?keys[ \t]+list\b`)
+	`\baz[ \t](?:[^\n|;&]*[ \t])?keys[ \t]+list\b|` +
+	`\baz[ \t](?:[^\n|;&]*[ \t])?keyvault[ \t]+secret[ \t]+(?:show|download)\b|` +
+	`\bterraform[ \t](?:[^\n|;&]*[ \t])?output\b[^\n|;&]*[ \t]-(?:json|raw)\b|` +
+	`\bfly(?:ctl)?[ \t]+auth[ \t]+token\b|` +
+	`\bheroku[ \t]+auth:token\b|` +
+	`\bdoppler[ \t](?:[^\n|;&]*[ \t])?secrets[ \t]+(?:get|download)\b|` +
+	`\bsops[ \t](?:[^\n|;&]*[ \t])?(?:-d|--decrypt|decrypt)\b|` +
+	`\bopenssl[ \t]+rand\b|` +
+	`\bwg[ \t]+genkey\b`)
 
 // rule recognizes one family of secrets: re finds the candidates, and secret says which part of a
 // candidate is a secret and of which family, or that the candidate is none.
