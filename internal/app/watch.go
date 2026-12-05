@@ -47,7 +47,7 @@ func watchEmbedder(ctx context.Context, admin client.Admin, poll time.Duration, 
 			unreachable = time.Now()
 		case errors.Is(err, client.ErrUnreachable) && time.Since(unreachable) < unreachablePolls*poll:
 		case err != nil:
-			return fmt.Errorf("ask the server how it stands: %w", err)
+			return adminError("ask the server how it stands", err)
 		default:
 			unreachable = time.Time{}
 			if done, err := w.show(status.GetEmbedder()); done || err != nil {
