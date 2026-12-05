@@ -395,3 +395,51 @@ func TestLocateFindsTheClaudeOfThePath(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, f.path, got)
 }
+
+func TestLocateLooksWhereTheInstallersPutClaude(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("HOME", home)
+	installed := executable(t, filepath.Join(home, ".local", "bin", "claude"))
+
+	got, err := claudecode.Locate()
+
+	require.NoError(t, err)
+	assert.Equal(t, installed, got)
+}
+
+func TestFirstExecutableSkipsWhatCannotRun(t *testing.T) {
+	home := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(home, "folder", "claude"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(home, "plain"), nil, 0o600))
+	elsewhere := executable(t, filepath.Join(t.TempDir(), "claude"))
+
+	got, err := claudecode.FirstExecutable(home, []string{"missing", "folder/claude", "plain", elsewhere})
+
+	require.NoError(t, err)
+	assert.Equal(t, elsewhere, got)
+}
+
+func TestFirstExecutableLeavesOutTheHomeWithoutOne(t *testing.T) {
+	home := t.TempDir()
+	executable(t, filepath.Join(home, "claude"))
+
+	_, err := claudecode.FirstExecutable("", []string{"claude"})
+
+	require.Error(t, err)
+}
+
+func TestFirstExecutableSaysWhereItLooked(t *testing.T) {
+	_, err := claudecode.FirstExecutable(t.TempDir(), []string{".local/bin/claude", "/nowhere/claude"})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), ".local/bin/claude, /nowhere/claude")
+}
+
+// executable writes an empty executable at path, and returns path.
+func executable(t *testing.T, path string) string {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\n"), 0o700))
+	return path
+}

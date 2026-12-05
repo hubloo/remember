@@ -6,12 +6,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/hubloo/remember/internal/model"
+	"github.com/hubloo/remember/pkg/kit/config"
 )
 
 // settings are the settings a call lays over those of the account: no hook runs, whichever the
@@ -99,13 +102,43 @@ func withVariables(env []string, set map[string]string, drop []string) []string 
 	return out
 }
 
-// locate returns the claude of the PATH of the server.
+// locations are where the installers of Claude Code put claude, for a server whose PATH misses
+// them, such as one launchd starts with the folders of the system alone. Those under the home
+// folder come first, as they do in the PATH of a shell.
+var locations = []string{
+	".local/bin/claude",
+	".claude/local/claude",
+	"/opt/homebrew/bin/claude",
+	"/usr/local/bin/claude",
+}
+
+// locate returns the claude of the PATH of the server, or else the first of locations.
 func locate() (string, error) {
-	path, err := exec.LookPath("claude")
-	if err != nil {
-		return "", fmt.Errorf("find claude: %w", err)
+	if path, err := exec.LookPath("claude"); err == nil {
+		return path, nil
 	}
-	return path, nil
+	home, err := config.Home()
+	if err != nil {
+		home = ""
+	}
+	return firstExecutable(home, locations)
+}
+
+// firstExecutable returns the first of locations that is an executable file, those that are not
+// absolute under home, which an empty home leaves out.
+func firstExecutable(home string, locations []string) (string, error) {
+	for _, location := range locations {
+		if !filepath.IsAbs(location) {
+			if home == "" {
+				continue
+			}
+			location = filepath.Join(home, location)
+		}
+		if info, err := os.Stat(location); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+			return location, nil
+		}
+	}
+	return "", fmt.Errorf("find claude: in neither the PATH of the server nor %s", strings.Join(locations, ", "))
 }
 
 // input is what claude reads for prompt. claude runs a prompt that starts with a slash as one of
