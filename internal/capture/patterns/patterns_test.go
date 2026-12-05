@@ -306,3 +306,15 @@ func TestRedactHuggingFaceTokens(t *testing.T) {
 		{"a long name in lower case", "hf_" + strings.Repeat("transformers", 3), "hf_" + strings.Repeat("transformers", 3)},
 	})
 }
+
+func TestRedactWebhookSecrets(t *testing.T) {
+	secret := "whsec_" + strings.Repeat("F4keS1gn", 4)
+	runRedacts(t, []redacts{
+		{"a secret in a variable", "STRIPE_WEBHOOK_SECRET=" + secret, "STRIPE_WEBHOOK_SECRET=[redacted webhook secret]"},
+		{
+			"a secret printed by the stripe command", "Your webhook signing secret is " + secret + " (^C to quit)",
+			"Your webhook signing secret is [redacted webhook secret] (^C to quit)",
+		},
+		{"the prefix alone", "secrets start with whsec_", "secrets start with whsec_"},
+	})
+}

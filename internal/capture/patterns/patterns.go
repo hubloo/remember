@@ -143,6 +143,9 @@ var redactors = []func(text string) string{
 	// only a long run of letters of both cases is a token.
 	format("hugging face token", `\bhf_([A-Za-z0-9]{30,})`, 0,
 		func(subs []string) bool { return mixedCase(subs[1]) }),
+	// The secrets that sign the webhooks of Stripe, and of the services that sign them alike (Svix):
+	// whoever holds one forges the events an application trusts.
+	format("webhook secret", `\bwhsec_[A-Za-z0-9+/=]{24,}`, 0, nil),
 	// A JSON Web Token: its header and its claims are JSON objects in base64url, which starts
 	// with eyJ; its signature, empty when it is unsigned.
 	format("jwt", `\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*`, 0, nil),
