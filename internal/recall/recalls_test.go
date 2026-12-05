@@ -80,6 +80,7 @@ func TestTheRewriterReadsTheProjectThePreviousMessageTheSessionAndTheMessage(t *
 	req := fast.Requests()[0]
 	assert.Equal(t, recall.Rewriter, req.System, "the measured prompt")
 	assert.JSONEq(t, string(recall.RewriterSchema), string(req.Schema))
+	assert.Equal(t, model.EffortLow, req.Effort, "the effort of the recall")
 	assert.Positive(t, req.Timeout, "a call that hangs never holds the recall for long")
 	assert.Equal(t, map[string]any{
 		"project":          "github.com/hubloo/remember",
@@ -143,6 +144,7 @@ func TestTheSelectorSeesTheIdsTheDatesAndTheFirstLinesOfTheBestCandidates(t *tes
 	req := strong.Requests()[0]
 	assert.Equal(t, recall.Selector, req.System, "the measured prompt")
 	assert.JSONEq(t, string(recall.SelectorSchema), string(req.Schema))
+	assert.Equal(t, model.EffortLow, req.Effort, "the effort of the recall")
 	assert.Positive(t, req.Timeout)
 	v := promptOf(t, req)
 	candidates, ok := v["candidates"].([]any)
