@@ -110,6 +110,8 @@ type Thread struct {
 	CreatedAt time.Time
 	// Closed tells whether a later session closed it.
 	Closed bool
+	// ClosedBy is the session that closed it; zero while it is open.
+	ClosedBy records.SessionKey
 }
 
 // End is the end of a session its agent asked for.
@@ -187,8 +189,9 @@ type Threads interface {
 	// Open returns the open threads of the project key, empty for those written outside any
 	// project, written at or after since, the most recent first; a zero since leaves none out.
 	Open(ctx context.Context, person int64, projectKey string, since time.Time) ([]Thread, error)
-	// Close closes the threads ids; an id of no open thread of the person changes nothing.
-	Close(ctx context.Context, person int64, ids []int64) error
+	// Close closes the threads ids, closed by the session by; an id of no open thread of the
+	// person changes nothing.
+	Close(ctx context.Context, person int64, ids []int64, by records.SessionKey) error
 	// OfSessions returns the ids of the threads sessions left.
 	OfSessions(ctx context.Context, person int64, sessions []records.SessionKey) ([]int64, error)
 	// Find returns the id of the thread of the project key, the date and the text, which a
