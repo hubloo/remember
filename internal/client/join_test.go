@@ -258,3 +258,30 @@ func TestJoinPresentsTheCertificateOfTheKeyItSends(t *testing.T) {
 	require.ErrorAs(t, err, &answered)
 	assert.Equal(t, http.StatusUnauthorized, answered.Status)
 }
+
+func TestEnrollLeavesThePairingToItsCaller(t *testing.T) {
+	home := newHome(t)
+	j := &joiner{answer: welcome}
+	n, code := newJoining(t, j, http.NotFoundHandler())
+
+	got, err := client.Enroll(t.Context(), machineKeys(home), code, "laptop")
+
+	require.NoError(t, err)
+	assert.Equal(t, n.url, got.Server)
+	assert.Equal(t, "ada", got.Person.Name)
+	assert.NoFileExists(t, filepath.Join(home.ClientDir(), client.PairingFile))
+	key, err := machineKeys(home).PublicKey(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, key, j.asked.Load().GetPublicKey())
+}
+
+func TestEnrollRefusesACodeOfAnotherMode(t *testing.T) {
+	home := newHome(t)
+	code := aCode("https://memory.example.com", sha256.Sum256([]byte("a key")))
+	code.Mode = rememberv1.NetworkMode_NETWORK_MODE_CLOUDFLARE
+
+	_, err := client.Enroll(t.Context(), machineKeys(home), encodeCode(t, code), "laptop")
+
+	require.ErrorIs(t, err, client.ErrUnsupportedMode)
+	assert.NoDirExists(t, home.ClientDir(), "nothing is made for a code refused")
+}
