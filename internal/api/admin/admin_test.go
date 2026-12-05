@@ -136,7 +136,7 @@ func TestListPeopleAnswersThePeopleWithTheirMachines(t *testing.T) {
 	joined := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	f.directory.EXPECT().List(mock.Anything).Return([]person.Paired{
 		{Person: person.Person{ID: 3, Name: "ada"}, Machines: []person.Machine{
-			{ID: 7, PersonID: 3, Name: "laptop", PublicKey: []byte("a key"), JoinedAt: joined},
+			{ID: 7, PersonID: 3, Name: "laptop", PublicKey: []byte("a key"), JoinedAt: joined, LastSeenAt: joined.Add(time.Hour)},
 			{ID: 8, PersonID: 3, Name: "desktop", PublicKey: []byte("another key"), JoinedAt: joined},
 		}},
 		{Person: person.Person{ID: 4, Name: "grace"}},
@@ -151,7 +151,9 @@ func TestListPeopleAnswersThePeopleWithTheirMachines(t *testing.T) {
 	assert.Equal(t, "ada", ada.GetPerson().GetName())
 	require.Len(t, ada.GetMachines(), 2)
 	assert.Equal(t, uint64(7), ada.GetMachines()[0].GetId())
+	assert.True(t, joined.Add(time.Hour).Equal(ada.GetMachines()[0].GetLastSeenAt().AsTime()))
 	assert.Equal(t, "desktop", ada.GetMachines()[1].GetName())
+	assert.Nil(t, ada.GetMachines()[1].GetLastSeenAt(), "a machine never seen")
 	assert.Equal(t, "grace", answer.GetPeople()[1].GetPerson().GetName())
 	assert.Empty(t, answer.GetPeople()[1].GetMachines())
 }

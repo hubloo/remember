@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/hubloo/remember/internal/api/convert"
 	"github.com/hubloo/remember/internal/person"
@@ -28,7 +29,16 @@ func TestMachineCarriesAMachineAndTheKeyIdOfItsKey(t *testing.T) {
 	assert.Equal(t, "laptop", got.GetName())
 	assert.Equal(t, transport.FingerprintOf(key).String(), got.GetKeyId())
 	assert.True(t, joined.Equal(got.GetJoinedAt().AsTime()))
-	assert.Nil(t, got.GetLastSeenAt())
+	assert.Nil(t, got.GetLastSeenAt(), "a machine that made no request since it joined")
+}
+
+func TestMachineCarriesWhenItWasLastSeen(t *testing.T) {
+	seen := time.Date(2026, 12, 5, 10, 45, 0, 123456789, time.UTC)
+
+	got := convert.Machine(person.Machine{ID: 7, PersonID: 3, Name: "laptop", PublicKey: []byte("k"), JoinedAt: seen.Add(-time.Hour), LastSeenAt: seen})
+
+	require.NotNil(t, got.GetLastSeenAt())
+	assert.True(t, seen.Equal(got.GetLastSeenAt().AsTime()))
 }
 
 func TestMachineCarriesNoKeyIdForTheMachineOfTheServer(t *testing.T) {

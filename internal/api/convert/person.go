@@ -11,7 +11,9 @@ func Person(p person.Person) *rememberv1.Person {
 }
 
 // Machine returns m as the schema carries it: the key id of its key, none for the server's own
-// machine. The server keeps no time of the last request of a machine yet: last_seen_at stays unset.
+// machine; when it was last seen, unset for a machine that made no request since it joined.
 func Machine(m person.Machine) *rememberv1.Machine {
-	return &rememberv1.Machine{Id: WireID(m.ID), Name: m.Name, KeyId: m.KeyID(), JoinedAt: Timestamp(m.JoinedAt)}
+	return &rememberv1.Machine{
+		Id: WireID(m.ID), Name: m.Name, KeyId: m.KeyID(), JoinedAt: Timestamp(m.JoinedAt), LastSeenAt: Timestamp(m.LastSeenAt),
+	}
 }
