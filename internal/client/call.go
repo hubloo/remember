@@ -79,7 +79,6 @@ func newClient(base string, rt *http.Transport, o options) *client {
 		turn:  make(chan struct{}, 1),
 	}
 	c.turn <- struct{}{}
-	c.checked.Store(o.checked)
 	return c
 }
 
