@@ -4,7 +4,17 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/hubloo/remember/internal/store"
 )
+
+func TestAKindIsNamedInWords(t *testing.T) {
+	assert.Equal(t, "journal entry", kindWords(store.KindJournalEntry))
+	assert.Equal(t, "session summary", kindWords(store.KindSessionSummary))
+	assert.Equal(t, "thread", kindWords(store.KindThread))
+	assert.Equal(t, "fact", kindWords(store.KindFact))
+	assert.Equal(t, "pairing code", kindWords("pairing_code"))
+}
 
 func TestAnIDAnsweredReadsBackWithOrWithoutItsHash(t *testing.T) {
 	for _, s := range []string{"1204", "#1204", " #1204\n"} {
