@@ -18,6 +18,7 @@ suites=(
   model/modeltest/modeltest.go
   person/persontest/persontest.go
   project/projecttest/projecttest.go
+  search/searchtest/searchtest.go
   secret/secrettest/secrettest.go
   store/storetest/storetest.go
   transport/transporttest/transporttest.go
