@@ -38,6 +38,8 @@ type state struct {
 	Queued int `json:"queued,omitempty"`
 	// Recalls are the turns whose recall was started and is not delivered yet, oldest first.
 	Recalls []pendingRecall `json:"recalls,omitempty"`
+	// Delivered is the last turn whose recall an action delivered.
+	Delivered int `json:"delivered,omitempty"`
 }
 
 // pendingRecall is a recall started and not delivered yet.

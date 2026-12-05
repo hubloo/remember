@@ -11,8 +11,9 @@ import (
 )
 
 // project returns the project of the session of r: the one its state keeps for its folder, else
-// the one its folder tells, which the state keeps for the next hooks. A folder whose project cannot
-// be told is no project.
+// the one its folder tells, which the state keeps for the next hooks, unless the agent does not
+// wait for this one: it may run once the end of the session forgot its state. A folder whose
+// project cannot be told is no project.
 func (h *Hooks) project(ctx context.Context, r *run) project.Project {
 	folder := r.event.Folder
 	s, err := h.readState(r.event.SessionID)
@@ -27,6 +28,10 @@ func (h *Hooks) project(ctx context.Context, r *run) project.Project {
 		r.warn(err, "identify the project")
 		return project.Project{}
 	}
+	r.note(func(c zerolog.Context) zerolog.Context { return c.Bool("identified", true) })
+	if h.async {
+		return p
+	}
 	err = h.updateState(ctx, r.event.SessionID, func(s *state) bool {
 		s.Folder, s.Project = folder, &p
 		return true
@@ -34,7 +39,6 @@ func (h *Hooks) project(ctx context.Context, r *run) project.Project {
 	if err != nil {
 		r.warn(err, "keep the project")
 	}
-	r.note(func(c zerolog.Context) zerolog.Context { return c.Bool("identified", true) })
 	return p
 }
 

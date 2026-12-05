@@ -73,6 +73,8 @@ type server struct {
 	turns func(req *rememberv1.SubmitTurnsRequest) (*rememberv1.SubmitTurnsResponse, int)
 	// hold, when set, keeps the answers of the routes it names until the request ends.
 	hold map[string]bool
+	// gates, when set, keep the answers of the routes they name until the test opens them.
+	gates map[string]*gate
 	// fail, when set, is the status of the error the routes it names answer.
 	fail map[string]int
 	// delay is how long the server takes to answer each request, and handshake how much longer the
@@ -95,7 +97,25 @@ func newServer() *server {
 		recap:   &rememberv1.GetRecapResponse{},
 		recalls: map[uint32]*rememberv1.GetRecallResponse{},
 		hold:    map[string]bool{},
+		gates:   map[string]*gate{},
 		fail:    map[string]int{},
+	}
+}
+
+// gate keeps the answers of a route until the test opens it, and tells the test of each request
+// it keeps.
+type gate struct {
+	arrived chan struct{}
+	open    chan struct{}
+}
+
+// waitArrived waits for a request of the route of g.
+func (g *gate) waitArrived(t testing.TB) {
+	t.Helper()
+	select {
+	case <-g.arrived:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no request arrived")
 	}
 }
 
@@ -270,11 +290,29 @@ func (s *server) asked() []uint32 {
 	return append([]uint32{}, s.recallsAsked...)
 }
 
-// held keeps the answer of route until the request ends, when the test holds it.
+// gateRoute keeps the answers of route until the test opens the gate it returns.
+func (s *server) gateRoute(route string) *gate {
+	g := &gate{arrived: make(chan struct{}, 16), open: make(chan struct{})}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.gates[route] = g
+	return g
+}
+
+// held keeps the answer of route until its gate opens, and until the request ends when the test
+// holds it.
 func (s *server) held(r *http.Request, route string) bool {
 	s.mu.Lock()
-	hold := s.hold[route]
+	hold, g := s.hold[route], s.gates[route]
 	s.mu.Unlock()
+	if g != nil {
+		g.arrived <- struct{}{}
+		select {
+		case <-g.open:
+		case <-r.Context().Done():
+			return true
+		}
+	}
 	if hold {
 		<-r.Context().Done()
 	}
@@ -421,17 +459,35 @@ func newMachine(t testing.TB) *machine {
 // hook has a client of its own, as each runs in a process of its own, unless the parts name one.
 func (m *machine) run(moment agent.Moment, input map[string]any) string {
 	m.t.Helper()
+	return <-m.aside(m.parts, moment, input)
+}
+
+// recall runs the hook of a message the agent does not wait for, as setup installs it, which
+// starts the recall, with the event input; and returns what it writes once it ends.
+func (m *machine) recall(input map[string]any) <-chan string {
+	m.t.Helper()
+	parts := m.parts
+	parts.Async = true
+	return m.aside(parts, agent.MomentUserMessage, input)
+}
+
+// aside runs the hook of moment with parts, and returns what it writes once it ends.
+func (m *machine) aside(parts hook.Parts, moment agent.Moment, input map[string]any) <-chan string {
+	m.t.Helper()
 	data, err := json.Marshal(input)
 	require.NoError(m.t, err)
 	m.flush()
-	parts := m.parts
 	if parts.Server == nil {
 		parts.Server, err = client.New(m.home, file.New(m.home.ClientDir()))
 		require.NoError(m.t, err)
 	}
-	var out bytes.Buffer
-	hook.New(parts).Run(context.Background(), moment, bytes.NewReader(data), &out)
-	return out.String()
+	written := make(chan string, 1)
+	go func() {
+		var out bytes.Buffer
+		hook.New(parts).Run(context.Background(), moment, bytes.NewReader(data), &out)
+		written <- out.String()
+	}()
+	return written
 }
 
 // event returns the input Claude Code gives the hook of event, with more.
