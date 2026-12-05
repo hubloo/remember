@@ -64,7 +64,7 @@ func Modules(cfg config.Server, log zerolog.Logger) fx.Option {
 		fx.StartTimeout(startTimeout),
 		fx.StopTimeout(stopTimeout),
 		fx.Supply(cfg, cfg.Home, cfg.Log, cfg.Providers, cfg.Models, cfg.Embedding, cfg.Network, log),
-		fx.Provide(newLock, paths, newOwner, newEmbedder),
+		fx.Provide(newLock, paths, newOwner, newEmbedder, download.NewFetches),
 		// Every module that calls a model calls it bounded, the work in the background never
 		// holding the last call of a model, which the recall and remember keep.
 		jobs.BoundModels,
