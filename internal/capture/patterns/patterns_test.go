@@ -511,3 +511,46 @@ func TestNamesSecretFileFindsOtherSecretFilesAndCommands(t *testing.T) {
 		assert.True(t, filter.NamesSecretFile(input), input)
 	}
 }
+
+func TestRedactTheTokensOfMoreProviders(t *testing.T) {
+	body := strings.Repeat("F4keT0ken", 4)
+	hex := strings.Repeat("0f1e2d3c", 8)
+	awsSecret := strings.Repeat("Fake/Secret+Key0", 3)[:40]
+	for _, l := range []leak{
+		{"a google oauth token", "access_token: ya29" + "." + body, body},
+		{"a vault service token", "export VAULT_TOKEN=" + "hvs" + "." + body, body},
+		{"a vault batch token", "hvb" + "." + body, body},
+		{"a vault recovery token", "hvr" + "." + body, body},
+		{"a sendgrid key", "SG" + "." + strings.Repeat("F4keS3nd", 3) + "." + body, body},
+		{"a pypi token", "password = " + "pypi-" + "AgE" + body, body},
+		{"a docker token", "docker login -u someone --password-stdin <<< " + "dckr_" + "pat_" + body, body},
+		{"a slack client token", "xoxc" + "-" + "1234567890-" + body, body},
+		{"a slack cookie token", "d=" + "xoxd" + "-" + body + "%2F" + body, body},
+		{"a digitalocean token", "doctl auth init -t " + "dop_" + "v1_" + hex, hex},
+		{"a digitalocean oauth token", "doo_" + "v1_" + hex, hex},
+		{"a shopify token", "X-Shopify-Access-Token: " + "shpat" + "_" + hex[:32], hex[:32]},
+		{"a shopify shared secret", "shpss" + "_" + hex[:32], hex[:32]},
+		{"a linear key", "LINEAR=" + "lin_" + "api_" + body, body},
+		{"an age key", "AGE-SECRET-" + "KEY-1" + strings.ToUpper(body), strings.ToUpper(body)},
+		{"a postman key", "PMAK" + "-" + body + "-" + body, body},
+		{"an atlassian token", "ATATT" + "3x" + body, body},
+		{"a bitbucket app password", "ATBB" + body, body},
+		{"a sentry user token", "sntry" + "u_" + body, body},
+		{"a sentry organization token", "sntry" + "s_" + body, body},
+		{"a grafana service account token", "glsa" + "_" + body + "_0f1e2d3c", body},
+		{"a grafana cloud token", "glc" + "_" + body, body},
+		{"a tailscale key", "tailscale up --authkey " + "tskey" + "-auth-" + body, body},
+		{"a databricks token", "DATABRICKS=" + "dapi" + hex[:32], hex[:32]},
+		{"a gitlab trigger token", "glptt" + "-" + body, body},
+		{"a gitlab job token", "glcbt" + "-64_" + body, body},
+		{"a gitlab sso token", "glsoat" + "-" + body, body},
+		{"a gitlab oauth secret", "gloas" + "-" + hex, hex},
+		{"an aws secret next to its id", "Access key ID,Secret access key\n" + "AKIA" + "FAKEFAKEFAKEFAKE," + awsSecret + "\n", awsSecret},
+		{"the signature of an azure url", "https://acct.blob.core.windows.net/c/b?sv=2024-01-01&se=2026&sig=" + body + "%3D", body},
+		{"the signature of an s3 url", "https://b.s3.amazonaws.com/k?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=" + hex, hex},
+		{"the session token of an s3 url", "https://b.s3.amazonaws.com/k?X-Amz-Security-Token=" + body + "&X-Amz-Date=1", body},
+		{"the signature of a gcs url", "https://storage.googleapis.com/b/o?X-Goog-Algorithm=GOOG4&X-Goog-Signature=" + hex, hex},
+	} {
+		runLeaks(t, []leak{l})
+	}
+}
