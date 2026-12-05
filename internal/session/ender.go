@@ -9,6 +9,7 @@ import (
 
 	"go.uber.org/fx"
 
+	"github.com/hubloo/remember/internal/jobs"
 	"github.com/hubloo/remember/internal/journal"
 	"github.com/hubloo/remember/internal/knowledge"
 	"github.com/hubloo/remember/internal/model"
@@ -35,6 +36,8 @@ type EnderParams struct {
 	Drafts    store.Repository[knowledge.Drafts]
 	Documents store.Repository[search.Documents]
 	Models    model.Registry
+	// Waker wakes the work of the ends once an end is asked, which runs it at once.
+	Waker jobs.Waker
 }
 
 // ender ends the sessions, at the time now gives.
@@ -52,13 +55,14 @@ func newEnder(p EnderParams, now func() time.Time) *ender {
 	return &ender{p: p, now: now}
 }
 
-// AskEnd sets the end asked of a session with a turn its last end did not cover: an end asked
-// again for the turns it covered changes nothing.
+// AskEnd sets the end asked of a session with a turn its last end did not cover, then wakes the
+// work of the ends: an end asked again for the turns it covered changes nothing.
 func (e *ender) AskEnd(ctx context.Context, person int64, end End) error {
 	if err := end.Validate(); err != nil {
 		return err
 	}
-	return e.p.Store.WithTx(ctx, func(ctx context.Context, tx store.Tx) error {
+	var asked bool
+	err := e.p.Store.WithTx(ctx, func(ctx context.Context, tx store.Tx) error {
 		s, err := e.p.Sessions(tx).Find(ctx, person, end.Session)
 		if errors.Is(err, ErrSessionNotFound) {
 			return nil
@@ -69,9 +73,16 @@ func (e *ender) AskEnd(ctx context.Context, person int64, end End) error {
 		if end.TurnCount <= s.TurnsEnded {
 			return nil
 		}
-		_, err = e.p.Sessions(tx).AskEnd(ctx, person, end.Session, end.TurnCount)
+		asked, err = e.p.Sessions(tx).AskEnd(ctx, person, end.Session, end.TurnCount)
 		return err
 	})
+	if err != nil {
+		return fmt.Errorf("ask for the end of a session: %w", err)
+	}
+	if asked {
+		e.p.Waker.Wake(WorkName)
+	}
+	return nil
 }
 
 // End reads what the end covers in a unit of work that only reads, asks the model outside any,

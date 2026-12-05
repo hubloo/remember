@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	jobsmocks "github.com/hubloo/remember/internal/jobs/mocks"
 	"github.com/hubloo/remember/internal/journal"
 	journalmocks "github.com/hubloo/remember/internal/journal/mocks"
 	"github.com/hubloo/remember/internal/knowledge"
@@ -87,6 +88,7 @@ type harness struct {
 	documents *searchmocks.Documents
 	registry  *modelmocks.Registry
 	strong    *modelmocks.Model
+	waker     *jobsmocks.Waker
 	ender     session.Ender
 }
 
@@ -96,6 +98,7 @@ func newHarness(t *testing.T) *harness {
 		sessions: mocks.NewSessions(t), summaries: mocks.NewSummaries(t), threads: mocks.NewThreads(t),
 		traces: journalmocks.NewTraces(t), entries: journalmocks.NewEntries(t), drafts: knowledgemocks.NewDrafts(t),
 		documents: searchmocks.NewDocuments(t), registry: modelmocks.NewRegistry(t), strong: modelmocks.NewModel(t),
+		waker: jobsmocks.NewWaker(t),
 	}
 	h.ender = session.NewEnderAt(session.EnderParams{
 		Store:     units{},
@@ -107,6 +110,7 @@ func newHarness(t *testing.T) *harness {
 		Drafts:    func(store.Tx) knowledge.Drafts { return h.drafts },
 		Documents: func(store.Tx) search.Documents { return h.documents },
 		Models:    h.registry,
+		Waker:     h.waker,
 	}, func() time.Time { return now })
 	return h
 }
@@ -154,6 +158,7 @@ func TestAnEndIsAskedForASessionWithATurnItsLastEndDidNotCover(t *testing.T) {
 	h := newHarness(t)
 	h.sessions.EXPECT().Find(mock.Anything, ada, key).Return(due, nil)
 	h.sessions.EXPECT().AskEnd(mock.Anything, ada, key, 4).Return(true, nil)
+	h.waker.EXPECT().Wake(session.WorkName).Return()
 
 	require.NoError(t, h.ender.AskEnd(t.Context(), ada, session.End{Session: key, TurnCount: 4}))
 }
