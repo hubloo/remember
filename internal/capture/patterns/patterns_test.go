@@ -284,3 +284,15 @@ func TestRedactNPMTokens(t *testing.T) {
 		{"a setting of npm", "npm_config_registry=https://registry.npmjs.org/", "npm_config_registry=https://registry.npmjs.org/"},
 	})
 }
+
+func TestRedactGitLabTokens(t *testing.T) {
+	token := "glpat-" + strings.Repeat("F4ke", 5)
+	runRedacts(t, []redacts{
+		{
+			"a token in a header", `curl -H "PRIVATE-TOKEN: ` + token + `" https://gitlab.com/api/v4/projects`,
+			`curl -H "PRIVATE-TOKEN: [redacted gitlab token]" https://gitlab.com/api/v4/projects`,
+		},
+		{"a runner token", "token = \"glrt-" + strings.Repeat("R0nner", 4) + "\"", "token = \"[redacted gitlab token]\""},
+		{"the prefix alone", "tokens start with glpat-", "tokens start with glpat-"},
+	})
+}

@@ -137,6 +137,8 @@ var redactors = []func(text string) string{
 	// The access tokens of npm, granular or classic, which publish packages under the name of
 	// their owner.
 	format("npm token", `\bnpm_[A-Za-z0-9]{36}\b`, 0, nil),
+	// The tokens of a person, of a deployment and of a runner of GitLab.
+	format("gitlab token", `\bgl(?:pat|dt|rt)-[A-Za-z0-9_-]{20,}`, 0, nil),
 	// A JSON Web Token: its header and its claims are JSON objects in base64url, which starts
 	// with eyJ; its signature, empty when it is unsigned.
 	format("jwt", `\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*`, 0, nil),
