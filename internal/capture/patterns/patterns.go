@@ -123,6 +123,9 @@ var rules = []rule{
 	// publishable keys are public.
 	format("stripe key", `\b[rs]k_live_[A-Za-z0-9]{20,}`, 0, nil),
 	format("google api key", `\bAIza[0-9A-Za-z_-]{35}`, 0, nil),
+	// A JSON Web Token: its header and its claims are JSON objects in base64url, which starts
+	// with eyJ; its signature, empty when it is unsigned.
+	format("jwt", `\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*`, 0, nil),
 }
 
 // random reports whether s mixes digits, upper and lower case letters, as a random string of some
