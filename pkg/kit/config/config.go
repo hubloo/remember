@@ -1,6 +1,7 @@
-// Package config loads configuration structs from the environment. It is the one package allowed
-// to read the environment: every other package receives its configuration through a struct, or
-// the whole environment through Environ.
+// Package config loads configuration structs from the environment and from a YAML file. It is the
+// one package allowed to read the environment and the one that reads a configuration file: every
+// other package receives its configuration through a struct, or the whole environment through
+// Environ.
 package config
 
 import (
