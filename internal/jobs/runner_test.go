@@ -19,6 +19,7 @@ var errBroken = errors.New("ITEM_BROKEN")
 
 // harness is a runner started for a test, and what it reads and writes.
 type harness struct {
+	runner jobs.Runner
 	clock  *fakeClock
 	ledger *fakeLedger
 	waker  jobs.Waker
@@ -31,9 +32,9 @@ type harness struct {
 func start(t *testing.T, ledger *fakeLedger, works ...jobs.Registration) *harness {
 	t.Helper()
 	h := &harness{clock: newFakeClock(), ledger: ledger, logs: &syncBuffer{}}
-	waker, stop, err := jobs.StartRunner(works, ledger, h.clock, zerolog.New(h.logs))
+	runner, waker, stop, err := jobs.StartRunner(works, ledger, h.clock, zerolog.New(h.logs))
 	require.NoError(t, err)
-	h.waker, h.stop = waker, stop
+	h.runner, h.waker, h.stop = runner, waker, stop
 	t.Cleanup(func() {
 		for _, reg := range works {
 			if w, ok := reg.Work().(*fakeWork); ok {
@@ -157,6 +158,9 @@ func TestAFailureRunsAgainAfterItsBackoffUntilItIsSetAside(t *testing.T) {
 	setAside := attempts("a", jobs.MaxAttempts, now.Add(jobs.Backoff(jobs.MaxAttempts)))
 	setAside.SetAsideAt = now
 	assert.Equal(t, []jobs.Attempts{setAside}, h.ledger.all())
+	reported, err := h.runner.SetAside(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []jobs.Attempts{setAside}, reported, "the doctor reports the item")
 	assert.Equal(t, 15*time.Minute, now.Sub(began), "1, 2, 4 then 8 minutes")
 	assert.Contains(t, h.logs.String(), `"message":"item set aside"`)
 	h.clock.advance(24 * time.Hour)
@@ -442,7 +446,7 @@ func TestTheRunnerRefusesAWorkItCannotName(t *testing.T) {
 		"a last hyphen": {jobs.Register(named("session-"))},
 		"two dots":      {jobs.Register(named("session..end"))},
 	} {
-		_, _, err := jobs.StartRunner(works, newFakeLedger(), newFakeClock(), zerolog.Nop())
+		_, _, _, err := jobs.StartRunner(works, newFakeLedger(), newFakeClock(), zerolog.Nop())
 
 		assert.Error(t, err, name)
 	}
@@ -451,7 +455,7 @@ func TestTheRunnerRefusesAWorkItCannotName(t *testing.T) {
 func TestTheRunnerTakesTheNamesOfWordsJoinedByDotsOrHyphens(t *testing.T) {
 	works := []jobs.Registration{jobs.Register(named("journal.write")), jobs.Register(named("session-end2"))}
 
-	_, stop, err := jobs.StartRunner(works, newFakeLedger(), newFakeClock(), zerolog.Nop())
+	_, _, stop, err := jobs.StartRunner(works, newFakeLedger(), newFakeClock(), zerolog.Nop())
 
 	require.NoError(t, err)
 	require.NoError(t, stop(t.Context()))
