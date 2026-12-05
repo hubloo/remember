@@ -45,6 +45,7 @@ path: one that breaks either is refused (`INVALID_HOME`).
 | `server/downloads/`    | the runtime and the models the server fetched, each checked against its pin        |
 | `server/remember.log`  | the log of the server                                                              |
 | `server/model/`        | the empty folder `work/` of the model calls, and the instructions of each (`0600`) |
+| `server/remember.lock` | held by the running server, so that two servers never share the home folder        |
 | `client/`              | the key of the machine and its certificate (`0600`)                                |
 | `client/pairing.json`  | the server this machine is paired with, its pinned key, the machine (`0600`)       |
 | `client/recaps/`       | the last recap of each project                                                     |
