@@ -48,6 +48,14 @@ func TestATextIsCutAtTheEndOfALineElseAtABlank(t *testing.T) {
 	assert.Equal(t, "line\n"+long[:len(long)-1], cut("line\n"+long+"tail", len("line\n"+long)+2), "a line ended too far back")
 }
 
+func TestATextIsCutBeforeAKeyItsCutWouldLeaveOpen(t *testing.T) {
+	opened := "the key:\n-----BEGIN " + "EC PRIVATE KEY-----\n" + strings.Repeat("S2V5TGluZQ\n", 10)
+	closed := opened + "-----END " + "EC PRIVATE KEY-----\n"
+
+	assert.Equal(t, "the key:\n", cut(closed+"and the rest", len(opened)))
+	assert.Equal(t, strings.TrimSuffix(closed, "\n"), cut(closed+"and the rest", len(closed)+7), "a key the cut leaves whole")
+}
+
 func TestOnlyAnObjectHasMembers(t *testing.T) {
 	for _, data := range []string{``, `[]`, `{`, `{"a"}`, `{"a":}`, `{"a":1 "b":2}`, `{"a":"open`, `{"a":{"b":1}`, `{1:2}`} {
 		assert.False(t, members([]byte(data), func(_, _ []byte) {}), data)

@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/hubloo/remember/internal/agent"
+	"github.com/hubloo/remember/internal/capture"
 )
 
 const (
@@ -544,18 +545,21 @@ func (b *before) fill(turn *agent.Turn) {
 
 // cut returns the first n bytes of a text at most. It ends at the end of a line within cutReach of
 // n, else at a blank, and drops a run without a blank whole: a cut through a word could leave the
-// head of a token that the filter only recognizes whole, and send it.
+// head of a token that the filter only recognizes whole, and send it. Nor does it keep the first
+// line of a block, a private key, without its last (capture.ClosedHead).
 func cut(text string, n int) string {
 	if len(text) <= n {
 		return text
 	}
+	end := 0
 	if i := strings.LastIndexByte(text[max(n-cutReach, 0):n+1], '\n'); i >= 0 {
-		return text[:max(n-cutReach, 0)+i]
+		end = max(n-cutReach, 0) + i
+	} else if r, _ := utf8.DecodeRuneInString(text[n:]); unicode.IsSpace(r) {
+		end = n
+	} else {
+		end = max(strings.LastIndexFunc(text[:n], unicode.IsSpace), 0)
 	}
-	if r, _ := utf8.DecodeRuneInString(text[n:]); unicode.IsSpace(r) {
-		return text[:n]
-	}
-	return text[:max(strings.LastIndexFunc(text[:n], unicode.IsSpace), 0)]
+	return text[:capture.ClosedHead(text, end)]
 }
 
 // changed returns the files the actions that did not fail changed, in the order of their first
