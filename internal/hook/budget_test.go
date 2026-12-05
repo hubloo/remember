@@ -65,6 +65,7 @@ func authLog(file int) string {
 }
 
 func TestTheEndOfASessionQueuesAHeavyTurnTheUserInterruptedWithinItsBudget(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.parts.Budgets = hook.Budgets{}
 	m.message("Why do the logins fail?")
@@ -103,6 +104,7 @@ func (s stalling) Redact(text string) string {
 }
 
 func TestATextTheHookHasNoTimeToCleanIsDroppedRatherThanSent(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })

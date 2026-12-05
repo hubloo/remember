@@ -77,6 +77,7 @@ func noise(n int) string {
 }
 
 func TestNoPartOfAKeyLongerThanTheCutsOfItsOutputReachesTheServer(t *testing.T) {
+	t.Parallel()
 	key, lines := armoredKey()
 	for name, filter := range map[string]capture.SecretFilter{"the patterns": patterns.New(), "a filter that sees no key": plain{}} {
 		t.Run(name, func(t *testing.T) {
@@ -93,6 +94,7 @@ func TestNoPartOfAKeyLongerThanTheCutsOfItsOutputReachesTheServer(t *testing.T) 
 }
 
 func TestTheDataOfASecretPrintedBeforeItsKindNeverReachesTheServer(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	dsn := base64.StdEncoding.EncodeToString([]byte("postgres://app:" + "hunter2-garden" + "@db:5432/garden"))
 	printed, err := json.MarshalIndent(map[string]any{
@@ -116,6 +118,7 @@ func TestTheDataOfASecretPrintedBeforeItsKindNeverReachesTheServer(t *testing.T)
 }
 
 func TestTheOutputOfACommandOfSecretsAmidALongInputNeverReachesTheServer(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	password := "Vq8" + "-mT2r-" + "Lp5w"
 	steps := strings.Repeat("echo building the release of the planner; ", 250)
@@ -129,6 +132,7 @@ func TestTheOutputOfACommandOfSecretsAmidALongInputNeverReachesTheServer(t *test
 }
 
 func TestTheNameOfAToolNeverSendsASecret(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	m.message("List the issues of the planner.")
 	m.tool("mcp__"+githubToken+"__list_issues", map[string]any{"repo": "golang/go"}, "[]")
@@ -140,6 +144,7 @@ func TestTheNameOfAToolNeverSendsASecret(t *testing.T) {
 }
 
 func TestAKeyANotebookKeepsLineByLineNeverReachesTheServer(t *testing.T) {
+	t.Parallel()
 	m := newMachine(t)
 	lines := base64Lines(7, 12)
 	source := []string{"import os\n", "KEY = \"\"\"\n", "-----BEGIN " + "RSA PRIVATE KEY-----\n"}
@@ -173,6 +178,7 @@ func (literal) Redact(text string) string {
 func (literal) NamesSecretFile(string) bool { return false }
 
 func TestNoSecretOfANotebookAmidItsKeysReachesTheServer(t *testing.T) {
+	t.Parallel()
 	first, second := base64Lines(11, 12), base64Lines(13, 12)
 	key := func(lines []string) []string {
 		block := []string{"-----BEGIN " + "RSA PRIVATE KEY-----\n"}

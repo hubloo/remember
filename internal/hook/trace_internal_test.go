@@ -77,6 +77,7 @@ func TestRelativeLeavesOutWhatIsNotUnderTheRoot(t *testing.T) {
 }
 
 func TestWithinGivesWhatItsWorkReturns(t *testing.T) {
+	t.Parallel()
 	value, ok := within(t.Context(), func() int { return 7 })
 
 	assert.True(t, ok)
@@ -84,6 +85,7 @@ func TestWithinGivesWhatItsWorkReturns(t *testing.T) {
 }
 
 func TestWithinGivesUpOnItsWorkOnceItsContextIsDone(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	started, release := make(chan struct{}), make(chan struct{})
 	t.Cleanup(func() { close(release) })
@@ -102,6 +104,7 @@ func TestWithinGivesUpOnItsWorkOnceItsContextIsDone(t *testing.T) {
 }
 
 func TestWithinStartsNoWorkOnceItsContextIsDone(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
@@ -114,6 +117,7 @@ func TestWithinStartsNoWorkOnceItsContextIsDone(t *testing.T) {
 }
 
 func TestWithinGivesThePanicOfItsWorkToTheHook(t *testing.T) {
+	t.Parallel()
 	assert.PanicsWithValue(t, "a bug", func() {
 		within(t.Context(), func() int { panic("a bug") })
 	})

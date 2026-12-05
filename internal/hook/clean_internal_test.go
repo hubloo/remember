@@ -204,6 +204,7 @@ func longKey(lines int) (string, []string) {
 }
 
 func TestBoundKeepsNothingOfAKeyItsCutsSplitWhateverItsWindowSees(t *testing.T) {
+	t.Parallel()
 	key, lines := longKey(300)
 	for name, text := range map[string]string{
 		"its head": "gpg: exporting\n" + key + logLines()[:40<<10],
@@ -222,6 +223,7 @@ func TestBoundKeepsNothingOfAKeyItsCutsSplitWhateverItsWindowSees(t *testing.T) 
 }
 
 func TestBoundKeepsABlockWhole(t *testing.T) {
+	t.Parallel()
 	block := "-----BEGIN " + "CERTIFICATE-----\nTUlJQ2VydGlmaWNhdGU=\n-----END " + "CERTIFICATE-----\n"
 	text := "the certificate:\n" + block + logLines()
 
