@@ -35,6 +35,7 @@ func secrets() []secret {
 	urlPassword := "Fake-pass-1"
 	rawURLPassword := "Fake@pass2"
 	password := "hunter-fake"
+	googleOAuth := "GOCSPX-" + strings.Repeat("F4ke-", 5) + "abc"
 	webhookSecret := "whsec_" + strings.Repeat("F4keS1gn", 4)
 	huggingFace := "hf_" + strings.Repeat("FakeHug", 5)
 	gitlab := "glpat-" + strings.Repeat("F4ke", 5)
@@ -63,6 +64,10 @@ func secrets() []secret {
 		{"gitlab token", gitlab, "git clone https://oauth2:" + gitlab + "@gitlab.com/group/app.git"},
 		{"hugging face token", huggingFace, "huggingface-cli login --token " + huggingFace},
 		{"webhook secret", webhookSecret, "Ready! Your webhook signing secret is " + webhookSecret},
+		{
+			"google oauth secret", googleOAuth,
+			`{"web":{"client_id":"123.apps.googleusercontent.com","client_secret":"` + googleOAuth + `"}}`,
+		},
 	}
 }
 
