@@ -126,7 +126,18 @@ var rules = []rule{
 	// A JSON Web Token: its header and its claims are JSON objects in base64url, which starts
 	// with eyJ; its signature, empty when it is unsigned.
 	format("jwt", `\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*`, 0, nil),
+	// The credentials of an Authorization header, as a request writes it, curl -v prints it, or
+	// code sets it. A variable in their place ($TOKEN, ${token}) is no secret and stays.
+	format("bearer token", authorization+`(?:bearer|token)[ \t]+(`+base64Chars+`)`, 1, nil),
+	format("basic credentials", authorization+`basic[ \t]+(`+base64Chars+`)`, 1, nil),
 }
+
+// authorization is the name of an Authorization header, or of a proxy, and what separates it from
+// its value, quotes included.
+const authorization = "(?i)\\b(?:proxy-)?authorization[\"'`]?[ \\t]*[:=][ \\t]*[\"'`]?"
+
+// base64Chars are the characters of a token in base64, base64url or hexadecimal.
+const base64Chars = `[A-Za-z0-9._~+/=-]+`
 
 // random reports whether s mixes digits, upper and lower case letters, as a random string of some
 // length does and the words of a name do not.

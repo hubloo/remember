@@ -170,6 +170,32 @@ func TestRedactJSONWebTokens(t *testing.T) {
 	})
 }
 
+func TestRedactAuthorizationHeaders(t *testing.T) {
+	token := strings.Repeat("Fake0Token", 3)
+	runRedacts(t, []redacts{
+		{
+			"a bearer token of curl", `curl -H "Authorization: Bearer ` + token + `" https://api.example.com`,
+			`curl -H "Authorization: Bearer [redacted bearer token]" https://api.example.com`,
+		},
+		{
+			"a header printed by curl -v", "> authorization: bearer " + token + "\r\n> Accept: */*",
+			"> authorization: bearer [redacted bearer token]\r\n> Accept: */*",
+		},
+		{
+			"a header in json", `{"headers": {"Authorization": "Bearer ` + token + `"}}`,
+			`{"headers": {"Authorization": "Bearer [redacted bearer token]"}}`,
+		},
+		{"a token scheme", "Authorization: Token " + token, "Authorization: Token [redacted bearer token]"},
+		{"basic credentials", "Proxy-Authorization: Basic ZmFrZTpwYXNzd29yZA==", "Proxy-Authorization: Basic [redacted basic credentials]"},
+		{"a header set in code", `req.Header.Set("Authorization", "Bearer "+token)`, `req.Header.Set("Authorization", "Bearer "+token)`},
+		{
+			"a variable", `curl -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com`,
+			`curl -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com`,
+		},
+		{"a template", "headers: { Authorization: `Bearer ${token}` },", "headers: { Authorization: `Bearer ${token}` },"},
+	})
+}
+
 func TestRedactKeepsTextWithoutSecrets(t *testing.T) {
 	runRedacts(t, []redacts{
 		{"empty", "", ""},
