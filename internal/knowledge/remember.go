@@ -19,9 +19,10 @@ func (m *memory) Remember(ctx context.Context, person int64, s Statement) (Remem
 		return Remembered{}, ErrEmptyStatement
 	}
 	if s.Replaces != 0 {
-		// Before the model is asked: a replaces that names no fact writes nothing, and costs nothing.
+		// Before the model is asked: a replaces that names no fact, or one replaced already, writes
+		// nothing, and costs nothing.
 		if err := m.store.Read(ctx, func(ctx context.Context, tx store.Tx) error {
-			_, err := m.fact(ctx, tx, person, s.Replaces)
+			_, err := m.replaceable(ctx, tx, person, s.Replaces)
 			return err
 		}); err != nil {
 			return Remembered{}, fmt.Errorf("remember a fact: %w", err)
@@ -54,7 +55,7 @@ func (m *memory) Remember(ctx context.Context, person int64, s Statement) (Remem
 	}
 	var r Remembered
 	if err := m.store.WithTx(ctx, func(ctx context.Context, tx store.Tx) error {
-		old, err := m.fact(ctx, tx, person, s.Replaces)
+		old, err := m.replaceable(ctx, tx, person, s.Replaces)
 		if err != nil {
 			return err
 		}
@@ -82,6 +83,19 @@ func (m *memory) place(ctx context.Context, statement, why string, p project.Pro
 		return "", "", unfollowed(placing)
 	}
 	return level, nature, nil
+}
+
+// replaceable returns the fact id of the person that an explicit replaces names: ErrFactNotFound
+// when they hold none, ErrFactReplaced when it is replaced already.
+func (m *memory) replaceable(ctx context.Context, tx store.Tx, person, id int64) (Fact, error) {
+	f, err := m.fact(ctx, tx, person, id)
+	if err != nil {
+		return Fact{}, err
+	}
+	if f.State == records.StateReplaced {
+		return Fact{}, fmt.Errorf("the fact %d: %w", id, ErrFactReplaced)
+	}
+	return f, nil
 }
 
 // fact returns the fact id of the person; ErrFactNotFound when they hold none.
