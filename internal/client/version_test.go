@@ -63,6 +63,20 @@ func TestTheVersionIsReadOnceBeforeTheFirstCall(t *testing.T) {
 	assert.Equal(t, int32(3), v.searches.Load())
 }
 
+func TestAClientToldTheVersionWasCheckedDoesNotReadIt(t *testing.T) {
+	v := &versioned{answers: serving("v1")}
+	home := newHome(t)
+	serveSocket(t, home, v.handler())
+	c, err := client.New(home, machineKeys(home), client.WithVersionChecked())
+	require.NoError(t, err)
+
+	_, err = c.Search(t.Context(), &rememberv1.SearchRequest{Query: "queue"})
+
+	require.NoError(t, err)
+	assert.Zero(t, v.versions.Load())
+	assert.Equal(t, int32(1), v.searches.Load())
+}
+
 func TestCallsInParallelReadTheVersionOnce(t *testing.T) {
 	v := &versioned{answers: serving("v1")}
 	c := newVersioned(t, v)
