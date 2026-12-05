@@ -156,8 +156,18 @@ func TestSettingUpInstallsTheHooksTheServerAndTurnsTheMemoryOff(t *testing.T) {
         "hooks": [
           {
             "type": "command",
-            "command": "/opt/remember/bin/remember hook user-message",
+            "command": "/opt/remember/bin/remember hook user-message --local",
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/opt/remember/bin/remember hook user-message --async",
+            "timeout": 10,
+            "async": true
           }
         ]
       }
@@ -200,8 +210,9 @@ func TestSettingUpInstallsTheHooksTheServerAndTurnsTheMemoryOff(t *testing.T) {
         "hooks": [
           {
             "type": "command",
-            "command": "/opt/remember/bin/remember hook session-end",
-            "timeout": 5
+            "command": "/opt/remember/bin/remember hook session-end --async",
+            "timeout": 10,
+            "async": true
           }
         ]
       }
@@ -315,6 +326,75 @@ func TestHooksOfAnotherProgramOfRememberAreReplaced(t *testing.T) {
 	assert.NotContains(t, settings, "/old/bin")
 	assert.Equal(t, 1, strings.Count(settings, "hook action"))
 	assert.Contains(t, settings, "remember hook turn-end && say done", "a command that does more is the user's")
+}
+
+// asAnOlderSetup writes the hooks of Remember in the settings as a setup before the hooks the
+// agent does not wait for wrote them: one hook of a message, and the end of a session the agent
+// waits for.
+func (h home) asAnOlderSetup(t *testing.T) {
+	t.Helper()
+	settings := read(t, h.settings)
+	for _, r := range [][2]string{
+		{`},
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/opt/remember/bin/remember hook user-message --async",
+            "timeout": 10,
+            "async": true
+          }
+        ]
+      }`, `}`},
+		{`hook user-message --local"`, `hook user-message"`},
+		{`hook session-end --async",
+            "timeout": 10,
+            "async": true`, `hook session-end",
+            "timeout": 5`},
+	} {
+		require.Equal(t, 1, strings.Count(settings, r[0]), r[0])
+		settings = strings.Replace(settings, r[0], r[1], 1)
+	}
+	write(t, h.settings, settings)
+}
+
+func TestSettingUpAgainUpgradesTheHooksOfAnOlderSetup(t *testing.T) {
+	h := newHome(t)
+	write(t, h.settings, userSettings)
+	h.setup(t, program)
+	fresh := read(t, h.settings)
+	h.asAnOlderSetup(t)
+
+	change := h.setup(t, program)
+
+	assert.Equal(t, agent.Change{Files: []string{h.settings}}, change)
+	assert.Equal(t, fresh, read(t, h.settings), "the hooks a setup writes afresh") //nolint:testifylint // the bytes: nothing else moved
+}
+
+func TestRemovingAfterAnUpgradeGivesBackTheSettings(t *testing.T) {
+	h := newHome(t)
+	write(t, h.settings, userSettings)
+	h.setup(t, program)
+	h.asAnOlderSetup(t)
+	h.setup(t, program)
+
+	h.remove(t)
+
+	assert.Equal(t, userSettings, read(t, h.settings)) //nolint:testifylint // the bytes: nothing else moved
+}
+
+func TestACommandOfRememberWithMoreThanItsFlagsIsTheUsers(t *testing.T) {
+	h := newHome(t)
+	write(t, h.settings, `{"hooks": {"UserPromptSubmit": [{"hooks": [
+		{"type": "command", "command": "/opt/remember/bin/remember hook user-message --async now"},
+		{"type": "command", "command": "/opt/remember/bin/remember hook action --agent=claude-code"}
+	]}]}}`)
+
+	h.setup(t, program)
+	h.remove(t)
+
+	assert.Contains(t, read(t, h.settings), "remember hook user-message --async now")
+	assert.Contains(t, read(t, h.settings), "remember hook action --agent=claude-code")
 }
 
 func TestRemovingWithoutTheRecordRemovesWhatIsRemembers(t *testing.T) {

@@ -3,6 +3,7 @@ package claudecode
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/hubloo/remember/internal/agent"
 )
@@ -15,23 +16,57 @@ type handler struct {
 	Type    string `json:"type"`
 	Command string `json:"command"`
 	Timeout int    `json:"timeout,omitempty"`
+	Async   bool   `json:"async,omitempty"`
 }
 
-// wanted returns the handler of Remember for an event, nil for an event it has no hook at.
-func wanted(event, program string) json.RawMessage {
-	for _, h := range hooks {
-		if h.event == event {
-			data, _ := marshal(handler{Type: "command", Command: hookCommand(program, h.moment), Timeout: h.timeout})
-			return data
+// handlerOf returns the handler of a hook of Remember that runs program.
+func handlerOf(h hook, program string) json.RawMessage {
+	data, _ := marshal(handler{Type: "command", Command: hookCommand(program, h), Timeout: h.timeout, Async: h.async})
+	return data
+}
+
+// hookCommand is the command line of a hook, the program quoted for the shell Claude Code runs it
+// with.
+func hookCommand(program string, h hook) string {
+	command := quote(program) + " hook " + string(h.moment)
+	if h.local {
+		command += " " + localFlag
+	}
+	if h.async {
+		command += " " + asyncFlag
+	}
+	return command
+}
+
+// hookWords returns the program and the moment of the words of the command of a hook of Remember,
+// the flags Remember writes after them; false for any other command, such as one a user wrote with
+// flags of their own.
+func hookWords(words []string) (string, string, bool) {
+	if len(words) < 3 || words[1] != "hook" {
+		return "", "", false
+	}
+	for _, flag := range words[3:] {
+		if flag != asyncFlag && flag != localFlag {
+			return "", "", false
 		}
 	}
-	return nil
+	return words[0], words[2], true
 }
 
-// hookCommand is the command line of the hook of a moment, the program quoted for the shell
-// Claude Code runs it with.
-func hookCommand(program string, moment agent.Moment) string {
-	return quote(program) + " hook " + string(moment)
+// hooksAt says whether Setup installs any hook at event.
+func hooksAt(event string) bool {
+	return slices.ContainsFunc(hooks, func(h hook) bool { return h.event == event })
+}
+
+// matchHook returns the hook of Remember at event whose handler raw is, running program, among
+// those not matched yet; false for none.
+func matchHook(event string, raw json.RawMessage, program string, matched []bool) (int, bool) {
+	for i, h := range hooks {
+		if h.event == event && !matched[i] && same(raw, handlerOf(h, program)) {
+			return i, true
+		}
+	}
+	return 0, false
 }
 
 // commandOf returns the command of a handler; empty for a handler that is not a command.
@@ -107,27 +142,26 @@ func editGroups(f *jsonFile, event string, raw json.RawMessage, keep func(handle
 	return edited, changed, nil
 }
 
-// installHooks adds the handler of Remember at each of its events, once, and removes its handlers
-// from anywhere else: those of a program that moved, of an event it no longer uses.
+// installHooks adds the handler of each hook of Remember, once, and removes its other handlers:
+// those of a program that moved, of an older setup, of an event it no longer uses.
 func installHooks(f *jsonFile, rec *record, program string) error {
 	all, existed, err := hooksOf(f)
 	if err != nil {
 		return err
 	}
 	changed := false
-	installed := map[string]bool{}
+	installed := make([]bool, len(hooks))
 	for i := 0; i < len(all); i++ {
 		event := all[i].key
-		want := wanted(event, program)
 		groups, edited, err := editGroups(f, event, all[i].value, func(h json.RawMessage) bool {
 			if !rec.ours(commandOf(h)) {
 				return true
 			}
-			if want != nil && !installed[event] && same(h, want) {
-				installed[event] = true
-				return true
+			j, ok := matchHook(event, h, program, installed)
+			if ok {
+				installed[j] = true
 			}
-			return false
+			return ok
 		})
 		if err != nil {
 			return err
@@ -136,7 +170,7 @@ func installHooks(f *jsonFile, rec *record, program string) error {
 			continue
 		}
 		changed = true
-		if len(groups) == 0 && want == nil {
+		if len(groups) == 0 && !hooksAt(event) {
 			all.remove(event)
 			i--
 			continue
@@ -145,15 +179,14 @@ func installHooks(f *jsonFile, rec *record, program string) error {
 			return err
 		}
 	}
-	for _, h := range hooks {
-		if installed[h.event] {
+	for i, h := range hooks {
+		if installed[i] {
 			continue
 		}
-		installed[h.event] = true
 		changed = true
 		group, err := marshal(struct {
 			Hooks []json.RawMessage `json:"hooks"`
-		}{Hooks: []json.RawMessage{wanted(h.event, program)}})
+		}{Hooks: []json.RawMessage{handlerOf(h, program)}})
 		if err != nil {
 			return err
 		}
