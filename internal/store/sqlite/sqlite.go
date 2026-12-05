@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -66,12 +67,14 @@ func (s *transactions) run(ctx context.Context, opts *sql.TxOptions, fn func(ctx
 	defer func() { s.measure(opts, begun.Sub(asked), s.now().Sub(begun), nil) }()
 	// Once committed, the rollback does nothing.
 	defer func() { _ = tx.Rollback() }()
-	if err := fn(store.ContextInTx(ctx), &unit{tx: tx}); err != nil {
+	u := &unit{tx: tx}
+	if err := fn(store.ContextInTx(ctx), u); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit a unit of work: %w", err)
 	}
+	u.commit()
 	return nil
 }
 
@@ -123,22 +126,43 @@ func caller() string {
 //
 //	fx.Supply(storesqlite.Bind(newEntries))
 func Bind[R any](newRepo func(conn Conn) R) store.Repository[R] {
-	return func(tx store.Tx) R { return newRepo(newConn(transaction(tx), true)) }
+	return func(tx store.Tx) R { return newRepo(newConn(unitOf(tx))) }
 }
 
-// transaction returns the transaction of a unit of work of this package. A unit of work of another
-// Store is a mistake in the wiring of the server, which fails at once.
-func transaction(tx store.Tx) *sql.Tx {
+// unitOf returns tx, a unit of work of this package. A unit of work of another Store is a mistake
+// in the wiring of the server, which fails at once.
+func unitOf(tx store.Tx) *unit {
 	u, ok := tx.(*unit)
 	if !ok {
 		panic(fmt.Sprintf("a SQLite repository bound to a unit of work of another store: %T", tx))
 	}
-	return u.tx
+	return u
 }
 
-// unit is a unit of work on a transaction.
+// unit is a unit of work on a transaction, and what runs once it is kept (Conn.Kept).
 type unit struct {
 	tx *sql.Tx
+
+	mu   sync.Mutex
+	kept []func()
 }
 
 func (u *unit) IDs() store.IDs { return &identifiers{conn: u.tx, inside: true} }
+
+// onKept has fn run once u is kept.
+func (u *unit) onKept(fn func()) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.kept = append(u.kept, fn)
+}
+
+// commit runs what runs once u is kept, in the order it was asked for.
+func (u *unit) commit() {
+	u.mu.Lock()
+	kept := u.kept
+	u.kept = nil
+	u.mu.Unlock()
+	for _, fn := range kept {
+		fn()
+	}
+}
