@@ -187,3 +187,18 @@ func TestTheHookOfAMessageQueuesAHeavyTurnTheUserInterruptedWithinABudgetOfItsOw
 	require.NoError(t, err)
 	assert.Contains(t, string(data), "[dropped a text the hook had no time to clean]", "the budget ran out before the last actions")
 }
+
+func TestAMessageTheHookHasNoTimeToCleanGoesEmptyToItsRecall(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t)
+	m.parts.Filter = slow{SecretFilter: patterns.New(), word: "stall"}
+	m.parts.Budgets.Async = 300 * time.Millisecond
+	m.server.answerRecall(1, ready)
+
+	assert.Empty(t, <-m.recall(m.local("Why does the planner stall on the beds?", "p-1")))
+
+	m.server.mu.Lock()
+	defer m.server.mu.Unlock()
+	require.Len(t, m.server.started, 1, "the recall starts all the same")
+	assert.Empty(t, m.server.started[0].GetMessage(), "within the budget of its start, not of the watch")
+}
