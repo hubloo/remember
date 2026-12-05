@@ -25,12 +25,12 @@ func answering(answer http.HandlerFunc) http.Handler {
 }
 
 // searchAt returns what a search gets from a server that answers with answer, over the Unix
-// socket.
-func searchAt(t *testing.T, answer http.HandlerFunc) (*rememberv1.SearchResponse, error) {
+// socket, in the encoding of options.
+func searchAt(t *testing.T, answer http.HandlerFunc, options ...client.Option) (*rememberv1.SearchResponse, error) {
 	t.Helper()
 	home := newHome(t)
 	serveSocket(t, home, answering(answer))
-	c, err := client.New(home, machineKeys(home))
+	c, err := client.New(home, machineKeys(home), options...)
 	require.NoError(t, err)
 	return c.Search(t.Context(), &rememberv1.SearchRequest{Query: "queue"})
 }
@@ -64,6 +64,18 @@ func TestTheCodeOfAnErrorIsItsSentinel(t *testing.T) {
 		assert.Equal(t, "POST /v1/search: "+tc.code+" ("+strconv.Itoa(tc.status)+"): what went wrong", err.Error())
 		require.NotErrorIs(t, err, client.ErrUnreachable)
 	}
+}
+
+func TestAnErrorIsReadInProtobufToo(t *testing.T) {
+	_, err := searchAt(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, protobufType, r.Header.Get("Accept"))
+		writeError(w, r, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "50 ids at most")
+	}, client.WithProtobuf())
+
+	require.ErrorIs(t, err, client.ErrPayloadTooLarge)
+	var answered *client.Error
+	require.ErrorAs(t, err, &answered)
+	assert.Equal(t, "50 ids at most", answered.Message)
 }
 
 func TestAnAnswerWithoutAnErrorTakesTheCodeOfItsStatus(t *testing.T) {
@@ -172,6 +184,10 @@ func TestAnAnswerItCannotReadIsUnexpected(t *testing.T) {
 			w.Header().Set("Content-Type", jsonType)
 			_, _ = w.Write([]byte(`{"results": "the secret of the answer"`))
 		},
+		"not protobuf": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", protobufType)
+			_, _ = w.Write([]byte{0xff, 0xff, 0xff})
+		},
 		"too large": func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", jsonType)
 			_, _ = w.Write(bytes.Repeat([]byte(" "), 32<<20+1))
@@ -186,6 +202,10 @@ func TestAnAnswerItCannotReadIsUnexpected(t *testing.T) {
 
 func TestAnAnswerIsReadInItsOwnMediaType(t *testing.T) {
 	for name, answer := range map[string]http.HandlerFunc{
+		"protobuf to a client of JSON": func(w http.ResponseWriter, r *http.Request) {
+			r.Header.Set("Accept", protobufType)
+			writeMessage(w, r, http.StatusOK, &rememberv1.SearchResponse{Results: []*rememberv1.SearchResult{{Id: 7}}})
+		},
 		"JSON without its media type": func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write([]byte(`{"results": [{"id": "7", "added_by_a_newer_server": true}]}`))
 		},

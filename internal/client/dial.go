@@ -35,26 +35,27 @@ var ErrForeignServer = errors.New("FOREIGN_SERVER")
 // of the client of home says, presenting the key of keys; or, when the machine is paired with none,
 // the Client of the server of this machine, over the Unix socket of home. It reads the pairing
 // alone: the key is read by the first call.
-func New(home config.Home, keys keystore.KeyStore) (Client, error) {
+func New(home config.Home, keys keystore.KeyStore, opts ...Option) (Client, error) {
+	o := optionsOf(opts)
 	p, err := ReadPairing(home.ClientDir())
 	if errors.Is(err, ErrNotPaired) {
-		return local(home.Socket()), nil
+		return local(home.Socket(), o), nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return paired(p.Server, p.ServerKey, keys), nil
+	return paired(p.Server, p.ServerKey, keys, o), nil
 }
 
 // NewAdmin returns the Admin of the server of this machine, over the Unix socket of home: the
 // administration is served there alone.
-func NewAdmin(home config.Home) Admin {
-	return local(home.Socket())
+func NewAdmin(home config.Home, opts ...Option) Admin {
+	return local(home.Socket(), optionsOf(opts))
 }
 
 // local returns the client of the server of this machine, over its Unix socket at path, which a
 // process of the user the client runs as must serve.
-func local(path string) *client {
+func local(path string, o options) *client {
 	dialer := net.Dialer{Timeout: dialTimeout}
 	uid := userID()
 	return newClient(localBase, &http.Transport{
@@ -69,7 +70,7 @@ func local(path string) *client {
 			}
 			return conn, nil
 		},
-	})
+	}, o)
 }
 
 // checkPeer refuses conn, a connection to the socket of the server, when a process of another user
@@ -87,7 +88,7 @@ func checkPeer(conn net.Conn, uid int) error {
 
 // paired returns the client of the server at server, over mutual TLS: it presents the certificate
 // of keys, and accepts only a server that proves it holds the key of the fingerprint pin.
-func paired(server string, pin transport.Fingerprint, keys keystore.KeyStore) *client {
+func paired(server string, pin transport.Fingerprint, keys keystore.KeyStore, o options) *client {
 	bound := dialTimeout
 	return newClient(server, &http.Transport{
 		DialTLSContext: func(ctx context.Context, network, address string) (net.Conn, error) {
@@ -95,7 +96,7 @@ func paired(server string, pin transport.Fingerprint, keys keystore.KeyStore) *c
 			defer cancel()
 			return dialTLS(ctx, network, address, pin, keys)
 		},
-	})
+	}, o)
 }
 
 // dialTLS opens a connection to the server at address, over mutual TLS.

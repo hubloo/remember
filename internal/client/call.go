@@ -52,8 +52,8 @@ type client struct {
 	codec codec
 }
 
-// newClient returns the client of the server at base, reached through rt, in JSON.
-func newClient(base string, rt *http.Transport) *client {
+// newClient returns the client of the server at base, reached through rt.
+func newClient(base string, rt *http.Transport, o options) *client {
 	rt.IdleConnTimeout = idleTimeout
 	return &client{
 		base: strings.TrimSuffix(base, "/"),
@@ -63,7 +63,7 @@ func newClient(base string, rt *http.Transport) *client {
 			// goes anywhere else.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
-		codec: jsonCodec,
+		codec: o.codec,
 	}
 }
 
@@ -139,7 +139,7 @@ func (c *client) read(resp *http.Response, out proto.Message) error {
 func errorOf(resp *http.Response, data []byte) *Error {
 	envelope := &rememberv1.Error{}
 	mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	if err != nil || mediaType != jsonType || jsonCodec.decode(data, envelope) != nil {
+	if err != nil || (mediaType != jsonType && mediaType != protobufType) || codecOf(mediaType, jsonCodec).decode(data, envelope) != nil {
 		return newError(resp.StatusCode, "", "")
 	}
 	if !code.MatchString(envelope.GetCode()) {

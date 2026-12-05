@@ -252,11 +252,13 @@ func routes() []aRoute {
 	}
 }
 
-// codecs are the encodings a client speaks.
+// codecs are the encodings a client speaks, and the options that choose them.
 var codecs = map[string]struct {
 	mediaType string
+	options   []client.Option
 }{
-	"json": {mediaType: jsonType},
+	"json":     {mediaType: jsonType},
+	"protobuf": {mediaType: protobufType, options: []client.Option{client.WithProtobuf()}},
 }
 
 func TestEveryRouteSendsItsRequestAndReadsItsAnswer(t *testing.T) {
@@ -270,10 +272,10 @@ func TestEveryRouteSendsItsRequestAndReadsItsAnswer(t *testing.T) {
 					rec = &recorder{}
 				}
 				serveSocket(t, home, rec)
-				c, err := client.New(home, machineKeys(home))
+				c, err := client.New(home, machineKeys(home), codec.options...)
 				require.NoError(t, err)
 
-				got, err := route.call(t.Context(), c, client.NewAdmin(home))
+				got, err := route.call(t.Context(), c, client.NewAdmin(home, codec.options...))
 
 				require.NoError(t, err)
 				assertMessage(t, route.answer, got)
