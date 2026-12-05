@@ -9,13 +9,10 @@ import (
 	"github.com/hubloo/remember/internal/capture"
 )
 
-// The bounds of the messages a recall carries, and of the names a trace holds, before the cleaner of
-// capture redacts them: the redaction of the megabytes a message may hold would spend the budget of
-// its hook, and the cleaner keeps of a text its head and its tail, half its budget each.
+// The bounds of the names of the tools and of the files a trace holds, before the filter redacts
+// them: a name is a few words, and one of megabytes is no name worth the time of the hook.
 const (
-	// boundRoom is what a text keeps past twice its budget on each side of its cut, for the
-	// secrets the redaction shortens, a private key of 4096 bits taking 3 KiB: what the cleaner
-	// keeps of each end lies within what bound kept.
+	// boundRoom is what a text keeps past twice its budget on each side of its cut.
 	boundRoom = 4 << 10
 	// boundReach is how far a cut goes on to end at a line, or at a blank.
 	boundReach = 4 << 10
