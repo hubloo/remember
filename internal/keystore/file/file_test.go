@@ -362,3 +362,74 @@ func TestFailsWhenTheCertificateCannotBeWritten(t *testing.T) {
 
 	require.ErrorContains(t, err, "write the certificate")
 }
+
+// snapshotOf returns the files under dir, by their path, with their modes and contents.
+func snapshotOf(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	require.NoError(t, filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		data := ""
+		if entry.Type().IsRegular() {
+			content, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			data = string(content)
+		}
+		files[path] = info.Mode().String() + " " + data
+		return nil
+	}))
+	return files
+}
+
+func TestReadOnlyReadsTheKeyMadeBefore(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "client")
+	made, err := file.New(dir).PublicKey(t.Context())
+	require.NoError(t, err)
+	before := snapshotOf(t, dir)
+
+	store := file.NewReadOnly(dir)
+	key, err := store.PublicKey(t.Context())
+	require.NoError(t, err)
+	cert, err := store.Certificate(t.Context())
+	require.NoError(t, err)
+
+	assert.Equal(t, made, key)
+	assert.Equal(t, made, cert.Leaf.RawSubjectPublicKeyInfo)
+	assert.Equal(t, before, snapshotOf(t, dir))
+}
+
+func TestReadOnlyMakesNoKey(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "client")
+
+	_, err := file.NewReadOnly(dir).Certificate(t.Context())
+
+	require.ErrorIs(t, err, keystore.ErrNoKey)
+	assert.NoDirExists(t, dir)
+	require.NoError(t, os.Mkdir(dir, 0o700))
+	_, err = file.NewReadOnly(dir).PublicKey(t.Context())
+	require.ErrorIs(t, err, keystore.ErrNoKey)
+	assert.Equal(t, map[string]string{dir: "drwx------ "}, snapshotOf(t, dir))
+}
+
+func TestReadOnlyMakesTheMissingCertificateInMemory(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "client")
+	made, err := file.New(dir).PublicKey(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(filepath.Join(dir, file.CertificateFile)))
+	before := snapshotOf(t, dir)
+
+	cert, err := file.NewReadOnly(dir).Certificate(t.Context())
+
+	require.NoError(t, err)
+	assert.Equal(t, made, cert.Leaf.RawSubjectPublicKeyInfo)
+	assert.Equal(t, before, snapshotOf(t, dir))
+}

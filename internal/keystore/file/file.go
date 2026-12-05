@@ -55,6 +55,8 @@ var (
 
 type file struct {
 	dir string
+	// readOnly says the key is read alone: neither it nor its certificate is ever made.
+	readOnly bool
 
 	// mu guards loaded, read or made by the first call that succeeds and kept for the life of the
 	// process: concurrent first calls agree on one key.
@@ -73,6 +75,13 @@ type loaded struct {
 // do not exist yet.
 func New(dir string) keystore.KeyStore {
 	return &file{dir: dir}
+}
+
+// NewReadOnly returns the KeyStore whose key lives in the folder dir, read alone, as the doctor
+// reads it: it writes nothing, and fails with keystore.ErrNoKey when the key is not there. A
+// certificate missing beside the key is made in memory alone.
+func NewReadOnly(dir string) keystore.KeyStore {
+	return &file{dir: dir, readOnly: true}
 }
 
 func (f *file) PublicKey(context.Context) ([]byte, error) {
@@ -122,12 +131,15 @@ func (f *file) load() (*loaded, error) {
 	return f.loaded, nil
 }
 
-// loadKey reads the key, making it when its file does not exist yet.
+// loadKey reads the key, making it when its file does not exist yet, unless it is read alone.
 func (f *file) loadKey() (*ecdsa.PrivateKey, error) {
 	path := filepath.Join(f.dir, KeyFile)
 	key, err := readKey(path)
 	if !errors.Is(err, fs.ErrNotExist) {
 		return key, err
+	}
+	if f.readOnly {
+		return nil, fmt.Errorf("%s is not there: %w", path, keystore.ErrNoKey)
 	}
 	if err := f.createKey(path); err != nil {
 		return nil, err
@@ -254,8 +266,9 @@ func (f *file) createKey(path string) error {
 }
 
 // loadCertificate reads the certificate of key, making it when its file does not exist yet or
-// holds anything else: it carries nothing but the key, so a new one loses nothing. Like the key, it
-// is refused when it is a link, anything but a plain file, or too large.
+// holds anything else: it carries nothing but the key, so a new one loses nothing, and one made for
+// a key read alone stays in memory. Like the key, it is refused when it is a link, anything but a
+// plain file, or too large.
 func (f *file) loadCertificate(key *ecdsa.PrivateKey, public []byte) ([]byte, error) {
 	path := filepath.Join(f.dir, CertificateFile)
 	data, err := readFile(path, "certificate", func(fs.FileInfo) error { return nil })
@@ -266,8 +279,8 @@ func (f *file) loadCertificate(key *ecdsa.PrivateKey, public []byte) ([]byte, er
 		return der, nil
 	}
 	der, err := certify(key)
-	if err != nil {
-		return nil, err
+	if err != nil || f.readOnly {
+		return der, err
 	}
 	tmp, err := writeTemp(f.dir, pem.EncodeToMemory(&pem.Block{Type: certificateType, Bytes: der}))
 	if err != nil {
