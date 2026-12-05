@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 # The tests with the race detector and the coverage threshold of CI: 90 % of statements, the entry
 # point (main.go), the generated code (mocks, gen) and the contract suites below left out.
+#
+#   scripts/coverage.sh               every package, then the threshold (make test)
+#   scripts/coverage.sh test <group>  the packages of a group, their profile in coverage/<group>.out
+#   scripts/coverage.sh check         the threshold over the profiles of every group in coverage/
+#
+# CI tests the groups side by side, each in a job of its own, then checks the threshold over their
+# profiles together: the same packages, the same threshold, as make test.
 set -euo pipefail
 
 threshold=90
@@ -29,17 +36,93 @@ suites=(
   transport/transporttest/transporttest.go
 )
 
-excluded='^github\.com/hubloo/remember/main\.go:|/mocks/|/gen/'
+# The groups of packages of CI, by name: the packages whose tests take longest, apart, so that no
+# job waits for all of them. The group rest holds every package the others do not, so that none is
+# ever left out; .github/workflows/ci.yml runs each group.
+groups=(
+  'hook ./internal/hook/... ./internal/client/... ./internal/machine/...'
+  'capture ./internal/capture/... ./internal/search/... ./internal/person/...'
+  'app ./internal/app/... ./internal/model/... ./internal/knowledge/... ./internal/journal/...'
+)
+
+module=github.com/hubloo/remember
+
+excluded="^${module//./\\.}/main\\.go:|/mocks/|/gen/"
 # The bash of macOS, 3.2, refuses "${suites[@]}" on an empty list under set -u.
 for suite in ${suites[@]+"${suites[@]}"}; do
   excluded+="|/internal/${suite//./\\.}:"
 done
 
-go test -race -covermode=atomic -coverprofile=coverage.out.raw ./...
-grep -vE "${excluded}" coverage.out.raw >coverage.out
-total="$(go tool cover -func=coverage.out | awk '/^total:/ { sub("%", "", $3); print $3 }')"
-echo "coverage: ${total}% of statements (threshold ${threshold}%)"
-awk -v total="$total" -v threshold="$threshold" 'BEGIN { exit !(total + 0 >= threshold) }' || {
-  echo "coverage below ${threshold}%: test what the change added" >&2
-  exit 1
+# packages prints the packages of the group named $1.
+packages() {
+  local group name patterns named=()
+  for group in "${groups[@]}"; do
+    read -r name patterns <<<"$group"
+    if [[ "$name" == "$1" ]]; then
+      # shellcheck disable=SC2086 # the patterns of the group, one word each
+      go list $patterns
+      return
+    fi
+    # shellcheck disable=SC2206 # the patterns of the group, one word each
+    named+=($patterns)
+  done
+  if [[ "$1" != rest ]]; then
+    echo "no group $1: rest, or one of: ${groups[*]%% *}" >&2
+    return 1
+  fi
+  comm -23 <(go list ./... | sort) <(go list "${named[@]}" | sort)
 }
+
+# run runs the tests of the packages after $1, which receives their coverage profile.
+run() {
+  local profile="$1"
+  shift
+  go test -race -covermode=atomic -coverprofile="$profile" "$@"
+}
+
+# check checks the threshold over the coverage profiles given, merged into coverage.out. Their
+# files are named from the root of the module, so that go tool cover reads them without loading
+# the packages.
+check() {
+  {
+    head -n 1 "$1"
+    for profile in "$@"; do
+      tail -n +2 "$profile"
+    done
+  } | grep -vE "${excluded}" | sed "s|^${module}/|./|" >coverage.out
+  local total
+  total="$(go tool cover -func=coverage.out | awk '/^total:/ { sub("%", "", $3); print $3 }')"
+  echo "coverage: ${total}% of statements (threshold ${threshold}%)"
+  awk -v total="$total" -v threshold="$threshold" 'BEGIN { exit !(total + 0 >= threshold) }' || {
+    echo "coverage below ${threshold}%: test what the change added" >&2
+    exit 1
+  }
+}
+
+case "${1:-}" in
+  '')
+    run coverage.out.raw ./...
+    check coverage.out.raw
+    ;;
+  test)
+    [[ $# -eq 2 ]] || { echo "usage: $0 test <group>" >&2; exit 2; }
+    list="$(packages "$2")"
+    mkdir -p coverage
+    # shellcheck disable=SC2086 # one package a line
+    run "coverage/$2.out" $list
+    ;;
+  check)
+    profiles=(coverage/rest.out)
+    for group in "${groups[@]}"; do
+      profiles+=("coverage/${group%% *}.out")
+    done
+    for profile in "${profiles[@]}"; do
+      [[ -f "$profile" ]] || { echo "$profile is missing: every group runs before the check" >&2; exit 1; }
+    done
+    check "${profiles[@]}"
+    ;;
+  *)
+    echo "usage: $0 [test <group> | check]" >&2
+    exit 2
+    ;;
+esac
