@@ -405,15 +405,28 @@ func byLinesWhere(keep func(line string) bool, redact func(text string) string) 
 
 // holdsAny reports whether text holds one of words, in lower case ASCII, in any case.
 func holdsAny(text string, words []string) bool {
-	for i := range len(text) {
-		c := toLower(text[i])
-		for _, w := range words {
-			if c == w[0] && len(text)-i >= len(w) && strings.EqualFold(text[i:i+len(w)], w) {
-				return true
-			}
+	for _, w := range words {
+		if holdsFrom(text, w, w[0]) || isLower(w[0]) && holdsFrom(text, w, w[0]-'a'+'A') {
+			return true
 		}
 	}
 	return false
+}
+
+// holdsFrom reports whether text holds word, in lower case ASCII, in any case, from one of its
+// first letter in the case of first. It finds them with strings.IndexByte, which reads a long text
+// many times faster than a loop over its bytes.
+func holdsFrom(text, word string, first byte) bool {
+	for rest := text; ; {
+		i := strings.IndexByte(rest, first)
+		if i < 0 || len(rest)-i < len(word) {
+			return false
+		}
+		if strings.EqualFold(rest[i:i+len(word)], word) {
+			return true
+		}
+		rest = rest[i+1:]
+	}
 }
 
 // reference reports whether value names a secret kept elsewhere rather than holds one: a variable
