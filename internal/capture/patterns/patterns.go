@@ -275,6 +275,9 @@ var redactors = []func(text string) string{
 	// argument of a call, after a separator or after blanks, and what the data of a Secret of
 	// Kubernetes holds.
 	byLines(secretWords, redactArguments),
+	ifAnyFold([]string{"value"}, ifAnyFold([]string{"name", "key"}, redactSiblings)),
+	ifAnyFold(secretWords, redactSecretObjects),
+	ifAnyFold([]string{"cookies"}, redactCookieArrays),
 	ifAnyFold([]string{"auth"}, redactBasicAuth),
 	byLines(secretWords, redactAssignments),
 	byLines(secretWords, redactBlankAssignments),
