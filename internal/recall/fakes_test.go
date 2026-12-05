@@ -37,18 +37,24 @@ var at = time.Date(2026, 12, 5, 9, 30, 0, 0, time.UTC)
 // here is the project of the sessions of the tests.
 var here = project.Project{Key: "github.com/hubloo/remember", Organization: "github.com/hubloo", Name: "remember"}
 
-// hits are what the search finds for the message of the tests, the best first.
+// hits are what the search finds for the message of the tests, the best first, each with the text
+// its kind gives its document.
 var hits = []search.Hit{
 	{Document: search.Document{
 		ID: 91002, Kind: store.KindJournalEntry, CreatedAt: time.Date(2026, 12, 3, 17, 4, 0, 0, time.UTC),
+		Text: "Commitlint scopes are discovered from the folders; a merge commit failed the check.\n" +
+			"A scope written by hand drifts from the folders.\ncommitlint.config.mjs",
 		FirstLine: "Commitlint scopes are discovered from the folders; a merge commit failed the check.",
 	}, Score: 0.032},
 	{Document: search.Document{
 		ID: 1204, Kind: store.KindFact, CreatedAt: time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC),
+		Text:      "Prefers small commits with a clear why.\nReviews read them one concern at a time.",
 		FirstLine: "Prefers small commits with a clear why.",
 	}, Score: 0.031},
 	{Document: search.Document{
 		ID: 90211, Kind: store.KindThread, CreatedAt: time.Date(2026, 12, 4, 23, 30, 0, 0, time.UTC),
+		Text: "Pairing a second machine: the join step fails behind the VPN.\n" +
+			"The proxy ends the handshake before the server answers.",
 		FirstLine: "Pairing a second machine: the join step fails behind the VPN.",
 	}, Score: 0.016},
 }
