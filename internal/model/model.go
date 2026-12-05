@@ -47,6 +47,19 @@ func Efforts() []Effort {
 	return []Effort{EffortLow, EffortMedium, EffortHigh}
 }
 
+// DefaultEffort is the effort of a request of a model of role that names none: low for Fast,
+// whose answers someone waits for, medium for Strong. An unknown role has none.
+func DefaultEffort(role Role) Effort {
+	switch role {
+	case Fast:
+		return EffortLow
+	case Strong:
+		return EffortMedium
+	default:
+		return ""
+	}
+}
+
 // DefaultTimeout bounds a request that sets no timeout of its own: a call that hangs must not hold
 // the work that waits for it.
 const DefaultTimeout = 2 * time.Minute

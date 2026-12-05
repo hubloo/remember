@@ -31,6 +31,8 @@ type Spec struct {
 	Settings kitconfig.Settings
 	// Model is the name the provider knows the model by: an alias or a full name.
 	Model string
+	// Effort is the effort of a request that names none: the default of the role of the model.
+	Effort Effort
 }
 
 // Factory makes the models of one type of provider. Each implementation registers its own (see
@@ -38,7 +40,8 @@ type Spec struct {
 type Factory interface {
 	// Type is the type of provider the factory makes models for, as the configuration names it.
 	Type() string
-	// New returns the model of spec, or ErrInvalidConfig when the type cannot run it.
+	// New returns the model of spec, or ErrInvalidConfig when the type cannot run it. The model
+	// gives a request that names no effort the effort of spec.
 	New(spec Spec) (Model, error)
 }
 
@@ -93,7 +96,9 @@ func newModel(role Role, choice config.Role, providers config.Providers, byType 
 		return nil, fmt.Errorf("%w: the provider %q has the type %q; the known types are %s",
 			ErrUnknownType, choice.Provider, provider.Type, typeList(byType))
 	}
-	m, err := factory.New(Spec{Provider: choice.Provider, Settings: provider.Settings, Model: choice.Model})
+	m, err := factory.New(Spec{
+		Provider: choice.Provider, Settings: provider.Settings, Model: choice.Model, Effort: DefaultEffort(role),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("make the model of the role %q: %w", role, err)
 	}

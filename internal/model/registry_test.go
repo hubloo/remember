@@ -87,10 +87,12 @@ func TestRegistryGivesTheModelOfEachRole(t *testing.T) {
 	spec, baseURL := specOf(t, fast)
 	assert.Equal(t, "claude", spec.Provider)
 	assert.Equal(t, "haiku", spec.Model)
+	assert.Equal(t, model.EffortLow, spec.Effort)
 	assert.Equal(t, "http://127.0.0.1:9", baseURL, "the factory gets the settings of the provider")
 	spec, _ = specOf(t, strong)
 	assert.Equal(t, "claude", spec.Provider)
 	assert.Equal(t, "sonnet", spec.Model)
+	assert.Equal(t, model.EffortMedium, spec.Effort)
 }
 
 func TestRegistryRunsEachRoleOnItsOwnProvider(t *testing.T) {
