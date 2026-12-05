@@ -208,7 +208,7 @@ func TestRedactURLCredentials(t *testing.T) {
 			"a password with an @ left as it is", "mongodb://admin:P@ssw0rd@db:27017/app?authSource=admin",
 			"mongodb://[redacted url credentials]@db:27017/app?authSource=admin",
 		},
-		{"an @ in the path", "https://app:fake-pass@example.com/@someone", "https://[redacted url credentials]@example.com/@someone"},
+		{"an @ in the path", "https://app:fake-pass@example.com/@someone", "https://[redacted url credentials]@someone"},
 		{"a password alone", `redis.from_url("redis://:fakepass@cache:6379/0")`, `redis.from_url("redis://[redacted url credentials]@cache:6379/0")`},
 		{
 			"a clone over https", "git clone https://someone:fake-password@example.com/team/app.git",
@@ -436,5 +436,23 @@ func TestRedactAuthorizationsOfAnyScheme(t *testing.T) {
 		{"prose", "Send a Bearer token in the header.", "Send a Bearer token in the header."},
 		{"a bearer of a variable", `"Bearer " + token`, `"Bearer " + token`},
 		{"a bearer redacted already", "Bearer [redacted bearer token]", "Bearer [redacted bearer token]"},
+	})
+}
+
+func TestRedactURLCredentialsWithDelimiters(t *testing.T) {
+	pat := strings.Repeat("p4t0", 13)
+	runLeaks(t, []leak{
+		{"a number sign", "postgresql://app:Pa#ss1word@db/app", "Pa#ss1word"},
+		{"a question mark", "redis://:abc?def123@cache:6379/0", "abc?def123"},
+		{"a slash", "postgres://app:ab/cd123@db:5432/app", "ab/cd123"},
+		{"a token in place of a user", "git clone https://" + pat + "@dev.azure.com/org/project/_git/repo", pat},
+		{"a data source of go mysql", `dsn := "app:Xy7pass99@tcp(db:3306)/app?parseTime=true"`, "Xy7pass99"},
+		{"a socket of go mysql", `"root:Xy7pass99@unix(/tmp/mysql.sock)/app"`, "Xy7pass99"},
+		{"a password of digits", "postgres://app:73519@db/app", "73519"},
+	})
+	runRedacts(t, []redacts{
+		{"a port then an @ in the path", "https://example.com:8080/users/@me", "https://example.com:8080/users/@me"},
+		{"a port then an @ in the query", "http://localhost:3000/invite?email=a@example.com", "http://localhost:3000/invite?email=a@example.com"},
+		{"a user that is a word", "https://someone@example.com/app.git", "https://someone@example.com/app.git"},
 	})
 }
