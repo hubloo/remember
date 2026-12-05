@@ -330,3 +330,17 @@ func TestRedactGoogleOAuthSecrets(t *testing.T) {
 		{"the prefix alone", "secrets start with GOCSPX-", "secrets start with GOCSPX-"},
 	})
 }
+
+func TestRedactWebhookURLs(t *testing.T) {
+	slack := "https://hooks.slack.com/services/T0FAKE000/B0FAKE000/" + strings.Repeat("F4ke", 6)
+	discord := "https://discord.com/api/webhooks/123456789012345678/" + strings.Repeat("F4ke-Hook_", 6)
+	runRedacts(t, []redacts{
+		{
+			"a slack webhook", `curl -X POST -d '{"text":"done"}' ` + slack,
+			`curl -X POST -d '{"text":"done"}' [redacted slack webhook]`,
+		},
+		{"a slack webhook in a variable", "SLACK_WEBHOOK_URL=" + slack, "SLACK_WEBHOOK_URL=[redacted slack webhook]"},
+		{"a discord webhook", `webhook_url: "` + discord + `"`, `webhook_url: "[redacted discord webhook]"`},
+		{"the documentation of slack", "see https://api.slack.com/messaging/webhooks", "see https://api.slack.com/messaging/webhooks"},
+	})
+}

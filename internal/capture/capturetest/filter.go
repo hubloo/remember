@@ -35,6 +35,8 @@ func secrets() []secret {
 	urlPassword := "Fake-pass-1"
 	rawURLPassword := "Fake@pass2"
 	password := "hunter-fake"
+	slackWebhook := "https://hooks.slack.com/services/T0FAKE000/B0FAKE000/" + strings.Repeat("F4ke", 6)
+	discordWebhook := "https://discord.com/api/webhooks/123456789012345678/" + strings.Repeat("F4ke-Hook_", 6)
 	googleOAuth := "GOCSPX-" + strings.Repeat("F4ke-", 5) + "abc"
 	webhookSecret := "whsec_" + strings.Repeat("F4keS1gn", 4)
 	huggingFace := "hf_" + strings.Repeat("FakeHug", 5)
@@ -68,6 +70,8 @@ func secrets() []secret {
 			"google oauth secret", googleOAuth,
 			`{"web":{"client_id":"123.apps.googleusercontent.com","client_secret":"` + googleOAuth + `"}}`,
 		},
+		{"slack webhook", slackWebhook, "SLACK_WEBHOOK_URL=" + slackWebhook},
+		{"discord webhook", discordWebhook, `requests.post("` + discordWebhook + `", json={"content": "done"})`},
 	}
 }
 

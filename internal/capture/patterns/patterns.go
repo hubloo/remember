@@ -148,6 +148,10 @@ var redactors = []func(text string) string{
 	format("webhook secret", `\bwhsec_[A-Za-z0-9+/=]{24,}`, 0, nil),
 	// The secret of an OAuth client of Google, in the client_secret.json it downloads.
 	format("google oauth secret", `\bGOCSPX-[A-Za-z0-9_-]{28}`, 0, nil),
+	// The URL of a webhook of Slack or of Discord is its own secret: whoever has it posts to the
+	// channel. The whole URL goes, its path holding the secret.
+	format("slack webhook", `\bhttps://hooks\.slack\.com/(?:services|workflows|triggers)/[A-Za-z0-9_/-]+`, 0, nil),
+	format("discord webhook", `\bhttps://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/api/webhooks/[0-9]+/[A-Za-z0-9_-]+`, 0, nil),
 	// A JSON Web Token: its header and its claims are JSON objects in base64url, which starts
 	// with eyJ; its signature, empty when it is unsigned.
 	format("jwt", `\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*`, 0, nil),
