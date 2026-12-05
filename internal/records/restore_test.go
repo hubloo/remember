@@ -219,29 +219,29 @@ func TestRestoreRefusesRefsItCannotResolveAndWritesNothing(t *testing.T) {
 	}{
 		"a ref twice": {
 			rs: []records.Restored{
-				referred(fact("The first private detail."), "same"),
-				referred(entry("The second private detail."), "same"),
+				referred(fact("The first private detail."), "private-same"),
+				referred(entry("The second private detail."), "private-same"),
 			},
 			which: "records[1]",
 		},
 		"a ref of no record": {
 			rs: []records.Restored{
-				referred(fact("The first private detail."), "kept"),
-				replaced(fact("The second private detail."), "gone"),
+				referred(fact("The first private detail."), "private-kept"),
+				replaced(fact("The second private detail."), "private-gone"),
 			},
 			which: "records[1]",
 		},
 		"a ref of a record that is no fact": {
 			rs: []records.Restored{
-				referred(entry("The first private detail."), "entry"),
-				replaced(fact("The second private detail."), "entry"),
+				referred(entry("The first private detail."), "private-entry"),
+				replaced(fact("The second private detail."), "private-entry"),
 			},
 			which: "records[1]",
 		},
 		"a fact that replaced itself": {
 			rs: []records.Restored{
 				fact("The first private detail."),
-				replaced(referred(fact("The second private detail."), "self"), "self"),
+				replaced(referred(fact("The second private detail."), "private-self"), "private-self"),
 			},
 			which: "records[1]",
 		},
@@ -262,7 +262,7 @@ func TestRestoreRefusesRefsItCannotResolveAndWritesNothing(t *testing.T) {
 
 			require.ErrorIs(t, err, records.ErrInvalidRestore)
 			assert.Contains(t, err.Error(), c.which, "which record")
-			assert.NotContains(t, err.Error(), "private", "never its text")
+			assert.NotContains(t, err.Error(), "private", "never its text nor its refs")
 			assert.Empty(t, m.units, "validated before any unit of work")
 		})
 	}
