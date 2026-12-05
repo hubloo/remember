@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/hubloo/remember/internal/download"
 	"github.com/hubloo/remember/internal/embedding"
 	"github.com/hubloo/remember/internal/jobs"
+	"github.com/hubloo/remember/internal/model"
 	"github.com/hubloo/remember/internal/transport"
 	rememberv1 "github.com/hubloo/remember/pkg/gen/remember/v1"
 )
@@ -226,4 +228,41 @@ func TestRunRunsTheWorkInTheBackgroundAndServesTheAdministration(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, listed.GetPeople(), 1, "the owner is made at the first start")
 	assert.Len(t, listed.GetPeople()[0].GetMachines(), 1, "with the machine of the server")
+}
+
+// rewriter is a model that rewrites every message into one search, and picks nothing.
+type rewriter struct{}
+
+func (rewriter) Type() string { return "scripted" }
+
+func (rewriter) New(model.Spec) (model.Model, error) { return rewriter{}, nil }
+
+func (rewriter) Complete(_ context.Context, req model.Request) (model.Response, error) {
+	if strings.Contains(string(req.Schema), "queries") {
+		return model.Response{Text: `{"queries":["the database of the server"]}`}, nil
+	}
+	return model.Response{Text: `{"picks":[]}`}, nil
+}
+
+func TestRunRecallsTheMemoryForAMessage(t *testing.T) {
+	home := home(t)
+	require.NoError(t, os.WriteFile(home.ConfigFile(), []byte(""+
+		"providers:\n"+
+		"  scripted: { type: scripted }\n"+
+		"models:\n"+
+		"  fast: { provider: scripted, model: any }\n"+
+		"  strong: { provider: scripted, model: any }\n"), 0o600))
+	started(t, serverConfig(t), fx.Provide(model.AsFactory(func() rewriter { return rewriter{} })))
+	c, err := client.New(home, nil)
+	require.NoError(t, err)
+
+	_, err = c.StartRecall(t.Context(), &rememberv1.StartRecallRequest{
+		Agent: "claude-code", SessionId: "s1", TurnIndex: 1, Message: "Which database does the server keep?",
+	})
+	require.NoError(t, err)
+
+	require.Eventually(t, func() bool {
+		recall, err := c.GetRecall(t.Context(), &rememberv1.GetRecallRequest{SessionId: "s1", TurnIndex: 1})
+		return err == nil && recall.GetState() == rememberv1.RecallState_RECALL_STATE_EMPTY
+	}, 30*time.Second, 10*time.Millisecond, "the search of an empty memory finds nothing to recall")
 }
