@@ -290,6 +290,9 @@ type Vectors interface {
 	// Load returns the documents of the person with their vectors of model, which the vector
 	// search keeps in memory.
 	Load(ctx context.Context, person int64, model string) ([]Embedded, error)
+	// Get returns the vectors of model of the documents ids of the person, by id, which the
+	// vector search reads to score its candidates exactly; it leaves out the ids of no vector.
+	Get(ctx context.Context, person int64, model string, ids []int64) (map[int64][]float32, error)
 }
 
 // Embedded is a document with its vector, as the vector search keeps it in memory.
