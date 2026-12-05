@@ -86,9 +86,10 @@ How the domains of the memory work together, from a turn trace to a recall, is i
 | `internal/database`  | opening the database, the migrations                                        |
 | `internal/store`     | the unit of work over the repositories                                      |
 | `internal/person`    | the people, their machines, pairing codes                                   |
+| `internal/records`   | what the kinds of records share; any record by its id: `get`, the restore   |
 | `internal/journal`   | the journal entries and their writer                                        |
 | `internal/session`   | the sessions, their end: summary, threads left                              |
-| `internal/knowledge` | the facts, their level, merging and contradictions                          |
+| `internal/knowledge` | the facts, their level, merging and contradictions; forgetting any record   |
 | `internal/search`    | the index: full text, vectors, the fusion by rank                           |
 | `internal/embedding` | the embedder and its implementations                                        |
 | `internal/model`     | the language model, its roles, its implementations                          |

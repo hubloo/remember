@@ -50,7 +50,9 @@ implementation brings its own SQL and migrations, and passes the same contract s
 ## Rules
 
 - Every query is scoped to a person (`WHERE … person_id = ?`), proven by the contract suites. The
-  administration alone reads across people: to list them and their machines.
+  administration alone reads across people, to list them and their machines; and the work in the
+  background, to find what waits, which reads the person and the row of each alone, nothing they
+  hold (`records.Job`).
 - **The people are the root** of everything the server keeps for them: the table `people`, whose ids
   are never reused, and every table scoped to a person declares
   `person_id INTEGER NOT NULL REFERENCES people (id) ON DELETE CASCADE`, indexed, so that removing a
