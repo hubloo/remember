@@ -10,26 +10,42 @@ import (
 func TestATurnKeepsATextUpToItsBound(t *testing.T) {
 	var b building
 
-	kept := b.keep(strings.Repeat("a", maxText+10))
+	kept := b.keep(strings.Repeat("seeds ", maxText/6+10))
 
-	assert.Len(t, kept, maxText)
-	assert.Equal(t, maxText, b.kept)
+	assert.LessOrEqual(t, len(kept), maxText)
+	assert.Greater(t, len(kept), maxText-cutReach)
+	assert.True(t, strings.HasSuffix(kept, " seeds"))
+	assert.Equal(t, len(kept), b.kept)
 }
 
 func TestATurnKeepsNoMoreThanItsBoundInAll(t *testing.T) {
-	b := building{kept: maxKept - 4}
+	b := building{kept: maxKept - 11}
 
 	first := b.keep("seeds and soil")
 	second := b.keep("water")
 
-	assert.Equal(t, "seed", first)
+	assert.Equal(t, "seeds and", first)
 	assert.Empty(t, second)
 }
 
-func TestATextIsCutBetweenItsCharacters(t *testing.T) {
-	assert.Equal(t, "plan", cut("plant", 4))
-	assert.Equal(t, "é", cut("éé", 3), "the second é would be cut in its middle")
+func TestAnEarlyOutputOfATurnOfHeavyTrafficKeepsNoPartOfAToken(t *testing.T) {
+	token := "ghp_" + strings.Repeat("a1B2c3D4e5", 4)[:36]
+	b := building{kept: maxKept - len("created ") - 20}
+
+	kept := b.keep("created " + token + " for the deploy")
+
+	assert.Equal(t, "created", kept)
+}
+
+func TestATextIsCutAtTheEndOfALineElseAtABlank(t *testing.T) {
 	assert.Equal(t, "beds", cut("beds", 10))
+	assert.Empty(t, cut("plant", 4), "a run without a blank is dropped whole")
+	assert.Equal(t, "the beds", cut("the beds of the garden", 10))
+	assert.Equal(t, "the beds", cut("the beds of the garden", 8), "a cut on a blank")
+	assert.Equal(t, "é", cut("é é", 3), "the second é would be cut in its middle")
+	assert.Equal(t, "the beds", cut("the beds\nof the garden", 15), "the end of a line wins over a blank")
+	long := strings.Repeat("word ", cutReach/5+10)
+	assert.Equal(t, "line\n"+long[:len(long)-1], cut("line\n"+long+"tail", len("line\n"+long)+2), "a line ended too far back")
 }
 
 func TestOnlyAnObjectHasMembers(t *testing.T) {

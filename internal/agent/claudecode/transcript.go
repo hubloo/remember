@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/hubloo/remember/internal/agent"
@@ -22,6 +23,8 @@ const (
 	// maxKept is the most of the inputs and outputs of its actions a turn keeps in all: the earlier
 	// actions of a turn past it keep their tool alone.
 	maxKept = 32 << 20
+	// cutReach is how far back a cut goes to end at a line, before it ends at a blank (cut).
+	cutReach = 4 << 10
 )
 
 // head is what a line of a transcript says of itself, read without decoding its message. Every
@@ -539,15 +542,20 @@ func (b *before) fill(turn *agent.Turn) {
 	turn.PreviousAnswer = cut(strings.TrimSpace(strings.Join(answer, "\n\n")), maxText)
 }
 
-// cut returns the first n bytes of a text at most, without splitting a character.
+// cut returns the first n bytes of a text at most. It ends at the end of a line within cutReach of
+// n, else at a blank, and drops a run without a blank whole: a cut through a word could leave the
+// head of a token that the filter only recognizes whole, and send it.
 func cut(text string, n int) string {
 	if len(text) <= n {
 		return text
 	}
-	for n > 0 && !utf8.RuneStart(text[n]) {
-		n--
+	if i := strings.LastIndexByte(text[max(n-cutReach, 0):n+1], '\n'); i >= 0 {
+		return text[:max(n-cutReach, 0)+i]
 	}
-	return text[:n]
+	if r, _ := utf8.DecodeRuneInString(text[n:]); unicode.IsSpace(r) {
+		return text[:n]
+	}
+	return text[:max(strings.LastIndexFunc(text[:n], unicode.IsSpace), 0)]
 }
 
 // changed returns the files the actions that did not fail changed, in the order of their first
