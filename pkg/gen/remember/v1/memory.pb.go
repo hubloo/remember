@@ -217,8 +217,11 @@ type SearchResponse struct {
 	Results []*SearchResult `protobuf:"bytes,1,rep,name=results,proto3" json:"results,omitempty"`
 	// The projects of the person, when project_name names none of them or several; empty otherwise.
 	KnownProjects []*ProjectRef `protobuf:"bytes,2,rep,name=known_projects,json=knownProjects,proto3" json:"known_projects,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Whether project_name names none of the projects of the person, or several: results is then
+	// empty, and known_projects holds the projects of the person, none when the person has none.
+	UnknownProject bool `protobuf:"varint,3,opt,name=unknown_project,json=unknownProject,proto3" json:"unknown_project,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *SearchResponse) Reset() {
@@ -263,6 +266,13 @@ func (x *SearchResponse) GetKnownProjects() []*ProjectRef {
 		return x.KnownProjects
 	}
 	return nil
+}
+
+func (x *SearchResponse) GetUnknownProject() bool {
+	if x != nil {
+		return x.UnknownProject
+	}
+	return false
 }
 
 // SearchResult is a record that matches a query, in one line.
@@ -818,10 +828,11 @@ const file_remember_v1_memory_proto_rawDesc = "" +
 	"\aproject\x18\x01 \x01(\v2\x17.remember.v1.ProjectRefR\aproject\x12\x14\n" +
 	"\x05query\x18\x02 \x01(\tR\x05query\x12.\n" +
 	"\x05scope\x18\x03 \x01(\x0e2\x18.remember.v1.SearchScopeR\x05scope\x12!\n" +
-	"\fproject_name\x18\x04 \x01(\tR\vprojectName\"\x85\x01\n" +
+	"\fproject_name\x18\x04 \x01(\tR\vprojectName\"\xae\x01\n" +
 	"\x0eSearchResponse\x123\n" +
 	"\aresults\x18\x01 \x03(\v2\x19.remember.v1.SearchResultR\aresults\x12>\n" +
-	"\x0eknown_projects\x18\x02 \x03(\v2\x17.remember.v1.ProjectRefR\rknownProjects\"\xf1\x01\n" +
+	"\x0eknown_projects\x18\x02 \x03(\v2\x17.remember.v1.ProjectRefR\rknownProjects\x12'\n" +
+	"\x0funknown_project\x18\x03 \x01(\bR\x0eunknownProject\"\xf1\x01\n" +
 	"\fSearchResult\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12%\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x11.remember.v1.KindR\x04kind\x12(\n" +
