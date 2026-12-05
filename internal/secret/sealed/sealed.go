@@ -1,0 +1,177 @@
+// Package sealed keeps the keys of the providers sealed under the key of the server: AES-256-GCM,
+// each in a file of its own that only its owner reads, under the name of its provider, which the
+// seal binds.
+package sealed
+
+import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"github.com/hubloo/remember/internal/secret"
+)
+
+// purpose opens the additional data of every key sealed here, so that bytes the key of the server
+// sealed for another purpose never open as the key of a provider.
+const purpose = "remember-provider-key-v1:"
+
+// overhead is what a seal adds to a key: the random nonce cipher.NewGCMWithRandomNonce writes
+// before it, and the tag of GCM after it.
+const overhead = 12 + 16
+
+// Paths are where the sealed keys live: server/key and server/secrets/ of the home folder.
+type Paths struct {
+	// Key is the file of the key of the server, made on first use.
+	Key string
+	// Secrets is the folder of the sealed keys, one file per provider, made on the first key set.
+	Secrets string
+}
+
+type sealed struct {
+	paths Paths
+
+	// mu guards aead, made from the key of the server by the first call that needs it and kept for
+	// the life of the process, so that the key itself is held nowhere else.
+	mu   sync.Mutex
+	aead cipher.AEAD
+}
+
+// New returns the Keys sealed in paths.Secrets under the key of the server in paths.Key, which the
+// first key set or read makes when it does not exist yet. Both paths are absolute: a relative one
+// would put the keys wherever the process happens to run.
+func New(paths Paths) (secret.Keys, error) {
+	s, err := newSealed(paths)
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func newSealed(paths Paths) (*sealed, error) {
+	if !filepath.IsAbs(paths.Key) || !filepath.IsAbs(paths.Secrets) {
+		return nil, fmt.Errorf("the key of the server (%q) and the folder of the keys (%q) need absolute paths", paths.Key, paths.Secrets)
+	}
+	return &sealed{paths: paths}, nil
+}
+
+func (s *sealed) Key(_ context.Context, provider string) (string, bool, error) {
+	if err := secret.CheckProvider(provider); err != nil {
+		return "", false, err
+	}
+	data, err := s.read(provider)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	aead, err := s.cipher()
+	if err != nil {
+		return "", false, err
+	}
+	key, err := aead.Open(nil, nil, data, additionalData(provider))
+	if err != nil {
+		return "", false, fmt.Errorf("the key of the provider %s, in %s, does not open: give it again: %w", provider, s.path(provider), secret.ErrUnsealable)
+	}
+	defer clear(key)
+	return string(key), true, nil
+}
+
+func (s *sealed) Set(_ context.Context, provider, key string) error {
+	if err := secret.CheckProvider(provider); err != nil {
+		return err
+	}
+	if err := secret.CheckKey(key); err != nil {
+		return err
+	}
+	aead, err := s.cipher()
+	if err != nil {
+		return err
+	}
+	if err := makeDir(s.paths.Secrets); err != nil {
+		return err
+	}
+	plaintext := []byte(key)
+	defer clear(plaintext)
+	sealedKey := aead.Seal(nil, nil, plaintext, additionalData(provider)) //nolint:gosec // given nil, NewGCMWithRandomNonce draws the nonce
+	tmp, err := writeTemp(s.paths.Secrets, provider, sealedKey)
+	if err != nil {
+		return fmt.Errorf("seal the key of the provider %s: %w", provider, err)
+	}
+	if err := os.Rename(tmp, s.path(provider)); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("store the key of the provider %s: %w", provider, err)
+	}
+	return syncDir(s.paths.Secrets)
+}
+
+func (s *sealed) Remove(_ context.Context, provider string) (bool, error) {
+	if err := secret.CheckProvider(provider); err != nil {
+		return false, err
+	}
+	err := os.Remove(s.path(provider))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("remove the key of the provider %s: %w", provider, err)
+	}
+	return true, syncDir(s.paths.Secrets)
+}
+
+// read reads the sealed key of provider, no further than the seal of the longest key: a longer
+// file does not open.
+func (s *sealed) read(provider string) ([]byte, error) {
+	f, err := os.Open(s.path(provider)) //nolint:gosec // a folder of the configuration, a name CheckProvider took
+	if err != nil {
+		return nil, fmt.Errorf("open the key of the provider %s: %w", provider, err)
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, secret.MaxKeySize+overhead+1))
+	if err != nil {
+		return nil, fmt.Errorf("read the key of the provider %s: %w", provider, err)
+	}
+	return data, nil
+}
+
+// cipher returns the AEAD of the key of the server, read or made once.
+func (s *sealed) cipher() (cipher.AEAD, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.aead != nil {
+		return s.aead, nil
+	}
+	key, err := loadServerKey(s.paths.Key)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(key)
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, fmt.Errorf("take the key of the server: %w", err)
+	}
+	aead, err := cipher.NewGCMWithRandomNonce(block)
+	if err != nil {
+		return nil, fmt.Errorf("take the key of the server: %w", err)
+	}
+	s.aead = aead
+	return aead, nil
+}
+
+// path returns the file of the sealed key of provider, a name CheckProvider took.
+func (s *sealed) path(provider string) string {
+	return filepath.Join(s.paths.Secrets, provider)
+}
+
+// additionalData binds a seal to the name of its provider: a file moved to the name of another
+// provider does not open.
+func additionalData(provider string) []byte {
+	return []byte(purpose + provider)
+}
