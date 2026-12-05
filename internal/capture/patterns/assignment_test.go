@@ -209,6 +209,10 @@ func TestRedactSecretsNamedWithoutASeparator(t *testing.T) {
 	})
 	runRedacts(t, []redacts{
 		{"prose without a secret", "Rotate the token every month.", "Rotate the token every month."},
+		{"a word of another language", "the password is café", "the password is café"},
+		{"a word of another language after the name", "le token généré", "le token généré"},
+		{"a word in capitals with accents", "the password is Måneskjørt", "the password is [redacted password]"},
+		{"a word of another script and a capital", "the password is ΚωδικόςX", "the password is [redacted password]"},
 		{"a bang that ends a password", "my db password is Hunt3r!", "my db password is [redacted password]"},
 		{"a dot that ends a password", "set -gx DB_PASSWORD hunter2.", "set -gx DB_PASSWORD [redacted password]"},
 		{"a quoted word in prose", `the token "hunter" is weak`, `the token "hunter" is weak`},

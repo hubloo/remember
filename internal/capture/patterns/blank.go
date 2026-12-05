@@ -3,6 +3,7 @@ package patterns
 import (
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/hubloo/remember/internal/capture"
 )
@@ -101,7 +102,15 @@ func blankAssigned(text string, m []int, line *netrcReader) (start, end int, fam
 	if anyValue(text, m[2*blankNameGroup], name, line) {
 		return start, stops, family, true
 	}
-	return start, stops, family, proseSecret(value) && !onlyLetters(value)
+	return start, stops, family, proseSecret(value) && !onlyLetters(value) && !accentedWord(value)
+}
+
+// accentedWord reports whether value reads as a word of prose with accents: lower-case letters of
+// the Latin script alone (the password is café, le token généré), which no name makes a secret. A
+// word with accents and capitals, or of letters of another script, may be a password (Måneskjørt,
+// Пароль): the rules of English know no word of those.
+func accentedWord(value string) bool {
+	return !strings.ContainsFunc(value, func(c rune) bool { return !unicode.Is(unicode.Latin, c) || !unicode.IsLower(c) })
 }
 
 // proseValue returns the value prose gives in text[start:end], and where its secret would end.
