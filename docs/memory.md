@@ -420,6 +420,20 @@ decided or failed worth remembering: a greeting, a yes, a question answered from
 without news. The line is concrete (components, files, commands, errors), 25 words at most, with no
 filler. The user is reformulated, never copied. Never a secret, even in part.
 
+Its input is 150 KB at most (a KB is 1,024 bytes), the JSON of the turn as the model reads it: a
+turn of 1 MiB, the most a machine sends, cut well under what the model reads at once, so that no
+turn is too long to journal. A turn over the budget is cut, a cut at a time until it fits:
+
+1. the outputs of the actions, the longest first;
+2. their inputs, the same;
+3. the first actions, left out;
+4. the message, the previous message, the answer and the files touched, the longest first: each is
+   kept whole unless the others leave it no room; the files keep the first ones.
+
+Each cut goes down to its marker before the next one starts, and stops at the least that fits. A
+text cut keeps its start and its end around `[N bytes cut]`; `actions_left_out` and
+`files_left_out` count what was left out, and the prompt says so.
+
 ### The session end (strong)
 
 It writes the end of a session. Input: the project; the entries of the turns the end covers (id,

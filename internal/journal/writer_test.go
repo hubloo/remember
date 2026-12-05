@@ -2,6 +2,7 @@ package journal_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -36,8 +37,10 @@ type input struct {
 		Output string `json:"output"`
 		Failed bool   `json:"failed"`
 	} `json:"actions"`
-	Answer       string   `json:"answer"`
-	FilesTouched []string `json:"files_touched"`
+	ActionsLeftOut int      `json:"actions_left_out"`
+	Answer         string   `json:"answer"`
+	FilesTouched   []string `json:"files_touched"`
+	FilesLeftOut   int      `json:"files_left_out"`
 }
 
 func readInput(t *testing.T, req model.Request) input {
@@ -109,6 +112,7 @@ func TestWriteAsksTheStrongModelWithTheJournalWriterPromptAndTheTurn(t *testing.
 	assert.Contains(t, req.System, "Never write a secret")
 	assert.Contains(t, req.System, "Reformulate what the user said; never copy it.")
 	assert.Contains(t, req.System, "25 words at most")
+	assert.Contains(t, req.System, `"[N bytes cut]"`)
 	assert.Positive(t, req.MaxOutputTokens)
 	var schema struct {
 		Properties map[string]struct {
@@ -126,6 +130,7 @@ func TestWriteAsksTheStrongModelWithTheJournalWriterPromptAndTheTurn(t *testing.
 	assert.Equal(t, tr.PreviousMessage, in.PreviousMessage)
 	assert.Equal(t, tr.Answer, in.Answer)
 	assert.Equal(t, tr.FilesTouched, in.FilesTouched)
+	assert.NotContains(t, req.Prompt, "left_out", "nothing is left out of a short turn")
 	var actions []journal.Action
 	for _, a := range in.Actions {
 		actions = append(actions, journal.Action{Tool: a.Tool, Input: a.Input, Output: a.Output, Failed: a.Failed})
@@ -239,6 +244,47 @@ func TestWriteFailsWithTheModelAndKeepsTheTrace(t *testing.T) {
 		_, pending := h.pending(t, h.owner, id)
 		assert.True(t, pending, "%v", failure)
 	}
+}
+
+// megabyteTurn returns a turn of 1 MiB, the most a machine sends: 64 actions of 16 KiB each.
+func megabyteTurn() journal.Trace {
+	tr := turnTrace(session, 1)
+	tr.Actions = nil
+	for i := range 64 {
+		tr.Actions = append(tr.Actions, journal.Action{
+			Tool:   "Bash",
+			Input:  long(fmt.Sprintf("go test ./src/net/http/... # run %d", i), 1024, ""),
+			Output: long("=== RUN TestServeMux", 15*1024, "--- FAIL: TestServeMux"),
+			Failed: true,
+		})
+	}
+	return tr
+}
+
+func TestWriteBoundsThePromptOfATurnOfOneMiB(t *testing.T) {
+	h := newHarness(t)
+	h.model.answer = change
+	tr := megabyteTurn()
+	id := h.add(t, h.owner, 7, tr)
+
+	require.NoError(t, h.writer(t).Write(t.Context(), h.owner, id))
+
+	asked := h.model.asked()
+	require.Len(t, asked, 1)
+	assert.LessOrEqual(t, len(asked[0].Prompt), journal.PromptBudget)
+	in := readInput(t, asked[0])
+	assert.Equal(t, tr.UserMessage, in.Message)
+	assert.Equal(t, tr.PreviousMessage, in.PreviousMessage)
+	assert.Equal(t, tr.Answer, in.Answer)
+	assert.Equal(t, tr.FilesTouched, in.FilesTouched)
+	require.Len(t, in.Actions, len(tr.Actions), "cutting the outputs is enough")
+	for i, a := range in.Actions {
+		assert.Equal(t, tr.Actions[i].Input, a.Input)
+		assert.True(t, strings.HasPrefix(a.Output, "=== RUN TestServeMux"))
+		assert.True(t, strings.HasSuffix(a.Output, "--- FAIL: TestServeMux"))
+		assert.Contains(t, a.Output, cutMarker)
+	}
+	assert.Len(t, h.written(t, h.owner, session), 1, "the entry of the turn is written")
 }
 
 func TestWriteFindsNoTraceThePersonDoesNotHold(t *testing.T) {

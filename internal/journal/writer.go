@@ -68,7 +68,7 @@ func (w *writer) Write(ctx context.Context, person, id int64) error {
 
 // ask returns the entry the model writes for t, or false for a trivial turn.
 func (w *writer) ask(ctx context.Context, t Trace) (Entry, bool, error) {
-	input, err := prompt(t)
+	input, err := prompt(t, promptBudget)
 	if err != nil {
 		return Entry{}, false, err
 	}
