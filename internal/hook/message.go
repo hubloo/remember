@@ -38,6 +38,7 @@ func (h *Hooks) userMessage(ctx context.Context, r *run, _ io.Writer) error {
 	}
 	r.note(func(c zerolog.Context) zerolog.Context { return c.Int("turn", turn.Index) })
 	p := h.project(ctx, r)
+	h.queueInterrupted(ctx, r, turn)
 	started := h.startRecall(ctx, r, turn, p)
 	return h.updateState(ctx, r.event.SessionID, func(s *state) bool {
 		s.Turn = turn.Index
@@ -48,6 +49,36 @@ func (h *Hooks) userMessage(ctx context.Context, r *run, _ io.Writer) error {
 		}
 		return true
 	})
+}
+
+// queueInterrupted queues the turn before turn when no hook queued it: the user interrupted it, and
+// the agent ran no hook at its end. It is queued before the recall of turn starts, so that the
+// queue keeps the turns in their order.
+func (h *Hooks) queueInterrupted(ctx context.Context, r *run, turn agent.Turn) {
+	s, err := h.readState(r.event.SessionID)
+	if err != nil {
+		r.warn(err, "read the state")
+		return
+	}
+	if turn.Index-1 <= s.Queued {
+		return
+	}
+	ended := r.event
+	ended.Moment = agent.MomentTurnEnd
+	before, err := h.agent.LastTurn(ctx, ended)
+	if err != nil {
+		if !errors.Is(err, agent.ErrNoTurn) {
+			r.warn(err, "read the turn before")
+		}
+		return
+	}
+	if before.Index <= s.Queued || before.Index >= turn.Index {
+		return
+	}
+	r.note(func(c zerolog.Context) zerolog.Context { return c.Int("interrupted", before.Index) })
+	if err := h.queueTurn(ctx, r, before); err != nil {
+		r.warn(err, "queue the turn before")
+	}
 }
 
 // startRecall starts the recall of turn, and says whether the server may have started it.
