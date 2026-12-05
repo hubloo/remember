@@ -11,7 +11,8 @@
 //     styles, while the login, the settings and the choice of a model work as usual;
 //   - --setting-sources=user: the settings of the account, which may hold its base URL or the
 //     helper of its key, and none of a folder;
-//   - --settings: no hook, should safe mode let one through, and the permissions below;
+//   - --settings: no hook, should safe mode let one through, the permissions below, and the
+//     variables of the call;
 //   - --strict-mcp-config, without a configuration: no MCP server;
 //   - --tools=: no tool, the model only answers;
 //   - --disable-slash-commands and --no-session-persistence: no command, no transcript kept.
@@ -24,11 +25,15 @@
 // the call deny reading, writing, running and fetching. A prompt that starts with a slash would run
 // a command of claude rather than reach the model: it is sent after a line break.
 //
-// The process gets the environment of the server, plus ANTHROPIC_BASE_URL when the provider has a
-// base URL, ANTHROPIC_API_KEY when a key is set for it, CLAUDE_CODE_MAX_OUTPUT_TOKENS for the bound
-// of the answer and CLAUDE_CODE_MAX_RETRIES for its retries. The key reaches claude through its
-// environment alone, never its arguments, which other accounts of the machine can read. The
-// instructions reach it through a file of the folder of the call, for the same reason.
+// The process gets the environment of the server, without the variables of a Claude Code session
+// the server may run in (CLAUDECODE, CLAUDE_CODE_ENTRYPOINT, CLAUDE_CODE_SSE_PORT), plus
+// ANTHROPIC_BASE_URL when the provider has a base URL, ANTHROPIC_API_KEY when a key is set for it,
+// CLAUDE_CODE_MAX_OUTPUT_TOKENS for the bound of the answer and CLAUDE_CODE_MAX_RETRIES for its
+// retries. Each of them but the key is in the env of --settings too: Claude Code lays the env of
+// the account's settings over its environment, and the env of --settings over the account's, so
+// that the account cannot change what a call sets. The key reaches claude through its environment
+// alone, never its arguments, which other accounts of the machine can read. The instructions reach
+// it through a file of the folder of the call, for the same reason.
 //
 // CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 and CLAUDE_CODE_ENABLE_TELEMETRY=0 replace what the
 // server's environment says: without them, each call would also reach the services of Anthropic
@@ -164,7 +169,7 @@ func (c *claudeCode) run(ctx context.Context, req model.Request) (model.Response
 	if err != nil {
 		return model.Response{}, fmt.Errorf("%w: claude is not installed: %w", model.ErrUnavailable, err)
 	}
-	env, err := c.environment(ctx, req)
+	env, settings, err := c.environment(ctx, req)
 	if err != nil {
 		return model.Response{}, err
 	}
@@ -184,7 +189,7 @@ func (c *claudeCode) run(ctx context.Context, req model.Request) (model.Response
 
 	var stdout bytes.Buffer
 	stderr := &capped{size: stderrSize}
-	cmd := exec.CommandContext(ctx, path, arguments(c.spec.Model, system, req.Schema)...) //nolint:gosec // the claude the server found, with the arguments it builds
+	cmd := exec.CommandContext(ctx, path, arguments(c.spec.Model, system, settings, req.Schema)...) //nolint:gosec // the claude the server found, with the arguments it builds
 	cmd.Dir = work
 	cmd.Env = env
 	cmd.Stdin = strings.NewReader(input(req.Prompt))

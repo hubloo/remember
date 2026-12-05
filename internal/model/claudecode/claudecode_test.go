@@ -89,6 +89,8 @@ func TestCompleteLoadsNoneOfTheCustomizationsOfTheAccount(t *testing.T) {
 	require.Len(t, args, 11)
 	assert.True(t, strings.HasPrefix(args[3], "--system-prompt-file="), "the instructions are in a file")
 	args[3] = "--system-prompt-file=…"
+	assert.True(t, strings.HasPrefix(args[6], "--settings="), "the call lays settings over the account's")
+	args[6] = "--settings=…"
 	assert.Equal(t, []string{
 		"--print",
 		"--output-format=json",
@@ -96,13 +98,55 @@ func TestCompleteLoadsNoneOfTheCustomizationsOfTheAccount(t *testing.T) {
 		"--system-prompt-file=…",
 		"--safe-mode",
 		"--setting-sources=user",
-		`--settings={"disableAllHooks":true,"permissions":{"deny":["Read","Edit","Write","Bash","WebFetch","WebSearch"]}}`,
+		"--settings=…",
 		"--strict-mcp-config",
 		"--tools=",
 		"--disable-slash-commands",
 		"--no-session-persistence",
 	}, args)
+	settings := f.settings()
+	assert.True(t, settings.DisableAllHooks, "no hook runs")
+	assert.Equal(t, []string{"Read", "Edit", "Write", "Bash", "WebFetch", "WebSearch"}, settings.Permissions.Deny)
 	assert.Equal(t, "1", f.env()["REMEMBER_INTERNAL"], "the hooks of Remember know the call is the server's")
+}
+
+func TestCompleteLaysItsVariablesOverTheSettingsOfTheAccount(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+	spec := model.Spec{Provider: "claude", Model: "haiku", Settings: settingsOf(t, "base_url: http://127.0.0.1:9\n")}
+	env := serverEnv(t, "CLAUDE_CODE_MAX_RETRIES=10")
+
+	_, err := newModel(t, f, spec, secrettest.NewFake(nil), env).Complete(t.Context(), model.Request{Prompt: "ping", MaxOutputTokens: 300})
+
+	require.NoError(t, err)
+	want := map[string]string{
+		"REMEMBER_INTERNAL":                        "1",
+		"ANTHROPIC_BASE_URL":                       "http://127.0.0.1:9",
+		"CLAUDE_CODE_MAX_OUTPUT_TOKENS":            "300",
+		"CLAUDE_CODE_MAX_RETRIES":                  "2",
+		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+		"CLAUDE_CODE_ENABLE_TELEMETRY":             "0",
+	}
+	assert.Equal(t, want, f.settings().Env, "the settings of the call hold its variables")
+	got := f.env()
+	for name, value := range want {
+		assert.Equal(t, value, got[name], "the environment of claude holds %s", name)
+	}
+}
+
+func TestCompleteRunsClaudeOutsideTheSessionThatStartedTheServer(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+	env := serverEnv(t, "CLAUDECODE=1", "CLAUDE_CODE_ENTRYPOINT=cli", "CLAUDE_CODE_SSE_PORT=41234")
+
+	_, err := newModel(t, f, haiku, secrettest.NewFake(nil), env).Complete(t.Context(), model.Request{Prompt: "ping"})
+
+	require.NoError(t, err)
+	got := f.env()
+	for _, name := range []string{"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT"} {
+		assert.NotContains(t, got, name)
+	}
+	assert.Equal(t, "kept", got["SERVER_SETTING"])
 }
 
 func TestCompleteGivesThePromptOnTheInputAndTheInstructionsInAFile(t *testing.T) {

@@ -106,6 +106,29 @@ func (f *fakeClaude) args() []string {
 	return strings.Split(strings.TrimSuffix(f.read("args"), "\n"), "\n")
 }
 
+// givenSettings are the settings claude was given with --settings.
+type givenSettings struct {
+	DisableAllHooks bool `json:"disableAllHooks"`
+	Permissions     struct {
+		Deny []string `json:"deny"`
+	} `json:"permissions"`
+	Env map[string]string `json:"env"`
+}
+
+// settings are the settings claude ran with.
+func (f *fakeClaude) settings() givenSettings {
+	f.t.Helper()
+	var s givenSettings
+	for _, arg := range f.args() {
+		if value, ok := strings.CutPrefix(arg, "--settings="); ok {
+			require.NoError(f.t, json.Unmarshal([]byte(value), &s))
+			return s
+		}
+	}
+	require.FailNow(f.t, "claude ran without --settings")
+	return s
+}
+
 // env is the environment claude ran with.
 func (f *fakeClaude) env() map[string]string {
 	f.t.Helper()
