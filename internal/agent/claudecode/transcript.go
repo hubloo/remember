@@ -158,66 +158,139 @@ func between(text, open, closing string) (string, bool) {
 }
 
 func (c *claudeCode) LastTurn(ctx context.Context, event agent.Event) (agent.Turn, error) {
-	r, err := openBackward(event.Transcript)
-	if err != nil {
+	read := reading{open: true}
+	if err := readBackward(ctx, event.Transcript, read.add); err != nil {
 		return agent.Turn{}, err
 	}
-	defer r.close()
-	var last lastTurn
-	for n := 0; !last.done; n++ {
-		if n%256 == 0 {
-			if err := ctx.Err(); err != nil {
-				return agent.Turn{}, fmt.Errorf("read the transcript: %w", err)
-			}
-		}
-		data, ok, err := r.next()
-		if err != nil {
-			return agent.Turn{}, err
-		}
-		if !ok {
-			break
-		}
-		if l, ok := parseLine(data); ok {
-			last.add(l)
-		}
-	}
-	if last.start == nil {
+	if read.start == nil {
 		return agent.Turn{}, fmt.Errorf("%w: %s", agent.ErrNoTurn, event.Transcript)
 	}
-	slices.Reverse(last.lines)
-	turn := build(*last.start, last.lines)
-	turn.Message, turn.Previous = last.message, last.previous
+	slices.Reverse(read.lines)
+	turn := build(*read.start, read.lines)
+	turn.Message = read.message
+	read.before.fill(&turn)
 	if event.Answer != "" {
 		turn.Answer = event.Answer
 	}
 	return turn, nil
 }
 
-// lastTurn gathers the last turn of a transcript from its lines, read from the end.
-type lastTurn struct {
-	// lines are those after the message that started the turn, the last first.
-	lines             []line
-	start             *line
-	message, previous string
-	// replied says whether the agent answered the message before the one read last: a command that
-	// only changed a setting, or a message the user took back at once, started no turn.
-	replied, done bool
+// readBackward gives each line of a transcript to add, the last first. It reads the whole
+// transcript, since the place of a turn counts the turns before it.
+func readBackward(ctx context.Context, path string, add func(data []byte)) error {
+	r, err := openBackward(path)
+	if err != nil {
+		return err
+	}
+	defer r.close()
+	for n := 0; ; n++ {
+		if n%256 == 0 {
+			if err := ctx.Err(); err != nil {
+				return fmt.Errorf("read the transcript: %w", err)
+			}
+		}
+		data, ok, err := r.next()
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return nil
+		}
+		add(data)
+	}
 }
 
-func (t *lastTurn) add(l line) {
+
+// reading gathers the last turn of a transcript from its lines, read from the end: the lines after
+// the message that started it, then the turns before it.
+type reading struct {
+	// open says whether the message that started the turn is still to read.
+	open    bool
+	start   *line
+	message string
+	// lines are those after the message, the last first.
+	lines  []line
+	before before
+}
+
+func (r *reading) add(data []byte) {
+	if !r.open {
+		r.before.add(data)
+		return
+	}
+	l, ok := parseLine(data)
+	if !ok {
+		return
+	}
+	if text, ok := l.prompt(); ok {
+		r.start, r.message, r.open = &l, text, false
+		return
+	}
+	r.lines = append(r.lines, l)
+}
+
+// before gathers the turns before a message from the lines before it, read from the end.
+type before struct {
+	// turns counts them, and messages are the messages that started the last ones, the last first.
+	turns    int
+	messages []string
+	// answer is the text of the last answer of the agent, its last part first; answered says it is
+	// whole, since a tool call or a message came before it.
+	answer   []string
+	answered bool
+	// replied says whether the agent answered the message after the line read last: a command that
+	// only changed a setting, or a message the user took back at once, started no turn.
+	replied bool
+}
+
+func (b *before) add(data []byte) {
+	l, ok := parseLine(data)
+	if !ok {
+		return
+	}
 	text, isPrompt := l.prompt()
 	switch {
-	case t.start == nil && isPrompt:
-		t.start, t.message = &l, text
-	case t.start == nil:
-		t.lines = append(t.lines, l)
-	case isPrompt && t.replied:
-		t.previous, t.done = text, true
+	case isPrompt && b.replied:
+		b.turns++
+		if len(b.messages) < agent.MaxEarlier {
+			b.messages = append(b.messages, text)
+		}
+		b.replied, b.answered = false, true
 	case isPrompt:
 		// It started no turn: the message before may have.
 	case l.reply():
-		t.replied = true
+		b.replied = true
+		b.collect(l)
 	}
+}
+
+// collect adds the text of a reply of the agent to its last answer, back to its last tool call.
+func (b *before) collect(l line) {
+	if b.answered {
+		return
+	}
+	blocks := l.blocks()
+	for i := len(blocks) - 1; i >= 0 && !b.answered; i-- {
+		switch blocks[i].Type {
+		case "text":
+			b.answer = append(b.answer, blocks[i].Text)
+		case "tool_use":
+			b.answered = true
+		}
+	}
+}
+
+// fill gives a turn what came before it: its place, the messages before and the last answer.
+func (b *before) fill(turn *agent.Turn) {
+	turn.Index = b.turns + 1
+	if len(b.messages) > 0 {
+		turn.Previous = b.messages[0]
+		turn.Earlier = slices.Clone(b.messages)
+		slices.Reverse(turn.Earlier)
+	}
+	answer := slices.Clone(b.answer)
+	slices.Reverse(answer)
+	turn.PreviousAnswer = strings.TrimSpace(strings.Join(answer, "\n\n"))
 }
 
 // reply says whether a line is the model's: not one Claude Code wrote for it, such as an error of

@@ -24,8 +24,8 @@ type Samples struct {
 	// Input returns the input of the hook of a moment, for a session whose transcript is the file
 	// given.
 	Input func(moment agent.Moment, transcript string) string
-	// Transcript is a transcript whose last turn, read at the end of a turn with the input of
-	// Input, is Turn.
+	// Transcript is a transcript of several turns whose last turn, read at the end of a turn with
+	// the input of Input, is Turn.
 	Transcript string
 	Turn       agent.Turn
 	// Seed writes settings of the user's own in a home folder, which Setup keeps and Remove puts
@@ -126,21 +126,27 @@ func Run(t *testing.T, newAgent agent.New, samples Samples) {
 
 	t.Run("it reads the last turn of a transcript", func(t *testing.T) {
 		a, _ := setup(t)
-		transcript := filepath.Join(t.TempDir(), "session.jsonl")
-		require.NoError(t, os.WriteFile(transcript, []byte(samples.Transcript), 0o600))
 
-		turn, err := a.LastTurn(t.Context(), parse(t, a, agent.MomentTurnEnd, transcript))
+		turn, err := a.LastTurn(t.Context(), parse(t, a, agent.MomentTurnEnd, written(t, samples.Transcript)))
 
 		require.NoError(t, err)
 		assert.Equal(t, samples.Turn, turn)
 	})
 
+	t.Run("the end of a session reads its last turn", func(t *testing.T) {
+		a, _ := setup(t)
+
+		turn, err := a.LastTurn(t.Context(), parse(t, a, agent.MomentSessionEnd, written(t, samples.Transcript)))
+
+		require.NoError(t, err)
+		assert.Equal(t, samples.Turn.ID, turn.ID)
+		assert.Equal(t, samples.Turn.Index, turn.Index)
+	})
+
 	t.Run("a transcript without a turn has no last turn", func(t *testing.T) {
 		a, _ := setup(t)
-		transcript := filepath.Join(t.TempDir(), "session.jsonl")
-		require.NoError(t, os.WriteFile(transcript, nil, 0o600))
 
-		_, err := a.LastTurn(t.Context(), parse(t, a, agent.MomentTurnEnd, transcript))
+		_, err := a.LastTurn(t.Context(), parse(t, a, agent.MomentTurnEnd, written(t, "")))
 
 		require.ErrorIs(t, err, agent.ErrNoTurn)
 	})
@@ -253,6 +259,14 @@ func Run(t *testing.T, newAgent agent.New, samples Samples) {
 		require.ErrorIs(t, err, agent.ErrInvalidProgram)
 		assert.Equal(t, before, snapshot(t, folders.Home))
 	})
+}
+
+// written writes a transcript into a file of its own, and returns its path.
+func written(t *testing.T, transcript string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "session.jsonl")
+	require.NoError(t, os.WriteFile(path, []byte(transcript), 0o600))
+	return path
 }
 
 // snapshot returns the files under a folder and what each holds, by their path under it.

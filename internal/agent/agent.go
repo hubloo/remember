@@ -37,10 +37,11 @@ type Agent interface {
 	// at the start of a session, the recall after an action. Empty context writes nothing; context at
 	// a moment that takes none is refused with ErrNoContext.
 	Answer(ctx context.Context, w io.Writer, event Event, added string) error
-	// LastTurn reads the last turn of the transcript of an event at the end of a turn: from the last
-	// message that started a turn, leaving out the results of tools, the summaries of a compaction
-	// and the work of sub-agents. The answer the event carries wins over the transcript's, which
-	// the agent may not have written yet. A transcript without any turn is ErrNoTurn.
+	// LastTurn reads the last turn of the transcript of an event at the end of a turn or of a
+	// session: from the last message that started a turn, leaving out the results of tools, the
+	// summaries of a compaction and the work of sub-agents, with its place and what came before it.
+	// The answer the event carries wins over the transcript's, which the agent may not have written
+	// yet. A transcript without any turn is ErrNoTurn.
 	LastTurn(ctx context.Context, event Event) (Turn, error)
 	// Setup installs Remember in the settings of the user: each hook as `<program> hook <moment>`,
 	// the MCP server as `<program> mcp`, and the agent's own memory off. It keeps everything else in
