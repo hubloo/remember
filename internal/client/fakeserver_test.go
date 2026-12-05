@@ -128,7 +128,7 @@ func (s *memoryServer) get(w http.ResponseWriter, r *http.Request) {
 
 // search finds the live facts of the scope that hold a word of the query, those that hold the most
 // first, then the newest; in a project name that names none of the projects of the person, or
-// several, it answers those projects instead.
+// several, it tells so, with those projects instead.
 func (s *memoryServer) search(w http.ResponseWriter, r *http.Request) {
 	req := &rememberv1.SearchRequest{}
 	if !read(w, r, req) {
@@ -148,7 +148,7 @@ func (s *memoryServer) search(w http.ResponseWriter, r *http.Request) {
 			return p.GetName() != req.GetProjectName() && p.GetKey() != req.GetProjectName()
 		})
 		if len(named) != 1 {
-			writeMessage(w, r, http.StatusOK, &rememberv1.SearchResponse{KnownProjects: known})
+			writeMessage(w, r, http.StatusOK, &rememberv1.SearchResponse{UnknownProject: true, KnownProjects: known})
 			return
 		}
 		reads = func(f *rememberv1.Record) bool {

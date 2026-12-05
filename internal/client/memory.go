@@ -54,9 +54,11 @@ func (m *memory) Search(ctx context.Context, query mcp.Query) ([]mcp.Hit, error)
 	if err != nil {
 		return nil, memoryError(err, false)
 	}
-	// The server answers the projects of the person in place of the records when the name names
-	// none of them, or several.
-	if req.GetScope() == rememberv1.SearchScope_SEARCH_SCOPE_NAMED && len(found.GetKnownProjects()) > 0 {
+	// The server tells a name that names none of the projects of the person, or several; a server
+	// that does not tell it answers the projects of the person in place of the records, when the
+	// person has any.
+	unknown := found.GetUnknownProject() || len(found.GetKnownProjects()) > 0
+	if req.GetScope() == rememberv1.SearchScope_SEARCH_SCOPE_NAMED && unknown {
 		return nil, fmt.Errorf("%w: the project names none of the person, or several", mcp.ErrUnknownProject)
 	}
 	results := found.GetResults()
