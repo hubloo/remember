@@ -1,6 +1,7 @@
 package knowledge_test
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -54,8 +55,10 @@ type harness struct {
 	dropper   *fakeDropper
 	waker     *fakeWaker
 	mem       *knowledge.Memory
-	owner     int64
-	other     int64
+	// logs is what the knowledge logged.
+	logs  bytes.Buffer
+	owner int64
+	other int64
 }
 
 // repositories are the repositories knowledge/sqlite gives Fx.
@@ -111,6 +114,7 @@ func (h *harness) params() knowledge.Params {
 		Models:    registry{model: h.model},
 		Droppers:  []knowledge.Dropper{h.dropper},
 		Waker:     h.waker,
+		Log:       zerolog.New(zerolog.SyncWriter(&h.logs)),
 	}
 }
 

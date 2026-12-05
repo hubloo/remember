@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 
+	"github.com/hubloo/remember/internal/model"
 	"github.com/hubloo/remember/internal/records"
 	"github.com/hubloo/remember/internal/store"
 )
@@ -46,11 +47,21 @@ func (m *memory) rewrite(ctx context.Context, person, id int64) error {
 	}); err != nil {
 		return err
 	}
-	var rewritten []item
+	var rewritten, missed []item
 	if len(items) > 0 {
-		var err error
-		if rewritten, _, err = m.answer(ctx, w.Forgotten, items); err != nil {
-			return err
+		var failure error
+		if rewritten, missed, failure = m.answer(ctx, w.Forgotten, items); failure != nil {
+			// An outage, or the end of the run, is no fault of the model.
+			if errors.Is(failure, model.ErrUnavailable) || ctx.Err() != nil {
+				return failure
+			}
+			misses, err := m.miss(ctx, person, id)
+			if err != nil {
+				return errors.Join(failure, err)
+			}
+			if misses < RewriteMisses {
+				return failure
+			}
 		}
 	}
 	if err := m.store.WithTx(ctx, func(ctx context.Context, tx store.Tx) error {
@@ -59,9 +70,26 @@ func (m *memory) rewrite(ctx context.Context, person, id int64) error {
 				return err
 			}
 		}
+		for _, it := range missed {
+			if err := m.empty(ctx, tx, person, it); err != nil {
+				return err
+			}
+		}
 		return m.rewrites(tx).Delete(ctx, person, id)
 	}); err != nil {
 		return err
+	}
+	if len(missed) > 0 {
+		var emptied, deleted []int64
+		for _, it := range missed {
+			if it.draft {
+				deleted = append(deleted, it.text.ID)
+			} else {
+				emptied = append(emptied, it.text.ID)
+			}
+		}
+		m.log.Warn().Int64("person", person).Int64("rewrite", id).Ints64("records", emptied).
+			Ints64("drafts", deleted).Msg("the model kept failing a rewrite: its records left out are emptied")
 	}
 	if len(w.Drafts) > 0 {
 		m.waker.Wake(MergeWorkName)
@@ -185,6 +213,19 @@ func wholeFields(kind store.Kind, r map[string]string) (map[string]string, bool)
 	return fields, true
 }
 
+// miss counts a miss of the rewrite id, in a unit of work of its own, and returns its misses.
+func (m *memory) miss(ctx context.Context, person, id int64) (int, error) {
+	var misses int
+	if err := m.store.WithTx(ctx, func(ctx context.Context, tx store.Tx) error {
+		var err error
+		misses, err = m.rewrites(tx).Miss(ctx, person, id)
+		return err
+	}); err != nil {
+		return 0, err
+	}
+	return misses, nil
+}
+
 // write writes the fields of text it was rewritten with: a record through its records.Keeper, with
 // its document, a draft in place. One forgotten or deleted since is left out.
 func (m *memory) write(ctx context.Context, tx store.Tx, person int64, it item) error {
@@ -203,6 +244,37 @@ func (m *memory) write(ctx context.Context, tx store.Tx, person int64, it item) 
 	}
 	if err := keeper.Rewrite(ctx, person, it.text); err != nil && !errors.Is(err, records.ErrNotFound) {
 		return err
+	}
+	return nil
+}
+
+// empty forgets more of an item the model missed for the last time: a record keeps its id with its
+// fields of text empty and no document, so that no search finds it, and a draft is deleted. One
+// forgotten or deleted since is left out.
+func (m *memory) empty(ctx context.Context, tx store.Tx, person int64, it item) error {
+	if it.draft {
+		if err := m.drafts(tx).Delete(ctx, person, it.text.ID); err != nil && !errors.Is(err, ErrDraftNotFound) {
+			return err
+		}
+		return nil
+	}
+	keeper, err := m.keepers.Of(tx, it.text.Kind)
+	if err != nil {
+		return err
+	}
+	empty := records.Text{ID: it.text.ID, Kind: it.text.Kind, Session: it.text.Session, Fields: map[string]string{}}
+	for _, field := range records.TextFields(it.text.Kind) {
+		empty.Fields[field] = ""
+	}
+	err = keeper.Rewrite(ctx, person, empty)
+	if errors.Is(err, records.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := m.documents(tx).Delete(ctx, person, it.text.ID); err != nil {
+		return fmt.Errorf("drop the document of an emptied record: %w", err)
 	}
 	return nil
 }

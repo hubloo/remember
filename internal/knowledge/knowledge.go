@@ -312,8 +312,8 @@ type Rewriter interface {
 	// Rewrite asks the strong model for the records of the rewrite id without what the forgotten
 	// record said (the rewrite prompt), and writes each, with its document, through its
 	// records.Keeper, and each draft, in one unit of work that deletes the rewrite; a record
-	// forgotten since, or a draft deleted, is left out. ErrRewriteNotFound for a rewrite done
-	// already.
+	// forgotten since, or a draft deleted, is left out. A failure of the model counts a miss, and
+	// the last of RewriteMisses forgets more. ErrRewriteNotFound for a rewrite done already.
 	Rewrite(ctx context.Context, person, id int64) error
 }
 
