@@ -50,7 +50,11 @@ Reject:
 - anything the session itself already shows, or that is generic or obvious;
 - a candidate an obviously newer one contradicts (prefer the most recent).
 
-Pick 0 to 3 candidates. Zero is fine when nothing passes; when unsure, leave it out.
+Pick 0 to 3 candidates. Most messages need nothing from the memory: two messages in three get no
+pick. Keep a candidate only when the agent, without it, would likely do something wrong, slower, or
+against what the user wants on THIS message; a candidate that is merely related, or that the agent
+would not act on, is left out. The takeaway says what the agent must do, avoid or know for THIS
+message; when you cannot write it so, leave the candidate out. When unsure, leave it out.
 
 Answer: {"picks": [{"id": "<id>", "takeaway": "<the concrete sentence, max 20 words>"}]}`
 
