@@ -13,9 +13,12 @@ import (
 	"go.uber.org/fx"
 
 	"github.com/hubloo/remember/internal/app"
+	"github.com/hubloo/remember/internal/client"
 	"github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/internal/embedding"
+	"github.com/hubloo/remember/internal/jobs"
 	"github.com/hubloo/remember/internal/transport"
+	rememberv1 "github.com/hubloo/remember/pkg/gen/remember/v1"
 )
 
 // started runs the server of cfg until the test ends, and waits for every module of it to start.
@@ -190,4 +193,18 @@ func TestOwnerIsTheAccountOnItsHost(t *testing.T) {
 	assert.Equal(t, "ada", owner.Name)
 	assert.Equal(t, "studio", owner.Machine, "the .local of the local network says nothing of the machine")
 	assert.Equal(t, "build-01", app.OwnerOf("ada", "build-01").Machine)
+}
+
+func TestRunRunsTheWorkInTheBackgroundAndServesTheAdministration(t *testing.T) {
+	home := home(t)
+	var runner jobs.Runner
+	started(t, serverConfig(t), fx.Populate(&runner))
+
+	aside, err := runner.SetAside(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, aside, "the runner reads its ledger in the database of the server")
+	listed, err := client.NewAdmin(home).ListPeople(t.Context(), &rememberv1.ListPeopleRequest{})
+	require.NoError(t, err)
+	require.Len(t, listed.GetPeople(), 1, "the owner is made at the first start")
+	assert.Len(t, listed.GetPeople()[0].GetMachines(), 1, "with the machine of the server")
 }
