@@ -68,7 +68,14 @@ func (c *claudeCode) Status(context.Context) (agent.Status, error) {
 	if err != nil {
 		return agent.Status{}, err
 	}
-	status.MemoryOff = ok && same(memory, memoryOff)
+	variable, set, err := f.settings.lookup(memoryVariable)
+	if err != nil {
+		return agent.Status{}, err
+	}
+	off := ok && same(memory, memoryOff)
+	status.MemoryOff = off && set && same(variable, variableOff)
+	// An older Setup set memoryKey alone; a variable of any other value is the user's.
+	status.MemoryOutdated = off && !set
 	status.Programs = slices.Sorted(maps.Keys(programs))
 	return status, nil
 }

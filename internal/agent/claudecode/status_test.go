@@ -51,6 +51,34 @@ func TestTheStatusOfTheHooksOfAnOlderSetupIsOutdated(t *testing.T) {
 	assert.False(t, status.SetUp())
 }
 
+func TestTheStatusOfTheMemoryAnOlderSetupTurnedOffIsOutdated(t *testing.T) {
+	h := newHome(t)
+	write(t, h.settings, userSettings)
+	h.setup(t, program)
+	h.asASetupWithoutTheVariable(t)
+
+	status, err := h.agent.Status(t.Context())
+
+	require.NoError(t, err)
+	assert.False(t, status.MemoryOff)
+	assert.True(t, status.MemoryOutdated)
+	assert.False(t, status.Outdated, "the hooks are as setup installs them")
+	assert.False(t, status.SetUp())
+}
+
+func TestTheStatusOfTheMemoryTheVariableTurnsOnIsOn(t *testing.T) {
+	h := newHome(t)
+	h.setup(t, program)
+	write(t, h.settings, strings.Replace(read(t, h.settings), `"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"`, `"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "0"`, 1))
+
+	status, err := h.agent.Status(t.Context())
+
+	require.NoError(t, err)
+	assert.False(t, status.MemoryOff)
+	assert.False(t, status.MemoryOutdated, "the variable is the user's")
+	assert.False(t, status.SetUp())
+}
+
 func TestTheStatusOfAHookOfAMessageWithTheTimeoutOfAnOlderSetupIsOutdated(t *testing.T) {
 	h := newHome(t)
 	h.setup(t, program)
@@ -147,6 +175,15 @@ func TestTheStatusReadsTheFolderTheUserMovedTheSettingsTo(t *testing.T) {
 func TestTheStatusOfSettingsThatCannotBeReadFails(t *testing.T) {
 	h := newHome(t)
 	write(t, h.settings, `{"hooks": []}`)
+
+	_, err := h.agent.Status(t.Context())
+
+	require.ErrorIs(t, err, agent.ErrInvalidSettings)
+}
+
+func TestTheStatusOfAnEnvThatIsNotAnObjectFails(t *testing.T) {
+	h := newHome(t)
+	write(t, h.settings, `{"autoMemoryEnabled": false, "env": "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1"}`)
 
 	_, err := h.agent.Status(t.Context())
 
