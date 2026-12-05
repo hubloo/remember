@@ -16,6 +16,7 @@ import (
 	"github.com/hubloo/remember/internal/api"
 	apiadmin "github.com/hubloo/remember/internal/api/admin"
 	apipairing "github.com/hubloo/remember/internal/api/pairing"
+	apiproject "github.com/hubloo/remember/internal/api/project"
 	apirecall "github.com/hubloo/remember/internal/api/recall"
 	"github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/internal/database/sqlite"
@@ -93,6 +94,7 @@ func Modules(cfg config.Server, log zerolog.Logger) fx.Option {
 		apiadmin.Module,
 		apipairing.Module,
 		apirecall.Module,
+		apiproject.Module,
 		unixsocket.Module,
 		network(cfg.Network),
 		transport.Module,

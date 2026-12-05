@@ -266,3 +266,15 @@ func TestRunRecallsTheMemoryForAMessage(t *testing.T) {
 		return err == nil && recall.GetState() == rememberv1.RecallState_RECALL_STATE_EMPTY
 	}, 30*time.Second, 10*time.Millisecond, "the search of an empty memory finds nothing to recall")
 }
+
+func TestRunListsTheProjectsTheMemoryKnows(t *testing.T) {
+	home := home(t)
+	started(t, serverConfig(t))
+	c, err := client.New(home, nil)
+	require.NoError(t, err)
+
+	projects, err := c.ListProjects(t.Context(), &rememberv1.ListProjectsRequest{})
+
+	require.NoError(t, err)
+	assert.Empty(t, projects.GetProjects(), "an empty memory knows no project")
+}
