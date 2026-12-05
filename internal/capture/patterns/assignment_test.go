@@ -90,7 +90,6 @@ func TestRedactKeepsAssignmentsThatHoldNoSecret(t *testing.T) {
 		"credentials: 'include',",
 		"private_key: |",
 		"type Config struct {\n\tToken string `env:\"REMEMBER_TOKEN\"`\n}",
-		"passwd:         files systemd",
 		"WHERE token = $1",
 		"UPDATE users SET password = ? WHERE id = ?",
 		"<input type=\"password\" name=\"password\">",
@@ -139,4 +138,44 @@ func TestRedactKeepsTheWorkingFolderOfAShell(t *testing.T) {
 		{"a path", "PWD=/home/someone/app", "PWD=/home/someone/app"},
 		{"a path of the home", "PWD=~/app", "PWD=~/app"},
 	})
+}
+
+func TestRedactTheWholeValueOfANameThatStartsItsLine(t *testing.T) {
+	runLeaks(t, []leak{
+		{"parentheses in yaml", "services:\n  db:\n    environment:\n      POSTGRES_PASSWORD: Xy7(abc)!\n", "Xy7(abc)!"},
+		{"angle brackets in ini", "[db]\npassword = P<ssw0rd>9\n", "P<ssw0rd>9"},
+		{"brackets in yaml", "password: Xy7[abc]9", "Xy7[abc]9"},
+		{"an ampersand in yaml", "password: xK9&mP2q", "xK9&mP2q"},
+		{"an ampersand in properties", "spring.datasource.password = Xy7&abc9", "Xy7&abc9"},
+		{"a yaml line inside a json string", `{"content":"db:\n  password: xK9&mP2q\n"}`, "xK9&mP2q"},
+		{"the last yaml line of a json string", `{"content":"db:\n  password: xK9&mP2q"}`, "xK9&mP2q"},
+		{"a name that starts a string", `{"content":"password: xK9&mP2q"}`, "xK9&mP2q"},
+		{"a default of a python field", `password: str = "hunter2xyz"`, "hunter2xyz"},
+	})
+	runRedacts(t, []redacts{
+		{"a comment after the value", "password: Xy7&abc9 # rotated monthly", "password: [redacted password] # rotated monthly"},
+		{"the closing of a json string", `{"content":"password: xK9&mP2q"}`, `{"content":"password: [redacted password]"}`},
+		{"a word alone", "passwd:         files systemd", "passwd:         [redacted password]"},
+	})
+}
+
+func TestRedactKeepsTheCodeAfterANameThatStartsItsLine(t *testing.T) {
+	keeps := []string{
+		"password = request.form['password']",
+		"    \"password\": request.form[\"password\"],",
+		"token = settings.DATABASES['default']['TOKEN']",
+		"  password: await bcrypt.hash(input.password, 10),",
+		"  token: Option<String>,",
+		"  password: string | null;",
+		"  secret: []byte,",
+		"api_key: str = Field(default=None)",
+		"password: Optional[str] = None",
+		"token: str = \"\"",
+		"password = getpass.getpass()",
+	}
+	cases := make([]redacts, len(keeps))
+	for i, text := range keeps {
+		cases[i] = redacts{name: text, text: text, want: text}
+	}
+	runRedacts(t, cases)
 }
