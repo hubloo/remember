@@ -17,9 +17,10 @@ var (
 	// memoryKey turns off the memory Claude Code keeps on its own, which Remember replaces, in a
 	// session where memoryVariable says nothing (variableSays).
 	memoryKey = []string{"autoMemoryEnabled"}
-	// memoryVariable turns that memory off whatever the environment a session starts with: Claude
-	// Code reads the variable before memoryKey, and lays the env of the settings over that
-	// environment, where a program that starts sessions may set it to 0.
+	// memoryVariable turns that memory off whatever the environment a session starts with, where a
+	// program that starts sessions may set it to 0: Claude Code reads the variable before
+	// memoryKey, and lays the env of the user settings over that environment. The env of the
+	// settings of a project, of managed settings or of --settings lays over it in turn.
 	memoryVariable = []string{"env", "CLAUDE_CODE_DISABLE_AUTO_MEMORY"}
 	// serverKey is where the MCP server of Remember sits among the servers of the user.
 	serverKey = []string{"mcpServers", serverName}

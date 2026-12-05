@@ -114,12 +114,12 @@ type Status struct {
 	Outdated bool
 	// Server says whether the MCP server of Remember is registered.
 	Server bool
-	// MemoryOff says whether the agent's own memory is off as Setup turns it off: in every session,
-	// whatever the environment the session starts with.
+	// MemoryOff says whether the settings of the user turn the agent's own memory off as Setup turns
+	// it off: whatever the environment a session starts with.
 	MemoryOff bool
-	// MemoryOutdated says whether the agent's own memory is off only as an older Setup turned it
-	// off, which the environment of a session can turn back on. Setup run again turns it off in
-	// every session.
+	// MemoryOutdated says whether the settings of the user turn the agent's own memory off only as
+	// an older Setup turned it off, which the environment a session starts with can turn back on.
+	// Setup run again turns it off whatever that environment.
 	MemoryOutdated bool
 	// Programs are the programs of Remember the hooks and the MCP server run, sorted, each once: more
 	// than one is a program that moved since Setup.
