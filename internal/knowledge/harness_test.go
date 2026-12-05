@@ -17,6 +17,7 @@ import (
 	"go.uber.org/fx/fxtest"
 
 	"github.com/hubloo/remember/internal/database/sqlite/sqlitetest"
+	"github.com/hubloo/remember/internal/jobs"
 	"github.com/hubloo/remember/internal/knowledge"
 	knowledgesqlite "github.com/hubloo/remember/internal/knowledge/sqlite"
 	"github.com/hubloo/remember/internal/model"
@@ -397,11 +398,13 @@ func (w *fakeWaker) Wake(name string) {
 }
 
 // fakeModel answers the requests it receives with the answers given to it, in order, and records
-// them. An answer may run before it answers, so that a test acts while the model works.
+// them with the priority of their context. An answer may run before it answers, so that a test acts
+// while the model works.
 type fakeModel struct {
-	mu       sync.Mutex
-	answers  []answer
-	requests []model.Request
+	mu         sync.Mutex
+	answers    []answer
+	requests   []model.Request
+	priorities []jobs.Priority
 }
 
 type answer struct {
@@ -428,6 +431,7 @@ func (m *fakeModel) add(a answer) {
 func (m *fakeModel) Complete(ctx context.Context, req model.Request) (model.Response, error) {
 	m.mu.Lock()
 	m.requests = append(m.requests, req)
+	m.priorities = append(m.priorities, jobs.PriorityOf(ctx))
 	if len(m.answers) == 0 {
 		m.mu.Unlock()
 		return model.Response{}, fmt.Errorf("%w: no answer for this request", model.ErrFailed)
@@ -446,6 +450,13 @@ func (m *fakeModel) asked() []model.Request {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return slices.Clone(m.requests)
+}
+
+// prioritiesAsked returns the priority of each request the model received.
+func (m *fakeModel) prioritiesAsked() []jobs.Priority {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.priorities)
 }
 
 // input returns the prompt of req, a JSON object.

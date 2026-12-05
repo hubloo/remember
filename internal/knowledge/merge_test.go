@@ -1,6 +1,7 @@
 package knowledge_test
 
 import (
+	"context"
 	"strconv"
 	"testing"
 
@@ -320,6 +321,39 @@ func TestADraftMergedAlreadyIsNotFound(t *testing.T) {
 
 	require.ErrorIs(t, h.mem.Merge(t.Context(), h.owner, row), knowledge.ErrDraftNotFound)
 	require.ErrorIs(t, h.mem.Merge(t.Context(), h.other, row), knowledge.ErrDraftNotFound)
+}
+
+func TestTheMergesOfAPersonWaitForRememberAndThoseOfOthersDoNot(t *testing.T) {
+	h := newHarness(t)
+	h.addFact(h.owner, projectFact("The tests run with make test."))
+	mine := h.addDraft(h.owner, draftOf("The tests run with make check.", records.OriginObserved))
+	theirs := h.addDraft(h.other, draftOf("The tests run with make check.", records.OriginObserved))
+	merging, release := make(chan struct{}), make(chan struct{})
+	h.model.answer(map[string]string{"level": "project", "nature": "rule"})
+	h.model.add(answer{text: `{"outcome":"new","id":""}`, before: func(context.Context) {
+		close(merging)
+		<-release
+	}})
+	remembered := make(chan error, 1)
+	go func() {
+		_, err := h.mem.Remember(t.Context(), h.owner, knowledge.Statement{
+			Project: goProject, Statement: "The tests run with make test -race.",
+		})
+		remembered <- err
+	}()
+	<-merging
+
+	// Its turn taken, a merge of the same person can only wait: one whose ctx has ended gives up.
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	err := h.mem.Merge(ended, h.owner, mine)
+	require.ErrorIs(t, err, context.Canceled)
+	require.NoError(t, h.mem.Merge(t.Context(), h.other, theirs))
+	close(release)
+
+	require.NoError(t, <-remembered)
+	_, err = h.draft(h.owner, mine)
+	require.NoError(t, err, "the merge that gave up left its draft")
 }
 
 func TestAMergeWhoseIndexFailsWritesNothing(t *testing.T) {

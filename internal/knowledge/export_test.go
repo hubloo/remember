@@ -28,5 +28,6 @@ func NewKeeper(facts store.Repository[Facts], documents store.Repository[search.
 
 // The prompts of the strong model, by their instructions.
 var (
+	PlacingSystem = placing.system
 	MergingSystem = merging.system
 )
