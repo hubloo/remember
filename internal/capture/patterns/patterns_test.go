@@ -418,3 +418,23 @@ func TestRedactPrivateKeysCutIndentedOrEncoded(t *testing.T) {
 		{"an end alone", end, end},
 	})
 }
+
+func TestRedactAuthorizationsOfAnyScheme(t *testing.T) {
+	token := strings.Repeat("Fake0Token", 3)
+	bot := "MTIzNDU2Nzg5MDEy" + ".GaBcDe." + strings.Repeat("b0tS1gn", 4)
+	runLeaks(t, []leak{
+		{"no scheme", "Authorization: lin_api_" + token, token},
+		{"the scheme of a bot", "Authorization: Bot " + bot, bot},
+		{"a token of sanctum", "Authorization: Bearer 3|" + token, token},
+		{"a header set in an index", `headers["Authorization"] = "Bearer ` + token + `"`, token},
+		{"a header set by a call", `req.Header.Set("Authorization", "Bearer ` + token + `")`, token},
+		{"a bearer token anywhere", "token_type=Bearer; Bearer " + token, token},
+		{"a bearer token under another header", `-H 'X-Upstream-Auth: Bearer ` + token + `'`, token},
+	})
+	runRedacts(t, []redacts{
+		{"a variable without a scheme", "headers: { Authorization: authHeader },", "headers: { Authorization: authHeader },"},
+		{"prose", "Send a Bearer token in the header.", "Send a Bearer token in the header."},
+		{"a bearer of a variable", `"Bearer " + token`, `"Bearer " + token`},
+		{"a bearer redacted already", "Bearer [redacted bearer token]", "Bearer [redacted bearer token]"},
+	})
+}
