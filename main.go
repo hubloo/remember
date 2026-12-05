@@ -1,7 +1,8 @@
-// Command remember is a shared memory for coding agents, on every machine: `remember serve` is its
-// server, which `remember install` starts with the session of its account; `remember doctor` says
-// what is wrong with it on this machine, and how to fix it; `remember version` prints its version,
-// its commit and the Go that built it.
+// Command remember is a shared memory for coding agents, on every machine: `remember version`
+// prints its version, its commit and the Go that built it, and `remember setup` plugs it into a
+// coding agent.
+// `remember doctor` says what is wrong with Remember on this machine, and how to fix it.
+// `remember serve` is the server, which `remember install` starts with the session of its account.
 package main
 
 import (
@@ -12,6 +13,8 @@ import (
 
 	"go.uber.org/fx"
 
+	"github.com/hubloo/remember/internal/agent"
+	"github.com/hubloo/remember/internal/agent/claudecode"
 	"github.com/hubloo/remember/internal/app"
 	"github.com/hubloo/remember/internal/autostart"
 	"github.com/hubloo/remember/internal/autostart/launchagent"
@@ -22,6 +25,7 @@ import (
 	doctorsqlite "github.com/hubloo/remember/internal/doctor/sqlite"
 	"github.com/hubloo/remember/internal/keystore"
 	keystorefile "github.com/hubloo/remember/internal/keystore/file"
+	"github.com/hubloo/remember/internal/machine"
 	"github.com/hubloo/remember/pkg/kit/cli"
 )
 
@@ -30,7 +34,7 @@ func main() {
 	program := cli.Program{
 		Name:  "remember",
 		Short: "A shared memory for your coding agents, on every machine",
-		Commands: append(app.Commands(),
+		Commands: append(append(app.Commands(), machine.Commands(machine.Deps{Agents: []agent.New{claudecode.New}})...),
 			doctor.Command(
 				autostart.Module, launchagent.Module,
 				fx.Provide(func(home config.Home) keystore.KeyStore { return keystorefile.NewReadOnly(home.ClientDir()) }),
