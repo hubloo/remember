@@ -455,6 +455,74 @@ func (_c *Client_GetVersion_Call) RunAndReturn(run func(ctx context.Context, req
 	return _c
 }
 
+// ListProjects provides a mock function for the type Client
+func (_mock *Client) ListProjects(ctx context.Context, req *rememberv1.ListProjectsRequest) (*rememberv1.ListProjectsResponse, error) {
+	ret := _mock.Called(ctx, req)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListProjects")
+	}
+
+	var r0 *rememberv1.ListProjectsResponse
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *rememberv1.ListProjectsRequest) (*rememberv1.ListProjectsResponse, error)); ok {
+		return returnFunc(ctx, req)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *rememberv1.ListProjectsRequest) *rememberv1.ListProjectsResponse); ok {
+		r0 = returnFunc(ctx, req)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*rememberv1.ListProjectsResponse)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *rememberv1.ListProjectsRequest) error); ok {
+		r1 = returnFunc(ctx, req)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Client_ListProjects_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListProjects'
+type Client_ListProjects_Call struct {
+	*mock.Call
+}
+
+// ListProjects is a helper method to define mock.On call
+//   - ctx context.Context
+//   - req *rememberv1.ListProjectsRequest
+func (_e *Client_Expecter) ListProjects(ctx any, req any) *Client_ListProjects_Call {
+	return &Client_ListProjects_Call{Call: _e.mock.On("ListProjects", ctx, req)}
+}
+
+func (_c *Client_ListProjects_Call) Run(run func(ctx context.Context, req *rememberv1.ListProjectsRequest)) *Client_ListProjects_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *rememberv1.ListProjectsRequest
+		if args[1] != nil {
+			arg1 = args[1].(*rememberv1.ListProjectsRequest)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *Client_ListProjects_Call) Return(listProjectsResponse *rememberv1.ListProjectsResponse, err error) *Client_ListProjects_Call {
+	_c.Call.Return(listProjectsResponse, err)
+	return _c
+}
+
+func (_c *Client_ListProjects_Call) RunAndReturn(run func(ctx context.Context, req *rememberv1.ListProjectsRequest) (*rememberv1.ListProjectsResponse, error)) *Client_ListProjects_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Remember provides a mock function for the type Client
 func (_mock *Client) Remember(ctx context.Context, req *rememberv1.RememberRequest) (*rememberv1.RememberResponse, error) {
 	ret := _mock.Called(ctx, req)
