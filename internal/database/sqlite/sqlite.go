@@ -97,12 +97,17 @@ func connect(path string) (*sql.DB, error) {
 // synchronous = FULL syncs the WAL on every commit: with NORMAL, a power loss may undo the last
 // commits, and an identifier the server gave would be given again to another record. secure_delete
 // overwrites what a deletion frees, so that what a person forgets leaves nothing in the free pages
-// of the file. temp_store = MEMORY keeps the sorts and the temporary indexes of a query out of
-// temporary files, which would hold what a session holds outside the folder of the database.
+// of the file. journal_size_limit = 0 cuts the WAL, each time it starts over from its beginning, to
+// what the new log holds: SQLite otherwise writes over the old log without cutting it, and the
+// frames past the new ones would keep, as long as the file, the pages from before a deletion; any
+// larger limit would keep that much of them. temp_store = MEMORY keeps the sorts and the temporary
+// indexes of a query out of temporary files, which would hold what a session holds outside the
+// folder of the database.
 func setUp(c *sqlite3.Conn, path string) error {
 	if err := c.Exec(fmt.Sprintf(
-		"PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; "+
-			"PRAGMA busy_timeout = %d; PRAGMA secure_delete = ON; PRAGMA temp_store = MEMORY",
+		"PRAGMA journal_mode = WAL; PRAGMA journal_size_limit = 0; PRAGMA synchronous = FULL; "+
+			"PRAGMA foreign_keys = ON; PRAGMA busy_timeout = %d; PRAGMA secure_delete = ON; "+
+			"PRAGMA temp_store = MEMORY",
 		busyTimeout.Milliseconds())); err != nil {
 		return fmt.Errorf("set up the connection: %w", err)
 	}
