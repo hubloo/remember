@@ -22,9 +22,18 @@ one version talk to the server of another. Every change keeps both readable.
 - The routes are versioned in their path (`/v1/…`) and their messages in their package
   (`remember.v1`).
 - `/v1/version` gives the version of Remember and the versions of the API it serves
-  (`api_versions`). The client (`internal/client`) reads it with its first request of a process
-  and refuses a server whose list lacks its own version (`INCOMPATIBLE_API`), saying which version
-  each side speaks, rather than misread it; a hook then does what it does without a server.
+  (`api_versions`), and every answer of the API names those versions too, in its header
+  `Remember-Api-Versions` ([api.md](../api.md)).
+- The client (`internal/client`) checks the server serves its own version on the first answer it
+  gets, at no cost of a request: once the header names it, the client checks no more. A header
+  without it turns a call that failed into `INCOMPATIBLE_API`, saying which version each side
+  speaks, rather than misread it; a hook then does what it does without a server. A call the server
+  answered with a success keeps its answer whatever the header names, since the server did what it
+  was asked.
+- A call that failed with an answer without the header, of a proxy or of a server older than it,
+  makes the client read `/v1/version` and judge the server by its list as it judges it by the
+  header: once, or again with the next failure when the read failed. A success without the header
+  is kept as it is, without reading the version, which could change nothing of it.
 
 ## Additive changes only
 
