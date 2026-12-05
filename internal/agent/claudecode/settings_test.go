@@ -290,6 +290,22 @@ func TestTheVariableOfTheMemoryTurnsItOffAndIsPutBack(t *testing.T) {
 			settings: "{\n  \"env\": {\n    \"CLAUDE_CODE_DISABLE_AUTO_MEMORY\": \"1\"\n  }\n}\n",
 			env:      map[string]any{"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},
 		},
+		{
+			settings: "{\n  \"autoMemoryEnabled\": false,\n  \"env\": {\n    \"CLAUDE_CODE_DISABLE_AUTO_MEMORY\": \"\"\n  }\n}\n",
+			env:      map[string]any{"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},
+		},
+		{
+			settings: "{\n  \"env\": {\n    \"CLAUDE_CODE_DISABLE_AUTO_MEMORY\": \" Off \"\n  }\n}\n",
+			env:      map[string]any{"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},
+		},
+		{
+			settings: "{\n  \"env\": {\n    \"CLAUDE_CODE_DISABLE_AUTO_MEMORY\": \"maybe\"\n  }\n}\n",
+			env:      map[string]any{"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},
+		},
+		{
+			settings: "{\n  \"env\": {\n    \"CLAUDE_CODE_DISABLE_AUTO_MEMORY\": 1\n  }\n}\n",
+			env:      map[string]any{"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},
+		},
 	} {
 		h := newHome(t)
 		write(t, h.settings, c.settings)
@@ -299,6 +315,39 @@ func TestTheVariableOfTheMemoryTurnsItOffAndIsPutBack(t *testing.T) {
 		h.remove(t)
 
 		assert.Equal(t, c.settings, read(t, h.settings), "nothing else moved") //nolint:testifylint // the bytes
+	}
+}
+
+// recordedKeys returns the paths of the keys the record of Setup keeps the value before of.
+func (h home) recordedKeys(t *testing.T) []string {
+	t.Helper()
+	var rec struct {
+		Keys []struct {
+			Path []string `json:"path"`
+		} `json:"keys"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(read(t, filepath.Join(h.folders.State, "claude-code.json"))), &rec))
+	paths := make([]string, 0, len(rec.Keys))
+	for _, key := range rec.Keys {
+		paths = append(paths, strings.Join(key.Path, "."))
+	}
+	return paths
+}
+
+func TestAVariableThatTurnsTheMemoryOffAlreadyIsLeftAsItIs(t *testing.T) {
+	for _, value := range []string{"1", "true", "TRUE", " yes ", "On"} {
+		h := newHome(t)
+		settings := "{\n  \"autoMemoryEnabled\": true,\n  \"env\": {\n    \"CLAUDE_CODE_DISABLE_AUTO_MEMORY\": \"" + value + "\"\n  }\n}\n"
+		write(t, h.settings, settings)
+
+		h.setup(t, program)
+		again := h.setup(t, program)
+
+		assert.Equal(t, map[string]any{"CLAUDE_CODE_DISABLE_AUTO_MEMORY": value}, variables(t, h.settings), value)
+		assert.Equal(t, []string{"autoMemoryEnabled"}, h.recordedKeys(t), "nothing to put back for %q", value)
+		assert.False(t, again.Changed(), value)
+		h.remove(t)
+		assert.Equal(t, settings, read(t, h.settings), value) //nolint:testifylint // the bytes: nothing else moved
 	}
 }
 
