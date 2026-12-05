@@ -16,6 +16,8 @@ import (
 var (
 	pemBody = strings.Repeat("A", 64) + "\n" + strings.Repeat("B", 64) + "\n" + strings.Repeat("C", 12) + "=="
 	rsaKey  = "-----BEGIN " + "RSA PRIVATE KEY-----\n" + pemBody + "\n-----END " + "RSA PRIVATE KEY-----"
+	// firstLine is the first line of a private key, its last line nowhere after it.
+	firstLine = "-----BEGIN " + "PRIVATE KEY-----\n"
 )
 
 // redacts is a case of the filter: what it reads, and what it gives.
@@ -61,8 +63,8 @@ func TestRedactPrivateKeys(t *testing.T) {
 			"[redacted private key]\n[... 812 bytes cut ...]\ntail",
 		},
 		{
-			"a text full of first lines without their last", strings.Repeat("-----BEGIN "+"PRIVATE KEY-----\n", 1<<15),
-			strings.Repeat("[redacted private key]\n", 1<<15),
+			"a text full of first lines without their last", repeated(firstLine),
+			strings.Repeat("[redacted private key]\n", quickSize/len(firstLine)),
 		},
 		{
 			"a public key", "-----BEGIN PUBLIC KEY-----\n" + pemBody + "\n-----END PUBLIC KEY-----",
