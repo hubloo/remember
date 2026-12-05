@@ -307,7 +307,7 @@ func ifAnyFold(words []string, redact func(text string) string) func(text string
 }
 
 // secretWords are the words, one of which every name that says secret holds (secretName).
-var secretWords = []string{"pass", "pwd", "secret", "token", "key", "credential", "auth", "pat"}
+var secretWords = []string{"pass", "pw", "secret", "token", "key", "credential", "auth", "pat"}
 
 // byLines returns redact, run only on the lines of a text that hold one of words in any case: an
 // assignment or a flag never spans two lines, and most lines name no secret.

@@ -79,7 +79,10 @@ func redactAssignments(text string) string {
 // holds, or false when its name says no secret or its value is none.
 func assigned(text string, m []int) (start, end int, family string, ok bool) {
 	name := text[m[2*nameGroup]:m[2*nameGroup+1]]
-	family, strong := secretName(name)
+	family, strong := codeSecretName(name)
+	if keyed(text, m) {
+		family, strong = secretName(name)
+	}
 	// ${TOKEN:?unset} and ${TOKEN:-default} expand a variable of the shell rather than set it.
 	if family == "" || strings.HasSuffix(text[:m[2*nameGroup]], "${") {
 		return 0, 0, "", false
@@ -122,6 +125,25 @@ func assigned(text string, m []int) (start, end int, family string, ok bool) {
 	return start, end, family, bareSecret(text, start, end)
 }
 
+// keyed reports whether the name of the candidate m keys a datum rather than names a variable of
+// code: a quoted key (JSON, a dict), or a name that starts its line and takes its value after a
+// colon or an equal sign (YAML, an env file, TOML, an ini file), not after the := of Go.
+func keyed(text string, m []int) bool {
+	nameStart := m[2*nameGroup]
+	if nameStart > 0 && strings.IndexByte("\"'`", text[nameStart-1]) >= 0 {
+		return true
+	}
+	if text[m[2*sepGroup]:m[2*sepGroup+1]] == ":=" {
+		return false
+	}
+	before := text[lineStart(text, nameStart):nameStart]
+	if prefix := linePrefix.FindStringIndex(before); prefix != nil {
+		before = before[prefix[1]:]
+	}
+	before = strings.TrimLeft(strings.TrimPrefix(strings.TrimLeft(before, " \t"), "- "), " \t")
+	return before == "" || before == "export "
+}
+
 // variable reports whether the candidate m sets a variable of an environment or a flag, NAME=value
 // with no blank around its sign, rather than a keyword argument of a call, f(password=pw); a name
 // that starts a string, f("PASSWORD=x"), sets one.
@@ -160,46 +182,145 @@ func variableSecret(word, value, name string) bool {
 		!dottedPath.MatchString(word) && !call.MatchString(value)
 }
 
-// secretName returns the family of the secrets a name holds, and whether its every value is one,
-// or no family when the name says no secret. Its last word decides, past the qualifiers that only
-// say which of several secrets it is (DB_PASSWORD_PROD, JWT_SECRET_V2, ADMIN_PASSWORD2), and a
-// word that ends in password, secret or token says it glued to another (dbpassword, clientsecret,
-// identitytoken): DB_PASSWORD, clientSecret, github.token, x-api-key.
+// secretName returns the family of the secrets a name that keys a datum holds (a key of a file of
+// configuration or of JSON, a flag, an argument), and whether its every value is one, or no family
+// when the name says no secret. Its last word says a secret of its own: a password, a secret, a
+// token, a credential, a word that ends in one of them or in pass (dbpassword, clientsecret,
+// identitytoken, SSHPASS, storepass), pw, a key of an API, of access, a secret or a private key;
+// or a word before the value it names (SecretString). Any of its other words says it as well
+// (API_KEY_OPENAI, token_github, db_password_main, DB_PASSWORD_TEST). The qualifiers that only say which of several secrets it is
+// end it (DB_PASSWORD_PROD, JWT_SECRET_V2, ADMIN_PASSWORD2). A last word that says something about
+// the secret rather than holds it (its file, its name, its length, its type, its lifetime) makes a
+// name of no secret; a key of any other kind is a secret only when its value looks like one
+// (cache_key, sort_key).
 func secretName(name string) (family string, strong bool) {
+	return nameSecret(name, true)
+}
+
+// codeSecretName returns what secretName does for a name of code, a variable or a field: one in
+// camelCase whose last word names a thing of code holds that thing, whatever its other words say
+// (credentialStr, typeClientKeyExchange, userAuthGSSAPITokenReq). A name of another form reads as
+// a key does (DB_PASSWORD_TEST, dbPasswordMain).
+func codeSecretName(name string) (family string, strong bool) {
+	return nameSecret(name, false)
+}
+
+// nameSecret returns what secretName does, reading the words before the last of a name in camelCase
+// whose last word names a thing of code only when keyed.
+func nameSecret(name string, keyed bool) (family string, strong bool) {
 	words := nameWords(name)
-	last := words[len(words)-1]
-	switch {
-	case strings.HasSuffix(last, "password"), strings.HasSuffix(last, "passwd"), last == "passphrase", last == "pass",
-		last == "pwd":
-		return "password", true
-	case strings.HasSuffix(last, "secret"):
-		return "secret", true
-	case strings.HasSuffix(last, "token"), last == "pat":
+	last := len(words) - 1
+	if last > 0 && aboutSecret[words[last]] {
+		return "", false
+	}
+	switch words[last] {
+	case "pat":
 		return "token", true
-	case last == "credentials", last == "auth":
+	case "auth":
 		// The auth of a Docker configuration and the _auth of .npmrc hold a user and a password in
 		// base64, as basic_auth and the like do.
 		return "credentials", true
-	case last == "apikey", last == "accesskey", last == "secretkey", last == "privatekey":
-		return "key", true
-	case last == "base":
+	case "base":
 		// The key Rails signs its sessions with.
 		if strings.HasSuffix(strings.Join(words, " "), "secret key base") {
 			return "key", true
 		}
-	case last == "key":
-		if len(words) > 1 {
-			switch words[len(words)-2] {
-			case "api", "access", "secret", "private", "auth", "client", "encryption", "signing", "master", "license":
-				return "key", true
-			case "public", "publishable":
-				return "", false
+	}
+	if family := secretWord(words, last); family != "" {
+		return family, true
+	}
+	if last > 0 && secretValues[words[last]] {
+		if family := secretWord(words, last-1); family != "" {
+			return family, true
+		}
+	}
+	if keyed || !camelCase(name) || !codeThings[words[last]] {
+		for i := last - 1; i >= 0; i-- {
+			if family := secretWord(words, i); family != "" {
+				return family, true
 			}
 		}
+	}
+	// A public key and a publishable key are no secrets.
+	if words[last] == "key" && (last == 0 || !publicKeys[words[last-1]]) {
 		return "key", false
 	}
 	return "", false
 }
+
+// camelCase reports whether name runs its words together, each after the first starting with a
+// capital (keyDerivator, v4Internal).
+func camelCase(name string) bool {
+	for i := 1; i < len(name); i++ {
+		if isUpper(name[i]) && (isLower(name[i-1]) || isDigit(name[i-1])) {
+			return true
+		}
+	}
+	return false
+}
+
+// secretWord returns the family of the secret the word i of words says, or none.
+func secretWord(words []string, i int) string {
+	w := words[i]
+	switch {
+	case strings.HasSuffix(w, "password"), strings.HasSuffix(w, "passwd"), strings.HasSuffix(w, "pwd"),
+		w == "passphrase", w == "pw", strings.HasSuffix(w, "pass") && !notPass[w]:
+		return "password"
+	case strings.HasSuffix(w, "secret"):
+		return "secret"
+	case strings.HasSuffix(w, "token"):
+		return "token"
+	case w == "credential", w == "credentials":
+		return "credentials"
+	case w == "apikey", w == "accesskey", w == "secretkey", w == "privatekey":
+		return "key"
+	case w == "key" && i > 0 && strongKeys[words[i-1]]:
+		return "key"
+	}
+	return ""
+}
+
+var (
+	// strongKeys are the words before key that make it a secret of its own: a key of an API, of
+	// access, a secret or a private key, the key of a license.
+	strongKeys = map[string]bool{
+		"api": true, "access": true, "secret": true, "private": true, "auth": true, "client": true,
+		"encryption": true, "signing": true, "master": true, "license": true,
+	}
+	// codeThings are the last words of a name of code that names what holds or makes a secret rather
+	// than the secret: a string of it, a request, a deriver, an exchange, a handler.
+	codeThings = map[string]bool{
+		"str": true, "deriver": true, "derivator": true, "exchange": true, "label": true, "req": true,
+		"request": true, "response": true, "resp": true, "scope": true, "traffic": true, "builder": true,
+		"factory": true, "handler": true, "ctx": true, "context": true, "fn": true, "func": true,
+		"callback": true, "err": true, "error": true, "ptr": true, "buf": true, "buffer": true,
+		"cache": true, "mock": true, "test": true, "spec": true, "util": true, "helper": true,
+	}
+	// secretValues are the last words of a name that hold the value of the secret the word before
+	// says (SecretString, SecretBinary of AWS).
+	secretValues = map[string]bool{"string": true, "binary": true, "value": true}
+	// publicKeys are the words before key that make it public.
+	publicKeys = map[string]bool{"public": true, "publishable": true}
+	// notPass are the words that end in pass and say no password.
+	notPass = map[string]bool{
+		"bypass": true, "compass": true, "encompass": true, "surpass": true, "overpass": true,
+		"underpass": true, "trespass": true,
+	}
+	// aboutSecret are the last words of a name that says something about a secret rather than holds
+	// it: where it is, what names it, its size, its type, its lifetime, how it is checked or given.
+	aboutSecret = map[string]bool{
+		"file": true, "files": true, "path": true, "paths": true, "dir": true, "name": true, "names": true,
+		"id": true, "ids": true, "arn": true, "ref": true, "hash": true, "length": true, "len": true,
+		"min": true, "max": true, "count": true, "size": true, "limit": true, "usage": true, "budget": true,
+		"type": true, "types": true, "format": true, "mode": true, "version": true, "ttl": true,
+		"expiry": true, "expires": true, "expire": true, "expiration": true, "lifetime": true,
+		"timeout": true, "seconds": true, "minutes": true, "hours": true, "days": true, "url": true,
+		"urls": true, "uri": true, "endpoint": true, "header": true, "env": true, "stdin": true,
+		"policy": true, "prompt": true, "label": true, "hint": true, "field": true, "param": true,
+		"prefix": true, "regex": true, "pattern": true, "provider": true, "store": true, "manager": true,
+		"enabled": true, "required": true,
+	}
+)
 
 // nameWords are the words of a name without the qualifiers that end it, nor the digits that end
 // its last word: DB_PASSWORD_PROD, JWT_SECRET_V2 and ADMIN_PASSWORD2 end in password, secret and
@@ -275,9 +396,9 @@ func holdsSecret(value, name string) bool {
 	}
 	words := nameWords(name)
 	last := words[len(words)-1]
-	// PWD is the working folder of a shell, which every dump of an environment holds; the PWD of
-	// an ODBC connection string is a password.
-	if last == "pwd" && (strings.HasPrefix(value, "/") || strings.HasPrefix(value, "~")) {
+	// PWD and OLDPWD are working folders of a shell, which every dump of an environment holds; the
+	// PWD of an ODBC connection string is a password.
+	if strings.HasSuffix(last, "pwd") && (strings.HasPrefix(value, "/") || strings.HasPrefix(value, "~")) {
 		return false
 	}
 	label := squash(value)
