@@ -28,11 +28,12 @@ var (
 
 // tally counts what the sending of the queues did, for the log.
 type tally struct {
-	accepted, refused, unread int
+	accepted, refused, ended, unread int
 }
 
-// send sends the queue of first, then the queues the other sessions of the machine left, until ctx
-// ends or the server fails: a queue the machine cannot read is passed over for the next.
+// send sends the queue of first, then the queues the other sessions of the machine left, each up to
+// the end of its session, until ctx ends or the server fails: a queue the machine cannot read is
+// passed over for the next.
 func (h *Hooks) send(ctx context.Context, r *run, first string) {
 	if ctx.Err() != nil {
 		return
@@ -59,7 +60,7 @@ func (h *Hooks) send(ctx context.Context, r *run, first string) {
 		}
 	}
 	r.note(func(c zerolog.Context) zerolog.Context {
-		return c.Int("accepted", t.accepted).Int("refused", t.refused).Int("unread", t.unread)
+		return c.Int("accepted", t.accepted).Int("refused", t.refused).Int("ended", t.ended).Int("unread", t.unread)
 	})
 }
 
@@ -91,12 +92,21 @@ func (h *Hooks) sendQueue(ctx context.Context, session string, t *tally) error {
 	}
 }
 
-// sendHead sends the turns at the head of a queue, as many as a request takes. It returns how many
-// records of the head the server settled, which leave the queue; a record this version cannot read
-// leaves it unsent.
+// sendHead sends the records at the head of a queue: the end of its session when it comes first,
+// else the turns before the next end, as many as a request takes. It returns how many records of
+// the head the server settled, which leave the queue; a record this version cannot read leaves it
+// unsent.
 func (h *Hooks) sendHead(ctx context.Context, records []record, t *tally) (int, error) {
 	head := records[0]
-	if head.turn == nil {
+	switch {
+	case head.end != nil:
+		_, err := h.server.EndSession(ctx, head.end)
+		if err != nil && !errors.Is(err, client.ErrInvalidArgument) {
+			return 0, fmt.Errorf("end the session: %w", err)
+		}
+		t.ended++
+		return 1, nil
+	case head.turn == nil:
 		t.unread++
 		return 1, nil
 	}

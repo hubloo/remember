@@ -1,0 +1,66 @@
+package hook
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+
+	"github.com/rs/zerolog"
+
+	"github.com/hubloo/remember/internal/agent"
+	rememberv1 "github.com/hubloo/remember/pkg/gen/remember/v1"
+)
+
+// reasons are the reasons of the end of a session in the API.
+var reasons = map[agent.EndReason]rememberv1.SessionEndReason{
+	agent.EndExited:  rememberv1.SessionEndReason_SESSION_END_REASON_EXITED,
+	agent.EndCleared: rememberv1.SessionEndReason_SESSION_END_REASON_CLEARED,
+}
+
+// sessionEnd queues the end of the session after its turns, then sends the queues: the end reaches
+// the server once every turn before it did, by this hook or a later one. It queues no turn: the end
+// of the last turn did. A session without a turn ends with nothing queued.
+func (h *Hooks) sessionEnd(ctx context.Context, r *run, _ io.Writer) error {
+	s, err := h.readState(r.event.SessionID)
+	if err != nil {
+		r.warn(err, "read the state")
+	}
+	count := s.Turn
+	if count == 0 {
+		// A session whose hooks kept no state, such as one that began before Remember was set up.
+		if turn, err := h.agent.LastTurn(ctx, r.event); err == nil {
+			count = turn.Index
+		} else if !errors.Is(err, agent.ErrNoTurn) {
+			r.warn(err, "read the turn")
+		}
+	}
+	r.note(func(c zerolog.Context) zerolog.Context { return c.Int("turns", count) })
+	if count == 0 {
+		if err := h.removeState(r.event.SessionID); err != nil {
+			r.warn(err, "forget the state")
+		}
+		return nil
+	}
+	end := &rememberv1.EndSessionRequest{
+		SessionId: r.event.SessionID,
+		Agent:     h.agent.Name(),
+		Project:   refOf(h.project(ctx, r)),
+		Reason:    reasons[r.event.Reason],
+		TurnCount: index(count),
+	}
+	data, err := encode(endRecord, end)
+	if err != nil {
+		return err
+	}
+	queue, cancel := context.WithTimeout(context.WithoutCancel(ctx), appendBudget)
+	defer cancel()
+	if err := h.queue.Append(queue, r.event.SessionID, data); err != nil {
+		return fmt.Errorf("queue the end: %w", err)
+	}
+	if err := h.removeState(r.event.SessionID); err != nil {
+		r.warn(err, "forget the state")
+	}
+	h.send(ctx, r, r.event.SessionID)
+	return nil
+}

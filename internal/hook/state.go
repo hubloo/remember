@@ -95,6 +95,14 @@ func (h *Hooks) updateState(ctx context.Context, session string, change func(s *
 	return writePrivate(h.statePath(session), data)
 }
 
+// removeState forgets the state of session, once it ended.
+func (h *Hooks) removeState(session string) error {
+	if err := os.Remove(h.statePath(session)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove the state of the session: %w", err)
+	}
+	return nil
+}
+
 // lock takes the lock of path, made when missing, and returns its release. The kernel releases it
 // when the process dies. It is tried without blocking, and tried again until ctx ends: a process
 // blocked in the kernel would not hear its context.

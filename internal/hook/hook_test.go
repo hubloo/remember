@@ -12,11 +12,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/hubloo/remember/internal/agent"
 	"github.com/hubloo/remember/internal/agent/mocks"
 	"github.com/hubloo/remember/internal/hook"
 	"github.com/hubloo/remember/internal/project"
+	rememberv1 "github.com/hubloo/remember/pkg/gen/remember/v1"
 )
 
 // lastLine returns the line a hook logs as it ends.
@@ -75,6 +77,30 @@ func TestAHookThatPanicsDoesNotFailTheAgent(t *testing.T) {
 
 	assert.NotPanics(t, func() { m.run(agent.MomentSessionStart, m.event("SessionStart", nil)) })
 	assert.Equal(t, "error", m.lastLine()["level"])
+}
+
+func TestAHookLogsNothingTheSessionHolds(t *testing.T) {
+	m := newMachine(t)
+	m.server.answerRecap(&rememberv1.GetRecapResponse{Text: "# Memory\n- The beds rotate yearly.  #12\n", BuiltAt: timestamppb.New(now)})
+	m.server.answerRecall(1, ready)
+	m.start()
+	m.message("Why does the planner skip the beds? " + githubToken)
+	m.action()
+	m.tool("Bash", map[string]any{"command": "grep -rn crop planner/"}, "planner/beds.go:12: if bed.Crop == nil")
+	m.answer("Because they have no crop.")
+	m.end("prompt_input_exit")
+
+	logs := m.logs.String()
+	require.NotEmpty(t, logs)
+	for _, held := range []string{"planner", "beds", "crop", "Commitlint", githubToken, "rotate"} {
+		assert.NotContains(t, logs, held)
+	}
+	for _, line := range m.logLines() {
+		if line["message"] == "hook" {
+			assert.Equal(t, session, line["session"])
+			assert.Contains(t, line, "took")
+		}
+	}
 }
 
 func TestTheProjectOfASessionIsToldOncePerFolder(t *testing.T) {
