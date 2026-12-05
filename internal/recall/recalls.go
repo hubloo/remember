@@ -11,6 +11,7 @@ import (
 	"github.com/rs/zerolog"
 	"go.uber.org/fx"
 
+	"github.com/hubloo/remember/internal/jobs"
 	"github.com/hubloo/remember/internal/model"
 	"github.com/hubloo/remember/internal/search"
 )
@@ -117,8 +118,9 @@ func (r *recalls) Start(_ context.Context, person int64, m Message) error {
 	for len(mine) >= PerPerson {
 		r.forget(person, oldest(mine))
 	}
-	// The recall is kept no longer than Keep: its work ends by then.
-	ctx, cancel := context.WithTimeout(r.base, Keep)
+	// The recall is kept no longer than Keep: its work ends by then. The agent waits for it before
+	// it acts: its model calls come before any other work.
+	ctx, cancel := context.WithTimeout(jobs.WithPriority(r.base, jobs.PriorityRecall), Keep)
 	r.started++
 	k := &kept{order: r.started, at: now, result: Result{State: StatePending}, cancel: cancel}
 	mine[key] = k
