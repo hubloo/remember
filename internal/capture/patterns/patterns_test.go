@@ -318,3 +318,15 @@ func TestRedactWebhookSecrets(t *testing.T) {
 		{"the prefix alone", "secrets start with whsec_", "secrets start with whsec_"},
 	})
 }
+
+func TestRedactGoogleOAuthSecrets(t *testing.T) {
+	secret := "GOCSPX-" + strings.Repeat("F4ke-", 5) + "abc"
+	runRedacts(t, []redacts{
+		{
+			"a client secret file", `{"installed":{"client_secret":"` + secret + `"}}`,
+			`{"installed":{"client_secret":"[redacted google oauth secret]"}}`,
+		},
+		{"a secret in a flag", "--oauth-client-secret=" + secret, "--oauth-client-secret=[redacted google oauth secret]"},
+		{"the prefix alone", "secrets start with GOCSPX-", "secrets start with GOCSPX-"},
+	})
+}
