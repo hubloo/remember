@@ -315,9 +315,9 @@ it once is the machine's business, which may ask again for an answer it never re
    prompt). No query: `EMPTY`.
 2. **Search**: the hybrid search, in the scope `CURRENT` with the filters of the recall, keeps the
    best 8. No candidate: `EMPTY`.
-3. **Select**: the strong model sees the id, the date and the first line of each candidate, and
-   picks 0 to 3, each with its takeaway (the selector prompt). None: `EMPTY`; otherwise `READY`,
-   the picks in the order the model gave them.
+3. **Select**: the strong model sees the id, the date and the start of the text of each
+   candidate, and picks 0 to 3, each with its takeaway (the selector prompt). None: `EMPTY`;
+   otherwise `READY`, the picks in the order the model gave them.
 
 - Both models of the recall ask for low effort, since someone waits for it; the other work of the
   strong model thinks at medium.
@@ -410,12 +410,14 @@ fully scripted routine), output an empty list. Answer: {"queries": ["…"]}
 ### The selector (strong), measured
 
 It keeps what changes what the agent should do. Input: the project, the previous message, what the
-session did so far, the message, and the candidates (id, date, first line). Output:
+session did so far, the message, and the candidates (id, date, text). Output:
 `{"picks": [{"id": "…", "takeaway": "…"}]}`, 0 to 3 picks.
 
 The prompt is the object of the rewriter with the candidates, the best 8 of the search, the best
-first: `"candidates": [{"id": "91002", "date": "2026-12-03", "first_line": "…"}]`, each id a
-string and each date the day of its record, in UTC.
+first: `"candidates": [{"id": "91002", "date": "2026-12-03", "text": "…"}]`, each id a string,
+each date the day of its record, in UTC, and each text the first 600 characters of the text the
+search reads of its record (the index), cut between two characters and trimmed: its first line,
+then what the record says beyond it, which the first line alone leaves the model to guess.
 
 ```text
 You play the "recall selector" of a memory system for coding agents.

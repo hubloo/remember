@@ -93,21 +93,39 @@ type selection struct {
 	Candidates []candidate `json:"candidates"`
 }
 
-// candidate is a record the selector sees: its id as a string, the day it was written and its
-// first line.
+// textMax is how many characters of the text of a candidate the selector reads: what the record
+// says beyond its first line, which alone leaves the selector keeping a record for its topic,
+// while 8 candidates stay a short prompt.
+const textMax = 600
+
+// candidate is a record the selector sees: its id as a string, the day it was written and the
+// start of the text the search reads, which holds its first line.
 type candidate struct {
-	ID        string `json:"id"`
-	Date      string `json:"date"`
-	FirstLine string `json:"first_line"`
+	ID   string `json:"id"`
+	Date string `json:"date"`
+	Text string `json:"text"`
 }
 
 // candidateOf returns what the selector sees of hit.
 func candidateOf(hit search.Hit) candidate {
 	return candidate{
-		ID:        strconv.FormatInt(hit.ID, 10),
-		Date:      hit.CreatedAt.UTC().Format(time.DateOnly),
-		FirstLine: hit.FirstLine,
+		ID:   strconv.FormatInt(hit.ID, 10),
+		Date: hit.CreatedAt.UTC().Format(time.DateOnly),
+		Text: excerpt(hit.Text),
 	}
+}
+
+// excerpt returns the first textMax characters of text, cut between two characters, then
+// trimmed.
+func excerpt(text string) string {
+	n := 0
+	for i := range text {
+		if n == textMax {
+			return strings.TrimSpace(text[:i])
+		}
+		n++
+	}
+	return strings.TrimSpace(text)
 }
 
 // prompt returns the prompt of v, as JSON, which keeps apart what the messages hold, whatever it

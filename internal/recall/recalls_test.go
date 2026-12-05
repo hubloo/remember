@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
@@ -126,7 +128,7 @@ func TestTheSearchLooksInTheCurrentScopeBeforeTheMessageWithoutTheRecentSession(
 	assert.Equal(t, recall.StateReady, w.settled(t, person, m.Key()).State)
 }
 
-func TestTheSelectorSeesTheIdsTheDatesAndTheFirstLinesOfTheBestCandidates(t *testing.T) {
+func TestTheSelectorSeesTheIdsTheDatesAndTheTextsOfTheBestCandidates(t *testing.T) {
 	var many []search.Hit
 	for i := range 10 {
 		hit := hits[i%len(hits)]
@@ -152,10 +154,12 @@ func TestTheSelectorSeesTheIdsTheDatesAndTheFirstLinesOfTheBestCandidates(t *tes
 	require.Len(t, candidates, 8, "the best 8 alone")
 	assert.Equal(t, map[string]any{
 		"id": "100", "date": "2026-12-03",
-		"first_line": "Commitlint scopes are discovered from the folders; a merge commit failed the check.",
-	}, candidates[0], "the id a string, the day of the record")
+		"text": "Commitlint scopes are discovered from the folders; a merge commit failed the check.\n" +
+			"A scope written by hand drifts from the folders.\ncommitlint.config.mjs",
+	}, candidates[0], "the id a string, the day of the record, the text the search reads")
 	assert.Equal(t, map[string]any{
-		"id": "101", "date": "2026-11-20", "first_line": "Prefers small commits with a clear why.",
+		"id": "101", "date": "2026-11-20",
+		"text": "Prefers small commits with a clear why.\nReviews read them one concern at a time.",
 	}, candidates[1])
 	delete(v, "candidates")
 	assert.Equal(t, map[string]any{
@@ -164,6 +168,53 @@ func TestTheSelectorSeesTheIdsTheDatesAndTheFirstLinesOfTheBestCandidates(t *tes
 		"session_so_far":   []any{"build the recap", "add its budget"},
 		"message":          "pourquoi le commit est refusé ?",
 	}, v)
+}
+
+func TestTheSelectorReadsTheFirst600CharactersOfTheTextOfACandidate(t *testing.T) {
+	cases := map[string]struct{ text, read string }{
+		"a shorter text, whole": {
+			text: "Prefers small commits with a clear why.\nReviews read them one concern at a time.",
+			read: "Prefers small commits with a clear why.\nReviews read them one concern at a time.",
+		},
+		"a longer text": {text: strings.Repeat("0123456789", 70), read: strings.Repeat("0123456789", 60)},
+		"characters, not bytes": {
+			text: strings.Repeat("é", 700),
+			read: strings.Repeat("é", 600),
+		},
+		"a character of several bytes at the cut, whole": {
+			text: strings.Repeat("a", 599) + "日本語",
+			read: strings.Repeat("a", 599) + "日",
+		},
+		"the white space at the cut, left out": {
+			text: strings.Repeat("word ", 200),
+			read: strings.TrimSuffix(strings.Repeat("word ", 120), " "),
+		},
+		"the white space around, left out": {
+			text: "\n  Prefers small commits with a clear why.\n",
+			read: "Prefers small commits with a clear why.",
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			hit := hits[1]
+			hit.Text = c.text
+			strong := answering(`{"picks": []}`)
+			w := newWorld(t, answering(queries), strong, finding(t, hit))
+			m := turn(3, "pourquoi le commit est refusé ?")
+
+			w.start(t, person, m)
+			recall.Settle(w.recalls)
+
+			require.Len(t, strong.Requests(), 1)
+			candidates, ok := promptOf(t, strong.Requests()[0])["candidates"].([]any)
+			require.True(t, ok)
+			require.Len(t, candidates, 1)
+			read, ok := candidates[0].(map[string]any)["text"].(string)
+			require.True(t, ok)
+			assert.Equal(t, c.read, read)
+			assert.True(t, utf8.ValidString(read), "never a sequence cut in two")
+		})
+	}
 }
 
 func TestARecallWithNothingToFindIsEmpty(t *testing.T) {
