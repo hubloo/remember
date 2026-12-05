@@ -94,8 +94,9 @@ network:
 - **The network**: `off` listens on the Unix socket alone, for the server's own account; `mtls`
   serves the machines over TLS 1.3, each presenting a self-signed certificate of its own key, the
   key it registered at pairing; `cloudflare` serves plain HTTP on the loopback for `cloudflared`,
-  each request signed by the key of its machine. `public_url` is the https address the machines
-  reach, which a pairing code carries: `mtls` and `cloudflare` refuse to start without it.
+  each request signed by the key of its machine: there, an address without a host means
+  `127.0.0.1`, and a host off the loopback is refused. `public_url` is the https address the
+  machines reach, which a pairing code carries: `mtls` and `cloudflare` refuse to start without it.
 - The recall is measured with Haiku for `fast` and Sonnet for `strong`: another model works, its
   quality unmeasured.
 

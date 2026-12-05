@@ -151,7 +151,7 @@ func TestLoadServerKeepsTheDefaultsTheFileLeavesOut(t *testing.T) {
 		Strong: config.Role{Provider: "claude", Model: "claude-sonnet-4-5"},
 	}, cfg.Models)
 	assert.Equal(t, config.Embedding{Provider: "local", Model: "bge-m3"}, cfg.Embedding)
-	assert.Equal(t, config.Network{Mode: config.NetworkCloudflare, Address: ":7444", PublicURL: "https://memory.example.com"}, cfg.Network)
+	assert.Equal(t, config.Network{Mode: config.NetworkCloudflare, Address: "127.0.0.1:7444", PublicURL: "https://memory.example.com"}, cfg.Network)
 }
 
 func TestAProviderOfTheFileReplacesTheDefaultOfItsName(t *testing.T) {
@@ -199,7 +199,42 @@ func TestLoadServerTakesTheEnvironmentOverTheDefaults(t *testing.T) {
 	cfg, err := config.LoadServer()
 
 	require.NoError(t, err)
-	assert.Equal(t, config.Network{Mode: config.NetworkCloudflare, Address: ":7444", PublicURL: "https://memory.example.com"}, cfg.Network)
+	assert.Equal(t, config.Network{Mode: config.NetworkCloudflare, Address: "127.0.0.1:7444", PublicURL: "https://memory.example.com"}, cfg.Network)
+}
+
+func TestLoadServerServesCloudflareOnTheLoopbackAlone(t *testing.T) {
+	for address, want := range map[string]string{
+		":7500":           "127.0.0.1:7500",
+		"127.0.0.2:7500":  "127.0.0.2:7500",
+		"[::1]:7500":      "[::1]:7500",
+		"localhost:7500":  "localhost:7500",
+		"127.0.0.1:65535": "127.0.0.1:65535",
+	} {
+		serverHome(t, "network:\n  mode: cloudflare\n  public_url: https://memory.example.com\n")
+		t.Setenv("REMEMBER_ADDRESS", address)
+
+		cfg, err := config.LoadServer()
+
+		require.NoError(t, err, address)
+		assert.Equal(t, want, cfg.Network.Address, address)
+	}
+	for _, address := range []string{"0.0.0.0:7444", "[::]:7444", "192.168.1.2:7444", "memory.example.com:7444"} {
+		serverHome(t, "network:\n  mode: cloudflare\n  public_url: https://memory.example.com\n")
+		t.Setenv("REMEMBER_ADDRESS", address)
+
+		_, err := config.LoadServer()
+
+		require.ErrorIs(t, err, config.ErrInvalidNetwork, address)
+	}
+}
+
+func TestLoadServerKeepsAnAddressWithoutAHostOutsideCloudflare(t *testing.T) {
+	serverHome(t, "network:\n  mode: mtls\n  public_url: https://memory.example.com\n")
+
+	cfg, err := config.LoadServer()
+
+	require.NoError(t, err)
+	assert.Equal(t, ":7444", cfg.Network.Address)
 }
 
 func TestLoadServerRefusesAnUnknownKeyWithItsLine(t *testing.T) {
