@@ -37,8 +37,8 @@ func redactKeyTails(text string) string {
 	var b strings.Builder
 	last := 0
 	for _, m := range matches {
-		start := keyStart(text, lineStart(text, m[0]))
-		if start >= lineStart(text, m[0]) || start < last {
+		start := keyStart(text, keyLineStart(text, m[0]))
+		if start >= keyLineStart(text, m[0]) || start < last {
 			continue
 		}
 		b.WriteString(text[last:start])
@@ -53,7 +53,8 @@ func redactKeyTails(text string) string {
 }
 
 // keyStart returns where the lines of a key that end at the line starting at end start, going
-// back line by line while they read as lines of a key.
+// back line by line while they read as lines of a key: the lines of a text, or the strings of a
+// list that each hold a line, as the source of a notebook does.
 func keyStart(text string, end int) int {
 	start := end
 	for {
@@ -61,7 +62,7 @@ func keyStart(text string, end int) int {
 		if !ok {
 			return start
 		}
-		from := lineStart(text, lineEnd)
+		from := keyLineStart(text, lineEnd)
 		line := text[from:lineEnd]
 		m := pemLine.FindStringSubmatchIndex(line)
 		if m == nil {
@@ -104,8 +105,35 @@ func lineCut(text string, start int) bool {
 	return start > 0 && text[start-1] != '\n' && (start < 2 || text[start-2:start] != `\n`)
 }
 
+// keyLineStart returns where the line of a key that holds pos starts: as lineStart does, or after
+// the quote that opens it when it is an item of a list of strings.
+func keyLineStart(text string, pos int) int {
+	start := lineStart(text, pos)
+	if q := strings.LastIndexByte(text[start:pos], '"'); q >= 0 && itemOpens(text, start+q) {
+		return start + q + 1
+	}
+	return start
+}
+
+// itemOpens reports whether the quote at q opens an item of a list: a comma or a bracket comes
+// before it, past blanks and newlines.
+func itemOpens(text string, q int) bool {
+	i := blanksBefore(text, q)
+	return i > 0 && (text[i-1] == ',' || text[i-1] == '[')
+}
+
+// blanksBefore returns where the blanks and the newlines that end text[:pos] start.
+func blanksBefore(text string, pos int) int {
+	for pos > 0 && strings.IndexByte(" \t\r\n", text[pos-1]) >= 0 {
+		pos--
+	}
+	return pos
+}
+
 // separatorBefore returns where the line before the one starting at pos ends, before the newline,
-// or its escape, that separates them, a carriage return included; false when pos starts the text.
+// or its escape, that separates them, a carriage return included, or before the quotes and the
+// comma between two strings of a list and the escaped newline that ends the first; false when pos
+// starts the text, or a string that follows none.
 func separatorBefore(text string, pos int) (int, bool) {
 	switch {
 	case pos > 0 && text[pos-1] == '\n':
@@ -120,6 +148,23 @@ func separatorBefore(text string, pos int) (int, bool) {
 			pos -= 2
 		}
 		return pos, true
+	case pos > 0 && text[pos-1] == '"':
+		i := blanksBefore(text, pos-1)
+		if i == 0 || text[i-1] != ',' {
+			return 0, false
+		}
+		i = blanksBefore(text, i-1)
+		if i < 2 || text[i-1] != '"' || text[i-2] == '\\' {
+			return 0, false
+		}
+		end := i - 1
+		if strings.HasSuffix(text[:end], `\n`) {
+			end -= 2
+			if strings.HasSuffix(text[:end], `\r`) {
+				end -= 2
+			}
+		}
+		return end, true
 	}
 	return 0, false
 }

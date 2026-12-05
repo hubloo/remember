@@ -420,6 +420,11 @@ func TestRedactPrivateKeysCutIndentedOrEncoded(t *testing.T) {
 		{"a key whose start was cut", "[... 812 bytes cut ...]\n" + second + "\n" + last + "\n" + end, second},
 		{"the end of a key inside a json string", `{"private_key": "` + first + `\n` + last + `\n` + end + `\n"}`, first},
 		{"a key in base64", "users:\n- name: admin\n  user:\n    client-key-data: " + base64.StdEncoding.EncodeToString([]byte(rsaKey)), base64.StdEncoding.EncodeToString([]byte(rsaKey))},
+		{
+			"the end of a key in the source of a notebook",
+			"   \"source\": [\n    \"" + first + "\\n\",\n    \"" + last + "\\n\",\n    \"" + end + "\\n\"\n   ]", first,
+		},
+		{"the end of a key in a list of lines", `"source": ["` + first + `\n", "` + last + `\n", "` + end + `\n"]`, first},
 	})
 	runRedacts(t, []redacts{
 		{
