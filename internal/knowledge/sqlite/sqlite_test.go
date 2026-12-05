@@ -6,6 +6,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/hubloo/remember/internal/database/sqlite/sqlitetest"
+	jobssqlite "github.com/hubloo/remember/internal/jobs/sqlite"
 	"github.com/hubloo/remember/internal/knowledge/knowledgetest"
 	"github.com/hubloo/remember/internal/knowledge/sqlite"
 	storesqlite "github.com/hubloo/remember/internal/store/sqlite"
@@ -16,13 +17,19 @@ func subject(t *testing.T) knowledgetest.Subject {
 	t.Helper()
 	db := sqlitetest.Open(t)
 	return knowledgetest.Subject{
-		Store: storesqlite.New(db, zerolog.Nop()),
-		Facts: sqlite.Facts,
-		Owner: sqlitetest.AddPerson(t, db, "owner"),
-		Other: sqlitetest.AddPerson(t, db, "other"),
+		Store:  storesqlite.New(db, zerolog.Nop()),
+		Facts:  sqlite.Facts,
+		Drafts: sqlite.Drafts,
+		Ledger: jobssqlite.NewLedger(db),
+		Owner:  sqlitetest.AddPerson(t, db, "owner"),
+		Other:  sqlitetest.AddPerson(t, db, "other"),
 	}
 }
 
 func TestTheFactsPassTheirContract(t *testing.T) {
 	knowledgetest.RunFacts(t, subject)
+}
+
+func TestTheDraftsPassTheirContract(t *testing.T) {
+	knowledgetest.RunDrafts(t, subject)
 }
