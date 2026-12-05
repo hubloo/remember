@@ -5,6 +5,7 @@ import (
 
 	"github.com/rs/zerolog"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // Registry finds the code of the errors of the routes.
@@ -37,3 +38,14 @@ func WriteError(w http.ResponseWriter, r *http.Request, code Code, message strin
 
 // Decode reads the body of r into msg, limit bytes at most.
 var Decode = decode
+
+// SetField sets the field name of msg to values, as a path or a query does.
+func SetField(msg protoreflect.Message, name string, values []string) error {
+	return setField(msg, name, values)
+}
+
+// ErrUnknownField is returned by SetField for a name that is no field.
+var ErrUnknownField = errUnknownField
+
+// ReadQuery sets the fields of msg a query names.
+var ReadQuery = readQuery
