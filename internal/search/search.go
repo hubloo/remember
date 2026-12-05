@@ -278,8 +278,10 @@ type Unembedded struct {
 // Vectors keeps the vectors of the documents, outside units of work: the little-endian float32
 // values of each, with the name of the model that made it.
 type Vectors interface {
-	// Waiting returns the people who have documents without a vector of model, limit at most:
-	// the one read across people, which returns their ids alone.
+	// Waiting returns the people who have documents without a vector of model, those whose
+	// documents waited the longest first, limit at most: the one read across people, which
+	// returns their ids alone. It leaves out the people the runner of the work in the background
+	// set aside (EmbedWorkName).
 	Waiting(ctx context.Context, model string, limit int) ([]int64, error)
 	// Unembedded returns the documents of the person without a vector of model, the oldest
 	// first, limit at most.
