@@ -71,11 +71,11 @@ func NewLimiter(size int, waited func(Priority)) *limiter {
 	return l
 }
 
-// Acquire takes a place, waiting for one until ctx ends.
-func (l *limiter) Acquire(ctx context.Context) error { return l.acquire(ctx) }
+// Acquire takes a place for a call with the priority of ctx, waiting for one until ctx ends.
+func (l *limiter) Acquire(ctx context.Context) error { return l.acquire(ctx, PriorityOf(ctx)) }
 
-// Release gives back a place.
-func (l *limiter) Release() { l.release() }
+// Release gives back the place of a call of priority p.
+func (l *limiter) Release(p Priority) { l.release(p) }
 
 // BoundWatched returns Bound(registry, limits), which tells waited each call that begins to wait
 // for the model of its role.

@@ -29,7 +29,9 @@ var BoundModels = fx.Decorate(func(r model.Registry) model.Registry { return Bou
 // Bound returns registry, whose model of each role runs at most as many calls at once as limits
 // says, a limit below one taking its default. The other calls wait, the greatest priority of their
 // context first (WithPriority), then in the order they came; a call whose context ends while it
-// waits leaves the queue.
+// waits leaves the queue. The calls of the work in the background hold all the places of a model
+// but one, which the calls an agent waits for, the recall and remember, keep: those never wait for
+// a call of the background to end. A model of one place keeps none.
 func Bound(registry model.Registry, limits Limits) model.Registry {
 	size := func(limit, fallback int) int {
 		if limit < 1 {
@@ -74,19 +76,23 @@ func (b *bounded) Complete(ctx context.Context, req model.Request) (model.Respon
 	if err := req.Validate(); err != nil {
 		return model.Response{}, err
 	}
-	if err := b.calls.acquire(ctx); err != nil {
+	p := PriorityOf(ctx)
+	if err := b.calls.acquire(ctx, p); err != nil {
 		return model.Response{}, err
 	}
-	defer b.calls.release()
+	defer b.calls.release(p)
 	return b.model.Complete(ctx, req)
 }
 
 // limiter lets a number of calls run at once; the others wait, the greatest priority first, then
-// in the order they came. A place frees only when a call ends and no call waits: while one waits,
-// the place passes to it.
+// in the order they came. The calls of the background hold all the places but one at most. A place
+// stays free only while no call that waits may take it: as it frees, it passes to the first that
+// may.
 type limiter struct {
 	mu   sync.Mutex
 	free int
+	// background is how many places the calls of the background hold, maxBackground at most.
+	background, maxBackground int
 	// waiting are the calls that wait, in the order they came.
 	waiting []*waiter
 	// waited, when set, is told each call that begins to wait: the tests read it.
@@ -100,21 +106,21 @@ type waiter struct {
 }
 
 func newLimiter(size int) *limiter {
-	return &limiter{free: size}
+	return &limiter{free: size, maxBackground: max(size-1, 1)}
 }
 
-// acquire takes a place, waiting for one until ctx ends.
-func (l *limiter) acquire(ctx context.Context) error {
+// acquire takes a place for a call of priority p, waiting for one until ctx ends.
+func (l *limiter) acquire(ctx context.Context, p Priority) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("wait for a call of the model: %w", err)
 	}
 	l.mu.Lock()
-	if l.free > 0 {
-		l.free--
+	if l.may(p) {
+		l.take(p)
 		l.mu.Unlock()
 		return nil
 	}
-	w := &waiter{priority: PriorityOf(ctx), turn: make(chan struct{})}
+	w := &waiter{priority: p, turn: make(chan struct{})}
 	l.waiting = append(l.waiting, w)
 	l.mu.Unlock()
 	if l.waited != nil {
@@ -130,7 +136,7 @@ func (l *limiter) acquire(ctx context.Context) error {
 	select {
 	case <-w.turn:
 		// The place came as the call gave up: it passes on.
-		l.handOver()
+		l.give(p)
 	default:
 		for i, other := range l.waiting {
 			if other == w {
@@ -142,27 +148,54 @@ func (l *limiter) acquire(ctx context.Context) error {
 	return fmt.Errorf("wait for a call of the model: %w", ctx.Err())
 }
 
-// release gives back the place of a call that ended.
-func (l *limiter) release() {
+// release gives back the place of a call of priority p that ended.
+func (l *limiter) release(p Priority) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.give(p)
+}
+
+// may tells whether a call of priority p may take a place now: one is free, and the call is one an
+// agent waits for or the background holds less than its share. l.mu is held.
+func (l *limiter) may(p Priority) bool {
+	return l.free > 0 && (p.interactive() || l.background < l.maxBackground)
+}
+
+// take gives a place to a call of priority p. l.mu is held.
+func (l *limiter) take(p Priority) {
+	l.free--
+	if !p.interactive() {
+		l.background++
+	}
+}
+
+// give frees the place of a call of priority p, and hands it over. l.mu is held.
+func (l *limiter) give(p Priority) {
+	l.free++
+	if !p.interactive() {
+		l.background--
+	}
 	l.handOver()
 }
 
-// handOver gives a place to the call that waits with the greatest priority, the first that came
-// among equals, or frees it when none waits. l.mu is held.
+// handOver gives the free places to the calls that wait, the greatest priority first, the first
+// that came among equals, while that call may take one. A call of the background that may not
+// waits for one of the background to end: the calls an agent waits for, greater, come first.
+// l.mu is held.
 func (l *limiter) handOver() {
-	if len(l.waiting) == 0 {
-		l.free++
-		return
-	}
-	first := 0
-	for i, w := range l.waiting {
-		if w.priority > l.waiting[first].priority {
-			first = i
+	for len(l.waiting) > 0 {
+		first := 0
+		for i, w := range l.waiting {
+			if w.priority > l.waiting[first].priority {
+				first = i
+			}
 		}
+		w := l.waiting[first]
+		if !l.may(w.priority) {
+			return
+		}
+		l.waiting = append(l.waiting[:first], l.waiting[first+1:]...)
+		l.take(w.priority)
+		close(w.turn)
 	}
-	w := l.waiting[first]
-	l.waiting = append(l.waiting[:first], l.waiting[first+1:]...)
-	close(w.turn)
 }
