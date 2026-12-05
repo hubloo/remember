@@ -62,6 +62,17 @@ type lane struct {
 	outages   int
 }
 
+// waiting returns how many items of l wait for their next try.
+func (l *lane) waiting() int {
+	n := 0
+	for _, a := range l.attempts {
+		if !a.SetAside() {
+			n++
+		}
+	}
+	return n
+}
+
 // ended is how the run of the item key ended.
 type ended struct {
 	key string
@@ -162,8 +173,8 @@ func (r *runner) step(ctx, runs context.Context, l *lane) time.Duration {
 		return pollEvery
 	}
 	// The items running or waiting for their next try come first, the oldest: asking for them too
-	// leaves room for free items ready.
-	limit := free + len(l.running) + len(l.attempts)
+	// leaves room for free items ready. The work leaves out the items set aside, however many.
+	limit := free + len(l.running) + l.waiting()
 	keys, err := l.work.Due(ctx, limit)
 	if err != nil {
 		if ctx.Err() == nil {

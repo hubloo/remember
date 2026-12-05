@@ -184,10 +184,11 @@ func TestARestartPicksUpWhereTheRunnerWas(t *testing.T) {
 	setAside := attempts("b", jobs.MaxAttempts, now)
 	setAside.SetAsideAt = now
 	ledger := newFakeLedger(attempts("a", 2, now.Add(5*time.Minute)), setAside)
-	w := newFakeWork("journal", "a", "b", "c")
+	// The work leaves out b, set aside.
+	w := newFakeWork("journal", "a", "c")
 	h := start(t, ledger, jobs.Register(w))
 
-	assert.Equal(t, 3, w.limit(t), "the items that failed come first")
+	assert.Equal(t, 2, w.limit(t), "the item waiting for its next try comes first, the one set aside is left out")
 	c := w.next(t)
 	assert.Equal(t, "c", c.key)
 	h.clock.idle(t)
@@ -201,6 +202,21 @@ func TestARestartPicksUpWhereTheRunnerWas(t *testing.T) {
 	assert.Equal(t, "a", w.next(t).key)
 }
 
+func TestTheRunnerAsksForNoPlaceForTheItemsSetAside(t *testing.T) {
+	now := newFakeClock().Now()
+	var seed []jobs.Attempts
+	for _, key := range []string{"x", "y", "z"} {
+		a := attempts(key, jobs.MaxAttempts, now)
+		a.SetAsideAt = now
+		seed = append(seed, a)
+	}
+	w := newFakeWork("journal", "a")
+	start(t, newFakeLedger(seed...), jobs.Register(w))
+
+	assert.Equal(t, 1, w.limit(t), "the work leaves them out")
+	assert.Equal(t, "a", w.next(t).key)
+}
+
 func TestTheRunnerForgetsTheAttemptsOfAnItemNoLongerReady(t *testing.T) {
 	now := newFakeClock().Now()
 	setAside := attempts("y", jobs.MaxAttempts, now)
@@ -209,7 +225,7 @@ func TestTheRunnerForgetsTheAttemptsOfAnItemNoLongerReady(t *testing.T) {
 	w := newFakeWork("journal", "a")
 	h := start(t, ledger, jobs.Register(w))
 
-	assert.Equal(t, 3, w.limit(t))
+	assert.Equal(t, 2, w.limit(t))
 	h.clock.idle(t)
 
 	assert.Equal(t, []jobs.Attempts{setAside}, ledger.all(), "the work no longer gives x, and leaves y out")
