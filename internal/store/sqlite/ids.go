@@ -1,5 +1,3 @@
-// Package sqlite runs the units of work of the server in transactions of its SQLite database, and
-// keeps there the one sequence of identifiers.
 package sqlite
 
 import (
