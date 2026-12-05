@@ -614,3 +614,92 @@ func TestAppendKeepsTheLimitOfAFileWhoseHeaderDoesNotRead(t *testing.T) {
 	assert.Equal(t, record(13), records[len(records)-1])
 	assert.NotContains(t, records, record(0))
 }
+
+// within runs do, and fails the test when it has not returned after a few seconds: a queue that
+// opened or read a FIFO would block on it for good.
+func within(t *testing.T, do func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		do()
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the queue blocked")
+	}
+}
+
+func TestTheQueueRefusesALinkInPlaceOfTheFileOfAQueue(t *testing.T) {
+	dir := queueDir(t)
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	target := filepath.Join(t.TempDir(), "elsewhere")
+	require.NoError(t, os.WriteFile(target, []byte("remember-queue 1 gen 0\n"), 0o600))
+	require.NoError(t, os.Symlink(target, filepath.Join(dir, session+".queue")))
+	q := queueIn(dir)
+
+	require.ErrorContains(t, q.Append(t.Context(), session, []byte("record")), "open the queue")
+	_, err := q.Pending(t.Context(), session)
+	require.ErrorContains(t, err, "read the queue")
+	assert.Empty(t, sessions(t, q))
+	data, err := os.ReadFile(target)
+	require.NoError(t, err)
+	assert.Equal(t, "remember-queue 1 gen 0\n", string(data))
+}
+
+func TestTheQueueRefusesAFIFOInPlaceOfTheFileOfAQueue(t *testing.T) {
+	dir := queueDir(t)
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	require.NoError(t, syscall.Mkfifo(filepath.Join(dir, session+".queue"), 0o600))
+	q := queueIn(dir)
+
+	within(t, func() {
+		require.ErrorContains(t, q.Append(t.Context(), session, []byte("record")), "open the queue")
+		_, err := q.Pending(t.Context(), session)
+		require.ErrorContains(t, err, "read the queue")
+		assert.Empty(t, sessions(t, q))
+	})
+}
+
+func TestTheQueueRefusesALinkOrAFIFOInPlaceOfTheLock(t *testing.T) {
+	for name, plant := range map[string]func(path string) error{
+		"a link": func(path string) error { return os.Symlink(filepath.Join(filepath.Dir(path), "..", "elsewhere"), path) },
+		"a fifo": func(path string) error { return syscall.Mkfifo(path, 0o600) },
+	} {
+		dir := queueDir(t)
+		require.NoError(t, os.MkdirAll(dir, 0o700))
+		require.NoError(t, plant(filepath.Join(dir, ".lock")))
+
+		within(t, func() {
+			require.ErrorContains(t, queueIn(dir).Append(t.Context(), session, []byte("record")), "open the lock", name)
+		})
+		_, err := os.Lstat(filepath.Join(dir, "..", "elsewhere"))
+		require.ErrorIs(t, err, fs.ErrNotExist, name)
+	}
+}
+
+func TestTheQueueRefusesALinkInPlaceOfTheFolder(t *testing.T) {
+	elsewhere := filepath.Join(t.TempDir(), "elsewhere")
+	require.NoError(t, os.Mkdir(elsewhere, 0o755))
+	dir := queueDir(t)
+	require.NoError(t, os.MkdirAll(filepath.Dir(dir), 0o700))
+	require.NoError(t, os.Symlink(elsewhere, dir))
+
+	q := queueIn(dir)
+
+	require.ErrorContains(t, q.Append(t.Context(), session, []byte("record")), "symbolic link")
+	_, err := q.Pending(t.Context(), session)
+	require.ErrorContains(t, err, "symbolic link")
+	_, err = q.Sessions(t.Context())
+	require.ErrorContains(t, err, "symbolic link")
+	require.ErrorContains(t, q.Confirm(t.Context(), capture.Batch{
+		Session: session, Records: [][]byte{[]byte("record")}, Positions: []int64{1},
+	}, 1), "symbolic link")
+	info, err := os.Stat(elsewhere)
+	require.NoError(t, err)
+	assert.Equal(t, fs.FileMode(0o755), info.Mode().Perm())
+	entries, err := os.ReadDir(elsewhere)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
+}

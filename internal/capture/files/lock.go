@@ -19,7 +19,7 @@ const lockRetry = 2 * time.Millisecond
 // kernel's, so a process that dies releases it. It is tried without blocking, and tried again
 // until ctx ends: a process blocked in the kernel would not hear its context.
 func (f *files) lock(ctx context.Context) (func(), error) {
-	file, err := os.OpenFile(filepath.Join(f.dir, lockName), os.O_CREATE|os.O_RDWR, 0o600) //nolint:gosec // the lock of the folder
+	file, err := openRegular(filepath.Join(f.dir, lockName), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("open the lock of the queues: %w", err)
 	}
@@ -48,10 +48,15 @@ func (f *files) lock(ctx context.Context) (func(), error) {
 }
 
 // lockIfAny holds the lock of the folder as lock does, or returns nil when there is no folder, and
-// so no queue, rather than make it.
+// so no queue, rather than make it. It refuses a symbolic link in place of the folder, as makeDir
+// does.
 func (f *files) lockIfAny(ctx context.Context) (func(), error) {
-	if _, err := os.Stat(f.dir); errors.Is(err, fs.ErrNotExist) {
+	info, err := os.Lstat(f.dir)
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
+	}
+	if err == nil && info.Mode()&fs.ModeSymlink != 0 {
+		return nil, fmt.Errorf("open the folder of the queues: %w", errLink)
 	}
 	return f.lock(ctx)
 }

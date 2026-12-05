@@ -62,7 +62,7 @@ func (f *files) Sessions(ctx context.Context) ([]string, error) {
 
 // hasRecord reports whether the file of session holds a record, reading it only up to the first.
 func (f *files) hasRecord(session string) (bool, error) {
-	file, err := os.Open(f.path(session))
+	file, err := openRegular(f.path(session), os.O_RDONLY, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}

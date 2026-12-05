@@ -36,10 +36,15 @@ type record struct {
 
 // read reads the queue of session, empty when it has no file.
 func (f *files) read(session string) (queue, error) {
-	data, err := os.ReadFile(f.path(session))
+	file, err := openRegular(f.path(session), os.O_RDONLY, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return queue{}, nil
 	}
+	if err != nil {
+		return queue{}, fmt.Errorf("read the queue of %s: %w", session, err)
+	}
+	defer func() { _ = file.Close() }()
+	data, err := io.ReadAll(file)
 	if err != nil {
 		return queue{}, fmt.Errorf("read the queue of %s: %w", session, err)
 	}

@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/rs/zerolog"
 
@@ -70,7 +71,7 @@ func (f *files) Append(ctx context.Context, session string, record []byte) error
 	}
 	defer unlock()
 	path := f.path(session)
-	file, err := os.OpenFile(path, os.O_RDWR|os.O_APPEND, 0) //nolint:gosec // a file of the folder, named after a checked id
+	file, err := openRegular(path, os.O_RDWR|os.O_APPEND, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return f.write(path, header(rand.Text(), 0), [][]byte{l})
 	}
@@ -198,23 +199,68 @@ func (f *files) path(session string) string {
 	return filepath.Join(f.dir, session+suffix)
 }
 
+// errLink refuses a symbolic link where the queue keeps its folder or one of its files: the
+// records would go where it points, a file or a folder the queue does not own.
+var errLink = errors.New("a symbolic link")
+
+// errNotRegular refuses what is no regular file where the queue keeps one: a FIFO would block the
+// hook that reads it.
+var errNotRegular = errors.New("not a regular file")
+
 // makeDir makes the folder for its owner alone, or keeps the one there to its owner, and syncs the
 // parent of a folder it makes so that the folder of a first record survives a crash as much as
-// the record.
+// the record. It refuses a symbolic link in place of the folder, rather than change the rights of
+// the folder it points to and write the records there.
 func (f *files) makeDir() error {
-	if info, err := os.Stat(f.dir); err == nil {
-		if info.Mode().Perm() == 0o700 {
-			return nil
-		}
-		if err := os.Chmod(f.dir, 0o700); err != nil { //nolint:gosec // a folder needs its execute bit
-			return fmt.Errorf("keep the folder of the queues to its owner: %w", err)
-		}
-		return nil
+	dir, err := os.OpenFile(f.dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+	if err == nil {
+		defer func() { _ = dir.Close() }()
+		return keepToOwner(dir)
+	}
+	if info, err := os.Lstat(f.dir); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+		return fmt.Errorf("keep the folder of the queues to its owner: %w", errLink)
 	}
 	if err := os.MkdirAll(f.dir, 0o700); err != nil {
 		return fmt.Errorf("make the folder of the queues: %w", err)
 	}
 	return syncDir(filepath.Dir(f.dir))
+}
+
+// keepToOwner gives the folder dir, open, to its owner alone, through its descriptor: a link put
+// in place of its name meanwhile is not followed.
+func keepToOwner(dir *os.File) error {
+	info, err := dir.Stat()
+	if err != nil {
+		return fmt.Errorf("keep the folder of the queues to its owner: %w", err)
+	}
+	if info.Mode().Perm() == 0o700 {
+		return nil
+	}
+	if err := dir.Chmod(0o700); err != nil {
+		return fmt.Errorf("keep the folder of the queues to its owner: %w", err)
+	}
+	return nil
+}
+
+// openRegular opens the file at path with flag, without following a symbolic link (errLink) and
+// without blocking on a FIFO, and refuses what is no regular file (errNotRegular).
+func openRegular(path string, flag int, perm fs.FileMode) (*os.File, error) {
+	file, err := os.OpenFile(path, flag|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, perm) //nolint:gosec // a file of the folder of the queues
+	if errors.Is(err, syscall.ELOOP) {
+		err = errLink
+	}
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", filepath.Base(path), err)
+	}
+	info, err := file.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = errNotRegular
+	}
+	if err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("open %s: %w", filepath.Base(path), err)
+	}
+	return file, nil
 }
 
 // write writes a whole file at path, its header then its lines, each ended by a newline, through a
