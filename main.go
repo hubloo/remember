@@ -3,11 +3,13 @@
 // account. On a machine where one codes, `remember join` pairs it with a server, `remember setup`
 // plugs Remember into a coding agent, `remember plug` prints what a program that starts the
 // sessions of an agent itself gives each one in place of setup, `remember status` tells whether
-// the server answers, `remember hook <moment>` is what the agent runs at each moment of a session,
-// `remember mcp` serves the tools of the memory to a session of the agent, and `remember search`,
-// `remember get`, `remember remember` and `remember forget` read and write the memory from the
-// shell as the agent does. `remember doctor` says what is wrong with Remember on this machine, and
-// how to fix it, and `remember version` prints its version, its commit and the Go that built it.
+// the server answers, `remember credentials` gives the server the credentials the calls of a model
+// for your work run with, `remember hook <moment>` is what the agent runs at each moment of a
+// session, `remember mcp` serves the tools of the memory to a session of the agent, and
+// `remember search`, `remember get`, `remember remember` and `remember forget` read and write the
+// memory from the shell as the agent does. `remember doctor` says what is wrong with Remember on
+// this machine, and how to fix it, and `remember version` prints its version, its commit and the
+// Go that built it.
 package main
 
 import (
