@@ -39,8 +39,13 @@
 | `REMEMBER_NETWORK`    | the `network.mode` of the file, `off` without one       |
 | `REMEMBER_ADDRESS`    | the `network.address` of the file, `:7444` without one  |
 | `REMEMBER_PUBLIC_URL` | the `network.public_url` of the file, empty without one |
-| `REMEMBER_INTERNAL`   | unset; `1` in the claude of a model, whose hooks exit   |
+| `REMEMBER_INTERNAL`   | unset; `1` switches Remember off in a session           |
 | `CLAUDE_CONFIG_DIR`   | `~/.claude`: settings of Claude Code, for setup, plug   |
+
+`REMEMBER_INTERNAL=1` switches Remember off in a session: its hooks and `remember mcp` exit at once,
+before they read the home folder, and the MCP server serves no tool. The server sets it in the
+claude of a model (below); a host that cannot give a session a home of its own sets it in that
+session (the plug of a host, below).
 
 ## The home folder
 
@@ -217,9 +222,10 @@ A program that starts the sessions of an agent itself, such as an app that drive
 Remember into each session in place of `remember setup`, without writing the settings of the user,
 for the person whose home folder `REMEMBER_HOME` names: each person has their own home, and joins
 their own server into it (`REMEMBER_HOME=<home> remember join`). The home may be of any length: a
-home paired over the network never opens the socket of the server (the home folder, above). The
-program runs two commands with that home in their environment, and reads the JSON they print on
-their standard output, whose names and codes never change.
+home paired over the network never opens the socket of the server (the home folder, above). A
+session the program cannot give a home of its own gets `REMEMBER_INTERNAL=1` instead, which
+switches Remember off in it. The program runs two commands with that home in their environment,
+and reads the JSON they print on their standard output, whose names and codes never change.
 
 `remember status --json` prints one object, and exits 0 whatever the server answers: only a problem
 of the machine fails it, as it fails `remember status` (`INVALID_HOME`, `PAIRING_EXPOSED`,
