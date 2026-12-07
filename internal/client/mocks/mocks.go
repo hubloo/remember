@@ -455,6 +455,74 @@ func (_c *Client_GetVersion_Call) RunAndReturn(run func(ctx context.Context, req
 	return _c
 }
 
+// ListCredentials provides a mock function for the type Client
+func (_mock *Client) ListCredentials(ctx context.Context, req *rememberv1.ListCredentialsRequest) (*rememberv1.ListCredentialsResponse, error) {
+	ret := _mock.Called(ctx, req)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListCredentials")
+	}
+
+	var r0 *rememberv1.ListCredentialsResponse
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *rememberv1.ListCredentialsRequest) (*rememberv1.ListCredentialsResponse, error)); ok {
+		return returnFunc(ctx, req)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *rememberv1.ListCredentialsRequest) *rememberv1.ListCredentialsResponse); ok {
+		r0 = returnFunc(ctx, req)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*rememberv1.ListCredentialsResponse)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *rememberv1.ListCredentialsRequest) error); ok {
+		r1 = returnFunc(ctx, req)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Client_ListCredentials_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListCredentials'
+type Client_ListCredentials_Call struct {
+	*mock.Call
+}
+
+// ListCredentials is a helper method to define mock.On call
+//   - ctx context.Context
+//   - req *rememberv1.ListCredentialsRequest
+func (_e *Client_Expecter) ListCredentials(ctx any, req any) *Client_ListCredentials_Call {
+	return &Client_ListCredentials_Call{Call: _e.mock.On("ListCredentials", ctx, req)}
+}
+
+func (_c *Client_ListCredentials_Call) Run(run func(ctx context.Context, req *rememberv1.ListCredentialsRequest)) *Client_ListCredentials_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *rememberv1.ListCredentialsRequest
+		if args[1] != nil {
+			arg1 = args[1].(*rememberv1.ListCredentialsRequest)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *Client_ListCredentials_Call) Return(listCredentialsResponse *rememberv1.ListCredentialsResponse, err error) *Client_ListCredentials_Call {
+	_c.Call.Return(listCredentialsResponse, err)
+	return _c
+}
+
+func (_c *Client_ListCredentials_Call) RunAndReturn(run func(ctx context.Context, req *rememberv1.ListCredentialsRequest) (*rememberv1.ListCredentialsResponse, error)) *Client_ListCredentials_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ListProjects provides a mock function for the type Client
 func (_mock *Client) ListProjects(ctx context.Context, req *rememberv1.ListProjectsRequest) (*rememberv1.ListProjectsResponse, error) {
 	ret := _mock.Called(ctx, req)
@@ -591,6 +659,74 @@ func (_c *Client_Remember_Call) RunAndReturn(run func(ctx context.Context, req *
 	return _c
 }
 
+// RemoveCredentials provides a mock function for the type Client
+func (_mock *Client) RemoveCredentials(ctx context.Context, req *rememberv1.RemoveCredentialsRequest) (*rememberv1.RemoveCredentialsResponse, error) {
+	ret := _mock.Called(ctx, req)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RemoveCredentials")
+	}
+
+	var r0 *rememberv1.RemoveCredentialsResponse
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *rememberv1.RemoveCredentialsRequest) (*rememberv1.RemoveCredentialsResponse, error)); ok {
+		return returnFunc(ctx, req)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *rememberv1.RemoveCredentialsRequest) *rememberv1.RemoveCredentialsResponse); ok {
+		r0 = returnFunc(ctx, req)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*rememberv1.RemoveCredentialsResponse)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *rememberv1.RemoveCredentialsRequest) error); ok {
+		r1 = returnFunc(ctx, req)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Client_RemoveCredentials_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RemoveCredentials'
+type Client_RemoveCredentials_Call struct {
+	*mock.Call
+}
+
+// RemoveCredentials is a helper method to define mock.On call
+//   - ctx context.Context
+//   - req *rememberv1.RemoveCredentialsRequest
+func (_e *Client_Expecter) RemoveCredentials(ctx any, req any) *Client_RemoveCredentials_Call {
+	return &Client_RemoveCredentials_Call{Call: _e.mock.On("RemoveCredentials", ctx, req)}
+}
+
+func (_c *Client_RemoveCredentials_Call) Run(run func(ctx context.Context, req *rememberv1.RemoveCredentialsRequest)) *Client_RemoveCredentials_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *rememberv1.RemoveCredentialsRequest
+		if args[1] != nil {
+			arg1 = args[1].(*rememberv1.RemoveCredentialsRequest)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *Client_RemoveCredentials_Call) Return(removeCredentialsResponse *rememberv1.RemoveCredentialsResponse, err error) *Client_RemoveCredentials_Call {
+	_c.Call.Return(removeCredentialsResponse, err)
+	return _c
+}
+
+func (_c *Client_RemoveCredentials_Call) RunAndReturn(run func(ctx context.Context, req *rememberv1.RemoveCredentialsRequest) (*rememberv1.RemoveCredentialsResponse, error)) *Client_RemoveCredentials_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Search provides a mock function for the type Client
 func (_mock *Client) Search(ctx context.Context, req *rememberv1.SearchRequest) (*rememberv1.SearchResponse, error) {
 	ret := _mock.Called(ctx, req)
@@ -655,6 +791,74 @@ func (_c *Client_Search_Call) Return(searchResponse *rememberv1.SearchResponse, 
 }
 
 func (_c *Client_Search_Call) RunAndReturn(run func(ctx context.Context, req *rememberv1.SearchRequest) (*rememberv1.SearchResponse, error)) *Client_Search_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// SetCredentials provides a mock function for the type Client
+func (_mock *Client) SetCredentials(ctx context.Context, req *rememberv1.SetCredentialsRequest) (*rememberv1.SetCredentialsResponse, error) {
+	ret := _mock.Called(ctx, req)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SetCredentials")
+	}
+
+	var r0 *rememberv1.SetCredentialsResponse
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *rememberv1.SetCredentialsRequest) (*rememberv1.SetCredentialsResponse, error)); ok {
+		return returnFunc(ctx, req)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *rememberv1.SetCredentialsRequest) *rememberv1.SetCredentialsResponse); ok {
+		r0 = returnFunc(ctx, req)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*rememberv1.SetCredentialsResponse)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *rememberv1.SetCredentialsRequest) error); ok {
+		r1 = returnFunc(ctx, req)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Client_SetCredentials_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SetCredentials'
+type Client_SetCredentials_Call struct {
+	*mock.Call
+}
+
+// SetCredentials is a helper method to define mock.On call
+//   - ctx context.Context
+//   - req *rememberv1.SetCredentialsRequest
+func (_e *Client_Expecter) SetCredentials(ctx any, req any) *Client_SetCredentials_Call {
+	return &Client_SetCredentials_Call{Call: _e.mock.On("SetCredentials", ctx, req)}
+}
+
+func (_c *Client_SetCredentials_Call) Run(run func(ctx context.Context, req *rememberv1.SetCredentialsRequest)) *Client_SetCredentials_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *rememberv1.SetCredentialsRequest
+		if args[1] != nil {
+			arg1 = args[1].(*rememberv1.SetCredentialsRequest)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *Client_SetCredentials_Call) Return(setCredentialsResponse *rememberv1.SetCredentialsResponse, err error) *Client_SetCredentials_Call {
+	_c.Call.Return(setCredentialsResponse, err)
+	return _c
+}
+
+func (_c *Client_SetCredentials_Call) RunAndReturn(run func(ctx context.Context, req *rememberv1.SetCredentialsRequest) (*rememberv1.SetCredentialsResponse, error)) *Client_SetCredentials_Call {
 	_c.Call.Return(run)
 	return _c
 }
