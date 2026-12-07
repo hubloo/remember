@@ -4,6 +4,7 @@ package memory
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -146,7 +147,9 @@ func (m *memory) get(ctx context.Context, id transport.Identity, req *rememberv1
 	return answer, nil
 }
 
-// remember keeps a fact the person asked to keep, said by the user.
+// remember keeps a fact the person asked to keep, said by the user. A replaces that names a record
+// of the person of another kind than a fact is not found, as one that names nothing, but its answer
+// names that kind.
 func (m *memory) remember(ctx context.Context, id transport.Identity, req *rememberv1.RememberRequest) (*rememberv1.RememberResponse, error) {
 	replaces, ok := convert.ID(req.GetReplaces())
 	if !ok {
@@ -155,6 +158,9 @@ func (m *memory) remember(ctx context.Context, id transport.Identity, req *remem
 	done, err := m.knowledge.Remember(ctx, id.Machine.PersonID, knowledge.Statement{
 		Project: convert.Project(req.GetProject()), Statement: req.GetStatement(), Why: req.GetWhy(), Replaces: replaces,
 	})
+	if notAFact, ok := errors.AsType[*knowledge.NotAFactError](err); ok {
+		return nil, &api.KindError{Kind: convert.Kinds.Wire(notAFact.Kind), Err: err}
+	}
 	if err != nil {
 		return nil, err
 	}

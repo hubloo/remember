@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/hubloo/remember/internal/transport"
+	rememberv1 "github.com/hubloo/remember/pkg/gen/remember/v1"
 )
 
 const (
@@ -232,15 +233,19 @@ func read(w http.ResponseWriter, r *http.Request, route Route, req protoreflect.
 }
 
 // fail answers err, which reading the request or serving it returned: with the code the domains,
-// or the API, gave its sentinel; nothing a caller that left would read; INTERNAL otherwise. A
-// problem of the server, INTERNAL or a code of its status, is logged with the route and the error,
-// which never holds what a session holds.
+// or the API, gave its sentinel, and the kind a KindError names; nothing a caller that left would
+// read; INTERNAL otherwise. A problem of the server, INTERNAL or a code of its status, is logged
+// with the route and the error, which never holds what a session holds.
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	if c, ok := s.errors.find(err); ok {
 		if c.Code.Status() >= http.StatusInternalServerError {
 			s.log.Error().Err(err).Str("method", r.Method).Str("route", r.Pattern).Msg("serve a request")
 		}
-		s.enc.error(w, r, c.Code, c.sentence(err))
+		answer := &rememberv1.Error{Code: string(c.Code), Message: c.sentence(err)}
+		if named, ok := errors.AsType[*KindError](err); ok {
+			answer.Kind = named.Kind
+		}
+		s.enc.message(w, r, c.Code.Status(), answer)
 		return
 	}
 	if errors.Is(err, context.Canceled) && r.Context().Err() != nil {
