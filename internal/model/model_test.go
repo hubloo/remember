@@ -23,6 +23,7 @@ func TestValidateAcceptsAFullRequest(t *testing.T) {
 		Schema:          json.RawMessage(` {"type":"object"}`),
 		Effort:          model.EffortHigh,
 		Timeout:         time.Second,
+		Person:          3,
 	}
 
 	require.NoError(t, req.Validate())
@@ -62,6 +63,7 @@ func TestValidateRefusesWhatCannotBeSent(t *testing.T) {
 		{"a schema that is not an object", model.Request{Prompt: "ping", Schema: json.RawMessage(`["type"]`)}, "schema"},
 		{"an empty schema", model.Request{Prompt: "ping", Schema: json.RawMessage{}}, "schema"},
 		{"an effort of another vocabulary", model.Request{Prompt: "ping", Effort: "xhigh"}, `the effort "xhigh" is none of low, medium, high`},
+		{"a negative person", model.Request{Prompt: "ping", Person: -1}, "the person is negative"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -83,12 +85,14 @@ func TestCallTimeoutDefaultsWithoutOne(t *testing.T) {
 
 func TestErrorsReadAsTheirCodes(t *testing.T) {
 	codes := map[error]string{
-		model.ErrInvalidRequest: "MODEL_INVALID_REQUEST",
-		model.ErrUnavailable:    "MODEL_UNAVAILABLE",
-		model.ErrFailed:         "MODEL_FAILED",
-		model.ErrTimeout:        "MODEL_TIMEOUT",
-		model.ErrRefused:        "MODEL_REFUSED",
-		model.ErrTruncated:      "MODEL_TRUNCATED",
+		model.ErrInvalidRequest:         "MODEL_INVALID_REQUEST",
+		model.ErrUnavailable:            "MODEL_UNAVAILABLE",
+		model.ErrFailed:                 "MODEL_FAILED",
+		model.ErrTimeout:                "MODEL_TIMEOUT",
+		model.ErrRefused:                "MODEL_REFUSED",
+		model.ErrTruncated:              "MODEL_TRUNCATED",
+		model.ErrCredentialsUnavailable: "MODEL_CREDENTIALS_UNAVAILABLE",
+		model.ErrCredentialsRefused:     "MODEL_CREDENTIALS_REFUSED",
 	}
 	for err, code := range codes {
 		assert.EqualError(t, err, code)

@@ -67,12 +67,22 @@ const DefaultTimeout = 2 * time.Minute
 var (
 	// ErrInvalidRequest is a request that cannot be sent; nothing reached the provider.
 	ErrInvalidRequest = errors.New("MODEL_INVALID_REQUEST")
-	// ErrUnavailable is a provider that cannot answer until someone acts on the server or the
-	// network comes back: its program is missing or too old, it is not logged in, it refuses the
-	// key, it does not know the model, its API cannot be reached (a connection refused, a name that
-	// does not resolve, a proxy that refuses, a certificate not trusted). The request is not at
-	// fault: the work that made it may wait and send it again.
+	// ErrUnavailable is a model that cannot answer any call until someone acts on the server: its
+	// program is missing or too old, or the credentials and keys it runs with cannot be read. The
+	// request is not at fault: the work that made it may wait and send it again.
 	ErrUnavailable = errors.New("MODEL_UNAVAILABLE")
+	// ErrCredentialsUnavailable is a provider that cannot answer with the credentials the request
+	// runs with until someone acts or the network comes back: those the person of the request gave,
+	// or the server's own for the work of no person or of a person who gave none. It refuses them
+	// (ErrCredentialsRefused), it does not know the model at their address, that address cannot be
+	// reached, or they failed so lately that they are not tried again yet. Other credentials never
+	// stand in for them, and the calls with other credentials go on: the work that runs with them
+	// alone may wait and send the request again. It is never ErrUnavailable.
+	ErrCredentialsUnavailable = errors.New("MODEL_CREDENTIALS_UNAVAILABLE")
+	// ErrCredentialsRefused is a provider that refused the credentials the request runs with, a key
+	// or an account, or refused them lately and is not asked with them again yet. It comes with
+	// ErrCredentialsUnavailable.
+	ErrCredentialsRefused = errors.New("MODEL_CREDENTIALS_REFUSED")
 	// ErrFailed is a call that failed in a way another try may not repeat: an error of the API, a
 	// busy provider, an answer that cannot be read or does not follow the schema.
 	ErrFailed = errors.New("MODEL_FAILED")
@@ -91,8 +101,8 @@ var (
 type Model interface {
 	// Complete sends req and returns the answer. It fails with ErrInvalidRequest, before sending
 	// anything, for a request Validate refuses; with ErrTimeout when the timeout of req passes; with
-	// the error of ctx when ctx ends first; otherwise with ErrUnavailable, ErrRefused, ErrTruncated,
-	// ErrPromptTooLong or ErrFailed.
+	// the error of ctx when ctx ends first; otherwise with ErrUnavailable,
+	// ErrCredentialsUnavailable, ErrRefused, ErrTruncated, ErrPromptTooLong or ErrFailed.
 	Complete(ctx context.Context, req Request) (Response, error)
 }
 
@@ -111,10 +121,14 @@ type Request struct {
 	Effort Effort
 	// Timeout bounds the call; zero is DefaultTimeout.
 	Timeout time.Duration
+	// Person is the person whose work the request does: it runs with the credentials that person
+	// gave the server for the agent of the provider when they gave some, and never with the
+	// server's own then. Zero is the work of no person, which runs with the server's own.
+	Person int64
 }
 
 // Validate returns ErrInvalidRequest when r cannot be sent: it has no prompt, a negative bound, a
-// schema that is not a JSON object, or an effort that is none of Efforts.
+// schema that is not a JSON object, an effort that is none of Efforts, or a negative person.
 func (r Request) Validate() error {
 	switch {
 	case r.Effort != "" && !slices.Contains(Efforts(), r.Effort):
@@ -127,6 +141,8 @@ func (r Request) Validate() error {
 		return fmt.Errorf("%w: the timeout is negative", ErrInvalidRequest)
 	case r.Schema != nil && !isObject(r.Schema):
 		return fmt.Errorf("%w: the schema is not a JSON object", ErrInvalidRequest)
+	case r.Person < 0:
+		return fmt.Errorf("%w: the person is negative", ErrInvalidRequest)
 	}
 	return nil
 }

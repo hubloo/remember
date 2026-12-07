@@ -22,12 +22,13 @@ import (
 	"github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/internal/model"
 	"github.com/hubloo/remember/internal/model/claudecode"
+	"github.com/hubloo/remember/internal/secret"
 	"github.com/hubloo/remember/internal/secret/mocks"
 	"github.com/hubloo/remember/internal/secret/secrettest"
 )
 
 func TestFactoryRunsTheTypeClaudeCode(t *testing.T) {
-	assert.Equal(t, "claude-code", claudecode.NewFactory(config.Home{Dir: t.TempDir()}, secrettest.NewFake(nil), zerolog.Nop()).Type())
+	assert.Equal(t, "claude-code", claudecode.NewFactory(config.Home{Dir: t.TempDir()}, secrettest.NewFake(nil), newPeople(), zerolog.Nop()).Type())
 }
 
 func TestNewRefusesAModelItCannotRun(t *testing.T) {
@@ -49,7 +50,7 @@ func TestNewRefusesAModelItCannotRun(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			spec := model.Spec{Provider: "claude", Model: tt.model, Settings: settingsOf(t, tt.settings), Effort: tt.effort}
 
-			_, err := claudecode.NewFactory(config.Home{Dir: t.TempDir()}, secrettest.NewFake(nil), zerolog.Nop()).New(spec)
+			_, err := claudecode.NewFactory(config.Home{Dir: t.TempDir()}, secrettest.NewFake(nil), newPeople(), zerolog.Nop()).New(spec)
 
 			require.ErrorIs(t, err, model.ErrInvalidConfig)
 			assert.Contains(t, err.Error(), tt.says)
@@ -427,7 +428,8 @@ func TestCompleteSendsAKeyInClearOnlyToThisMachine(t *testing.T) {
 				require.NoError(t, err)
 				return
 			}
-			require.ErrorIs(t, err, model.ErrUnavailable)
+			require.ErrorIs(t, err, model.ErrCredentialsUnavailable)
+			require.NotErrorIs(t, err, model.ErrUnavailable, "the work of the people with their own goes on")
 			assert.Contains(t, err.Error(), "give it an https base URL")
 			assert.False(t, f.ran(), "claude did not run")
 		})
@@ -476,8 +478,27 @@ func TestCompleteIsUnavailableWhenTheKeysFail(t *testing.T) {
 	assert.False(t, f.ran(), "claude did not run")
 }
 
+func TestCompleteHoldsTheWorkThatRunsWithAKeyOfTheProviderThatDoesNotOpen(t *testing.T) {
+	f := newFakeClaude(t)
+	f.succeed("pong", model.Usage{})
+	k := mocks.NewReader(t)
+	k.EXPECT().Key(mock.Anything, "claude").Return("", false, fmt.Errorf("open the key of claude: %w", secret.ErrUnsealable))
+	p := newPeople()
+	p.give(theirs(""))
+	m := newModelFor(t, f, haiku, k, p, serverEnv(t))
+
+	_, err := m.Complete(t.Context(), model.Request{Prompt: "ping"})
+
+	require.ErrorIs(t, err, model.ErrCredentialsUnavailable)
+	require.NotErrorIs(t, err, model.ErrUnavailable, "the work of the people with their own goes on")
+	assert.Contains(t, err.Error(), "does not open under the key of the server")
+	assert.False(t, f.ran(), "claude did not run")
+	_, err = m.Complete(t.Context(), model.Request{Prompt: "ping", Person: somebody})
+	require.NoError(t, err)
+}
+
 func TestCompleteIsUnavailableWithoutClaude(t *testing.T) {
-	factory := claudecode.NewFactoryWith(config.Home{Dir: t.TempDir()}, secrettest.NewFake(nil), zerolog.Nop(),
+	factory := claudecode.NewFactoryWith(config.Home{Dir: t.TempDir()}, secrettest.NewFake(nil), newPeople(), zerolog.Nop(),
 		func() (string, error) { return "", errors.New("not found") },
 		func() []string { return serverEnv(t) })
 	m, err := factory.New(haiku)
@@ -560,6 +581,7 @@ func TestCompleteEndsAtTheTimeoutOfTheRequest(t *testing.T) {
 		Complete(t.Context(), model.Request{Prompt: "ping", Timeout: 100 * time.Millisecond})
 
 	require.ErrorIs(t, err, model.ErrTimeout)
+	require.NotErrorIs(t, err, model.ErrCredentialsUnavailable, "the server's credentials are not held for a slow answer")
 	assert.Contains(t, err.Error(), "claude gave no answer within 100ms")
 }
 

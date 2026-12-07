@@ -278,7 +278,7 @@ func installed(t testing.TB, api *messages, a account) model.Model {
 	t.Helper()
 	r := setUp(t, api, a)
 	factory := claudecode.NewFactoryWith(config.Home{Dir: t.TempDir()},
-		secrettest.NewFake(map[string]string{"claude": "sk-ant-test-key"}), zerolog.Nop(),
+		secrettest.NewFake(map[string]string{"claude": "sk-ant-test-key"}), newPeople(), zerolog.Nop(),
 		func() (string, error) { return r.path, nil },
 		func() []string { return r.env })
 	// The fast model, as the registry makes it.
@@ -407,13 +407,14 @@ func TestInstalledClaudeAnswersTheValueThatFollowsTheSchema(t *testing.T) {
 	assert.JSONEq(t, schema, string(offered), "claude asks the model for the schema")
 }
 
-func TestInstalledClaudeIsUnavailableWhenTheAPIRefusesTheKey(t *testing.T) {
+func TestInstalledClaudeHoldsTheServersCredentialsWhenTheAPIRefusesTheKey(t *testing.T) {
 	api := &messages{status: http.StatusUnauthorized}
 	m := installed(t, api, newAccount(t))
 
 	_, err := m.Complete(t.Context(), model.Request{Prompt: "ping"})
 
-	require.ErrorIs(t, err, model.ErrUnavailable)
+	require.ErrorIs(t, err, model.ErrCredentialsRefused)
+	require.ErrorIs(t, err, model.ErrCredentialsUnavailable)
 }
 
 func TestInstalledClaudeTellsAPromptOverWhatTheModelReads(t *testing.T) {

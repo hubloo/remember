@@ -10,6 +10,7 @@ import (
 	"go.uber.org/fx/fxtest"
 
 	"github.com/hubloo/remember/internal/config"
+	"github.com/hubloo/remember/internal/credential"
 	"github.com/hubloo/remember/internal/model"
 	"github.com/hubloo/remember/internal/model/claudecode"
 	"github.com/hubloo/remember/internal/secret"
@@ -23,6 +24,7 @@ func TestModuleRunsTheRolesOfTheDefaultConfiguration(t *testing.T) {
 		claudecode.Module,
 		fx.Supply(zerolog.Nop()),
 		fx.Provide(func() secret.Reader { return secrettest.NewFake(nil) }),
+		fx.Provide(func() credential.Source { return newPeople() }),
 		fx.Supply(
 			config.Home{Dir: t.TempDir()},
 			config.Providers{"claude": {Type: claudecode.Type}},

@@ -22,6 +22,9 @@ import (
 	apirecap "github.com/hubloo/remember/internal/api/recap"
 	apiturn "github.com/hubloo/remember/internal/api/turn"
 	"github.com/hubloo/remember/internal/config"
+	"github.com/hubloo/remember/internal/credential"
+	credentialdns "github.com/hubloo/remember/internal/credential/dns"
+	credentialsqlite "github.com/hubloo/remember/internal/credential/sqlite"
 	"github.com/hubloo/remember/internal/database/sqlite"
 	"github.com/hubloo/remember/internal/download"
 	"github.com/hubloo/remember/internal/download/https"
@@ -86,6 +89,9 @@ func Modules(cfg config.Server, log zerolog.Logger) fx.Option {
 		sqlite.Module,
 		storesqlite.Module,
 		sealed.Module,
+		credential.Module,
+		credentialsqlite.Module,
+		credentialdns.Module,
 		person.Module,
 		personsqlite.Module,
 		records.Module,
