@@ -172,6 +172,15 @@ line): all they do is talk to the server, which a server far away takes seconds 
 new connection. Told so by `--async`, each of their calls takes up to 5 s, rather than the 300 ms of
 a recall and the second of an end that the agent waits for.
 
+The start of a session waits 3 s at most for the recap, well under the 10 s Claude Code gives it:
+over a new connection, a server on another continent answers after three round trips, those of TCP,
+of TLS and of the request, about a second in all at a quarter of a second each, and more on a slow
+network; half of it would leave such a machine on the recap it keeps about one start in three. Past
+it, the hook prints the recap the machine keeps (memory.md, the recap). The end of a turn, once the
+server answered the sending of its queue, asks for the recap of the project within the same 3 s, one
+request more on the connection the sending opened, and keeps it; the end of a session does the same
+within its own budget. A recap that fails leaves the one kept as it was, and never fails the hook.
+
 A message has two hooks, which Claude Code runs side by side. The one it waits for, `--local`, keeps
 the turn on the machine, and queues the turn before when the user interrupted it, without the
 server: it ends before the end of the turn can run, so that the queue keeps the turns in their
