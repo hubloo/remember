@@ -74,6 +74,34 @@ func TestAMachineIsRemovedOnce(t *testing.T) {
 	require.ErrorIs(t, f.people.RemoveMachine(t.Context(), laptop.Machine.ID+1), person.ErrMachineNotFound)
 }
 
+func TestRemovingAMachineForgetsTheCredentialsItGaveAndRunsTheWorkTheyHeld(t *testing.T) {
+	released := &releases{}
+	f := withOwner(t, newFixture(t, func(o *person.Options) { o.Releaser = released }))
+	laptop := joined(t, f, "", "laptop")
+	desktop := joined(t, f, "", "desktop")
+	for _, m := range []person.Machine{laptop.Machine, desktop.Machine} {
+		_, err := f.db.ExecContext(t.Context(), "INSERT INTO person_credentials (person_id, agent, machine_id, sealed, set_at) "+
+			"VALUES (?, ?, ?, x'00', 0)", m.PersonID, "agent-of-"+m.Name, m.ID)
+		require.NoError(t, err)
+	}
+
+	require.NoError(t, f.people.RemoveMachine(t.Context(), laptop.Machine.ID))
+
+	assert.Zero(t, f.count(t, "SELECT count(*) FROM person_credentials WHERE machine_id = ?", laptop.Machine.ID))
+	assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM person_credentials WHERE machine_id = ?", desktop.Machine.ID),
+		"another machine keeps those it gave")
+	assert.Equal(t, []int64{laptop.Machine.PersonID}, released.people)
+}
+
+// releases records the people whose work held the directory released.
+type releases struct {
+	people []int64
+}
+
+func (r *releases) ReleaseHeld(person int64) {
+	r.people = append(r.people, person)
+}
+
 func TestAMachineRemovedIsRefusedAtOnce(t *testing.T) {
 	f := withOwner(t, newFixture(t))
 	laptop := joined(t, f, "", "laptop")
