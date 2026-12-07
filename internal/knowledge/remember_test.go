@@ -2,6 +2,7 @@ package knowledge_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -132,18 +133,48 @@ func TestRememberReplacesTheFactItNamesWithoutAskingTheMerging(t *testing.T) {
 func TestRememberWritesNothingForAReplacesThatNamesNoFactOfThePerson(t *testing.T) {
 	h := newHarness(t)
 	theirs := h.addFact(h.other, projectFact("The tests run with make test."))
-	entry := h.addRecord(h.owner, "journal_entry", session, map[string]string{"line": "Ran the tests.", "why": ""})
+	theirThread := h.addRecord(h.other, store.KindThread, session, map[string]string{"subject": "Tests.", "text": "Speed them up."})
+	forgotten := h.addRecord(h.owner, store.KindThread, session, map[string]string{"subject": "Tests.", "text": "Speed them up."})
+	_, err := h.mem.Forget(t.Context(), h.owner, forgotten)
+	require.NoError(t, err)
 
-	for _, id := range []int64{theirs, entry, 999999} {
+	for _, id := range []int64{theirs, theirThread, forgotten, 999999} {
 		_, err := h.mem.Remember(t.Context(), h.owner, knowledge.Statement{
 			Project: goProject, Statement: "The tests run with colony test.", Replaces: id,
 		})
 		require.ErrorIs(t, err, knowledge.ErrFactNotFound, id)
+		_, notAFact := errors.AsType[*knowledge.NotAFactError](err)
+		assert.False(t, notAFact, "%d says nothing of what it names", id)
 	}
 
 	assert.Empty(t, h.model.asked())
 	assert.Empty(t, h.documentsOf(h.owner))
 	assert.Equal(t, records.StateActive, h.mustFact(h.other, theirs).State)
+}
+
+func TestRememberWritesNothingForAReplacesThatNamesARecordOfAnotherKind(t *testing.T) {
+	h := newHarness(t)
+	ids := map[store.Kind]int64{
+		store.KindJournalEntry:   h.addRecord(h.owner, store.KindJournalEntry, session, map[string]string{"line": "Ran the tests.", "why": ""}),
+		store.KindSessionSummary: h.addRecord(h.owner, store.KindSessionSummary, session, map[string]string{"text": "Ran the tests."}),
+		store.KindThread:         h.addRecord(h.owner, store.KindThread, session, map[string]string{"subject": "Tests.", "text": "Speed them up."}),
+	}
+
+	for kind, id := range ids {
+		_, err := h.mem.Remember(t.Context(), h.owner, knowledge.Statement{
+			Project: goProject, Statement: "The tests run with colony test.", Replaces: id,
+		})
+
+		require.ErrorIs(t, err, knowledge.ErrFactNotFound, kind)
+		notAFact, ok := errors.AsType[*knowledge.NotAFactError](err)
+		require.True(t, ok, kind)
+		assert.Equal(t, knowledge.NotAFactError{ID: id, Kind: kind}, *notAFact)
+		_, _, held := h.record(h.owner, id)
+		assert.True(t, held, kind)
+	}
+
+	assert.Empty(t, h.model.asked())
+	assert.Empty(t, h.documentsOf(h.owner))
 }
 
 func TestRememberRefusesToReplaceAFactReplacedAlready(t *testing.T) {
