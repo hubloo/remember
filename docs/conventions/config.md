@@ -117,6 +117,18 @@ in a file: the `apiKeyHelper` of `--settings` prints it from there, and claude s
 `X-Api-Key` and as a bearer token. Without a key, claude runs under the login and the credentials
 of the account, its settings included.
 
+A call for the work of a person who gave the server their own credentials (the credentials of the
+people, below) runs with those, whatever the provider holds:
+
+- `REMEMBER_MODEL_KEY` is the key of the person, which the `apiKeyHelper` prints, and the
+  credentials variables above are removed and emptied, as with a key of the provider.
+- `ANTHROPIC_BASE_URL` is the base URL of the person; without one, it is removed and emptied, so
+  that claude calls the API of Anthropic. The `base_url` of the provider goes with the key of the
+  server, and never applies.
+- `ANTHROPIC_CUSTOM_HEADERS` is removed and emptied: the headers of the server's environment or of
+  its account, which may prove the server to a gateway of its own, never reach an address a person
+  gives.
+
 ## The claude of the doctor
 
 `remember doctor` runs `claude --version` and `claude auth status --json` as the server runs
@@ -235,7 +247,9 @@ machine without ever making one. It waits 3 s for the server, or what `--timeout
 beside the question. A home without a pairing asks no server: its person has not joined one from
 this machine. A field that does not apply is left out. The texts of the server and of the pairing
 come without their control and format characters, the names and the versions cut past 64
-characters, the address of the server past 256.
+characters, the address of the server past 256. Once the server gives a version of the API this
+remember speaks, `remember status --json` asks it whose credentials the work of the person runs
+with, within the same deadline, as `remember status` does.
 
 ```json
 {
@@ -248,18 +262,21 @@ characters, the address of the server past 256.
   "server_version": "v0.4.0",
   "api": "v1",
   "queued": 0,
+  "credentials": { "claude-code": "own" },
   "problem": ""
 }
 ```
 
-| Field                   | What it says                                                                                          |
-| ----------------------- | ----------------------------------------------------------------------------------------------------- |
-| `version`               | the version of this remember                                                                          |
-| `paired`                | whether the home holds a pairing this remember reads; `server`, `person`, `machine` are what it holds |
-| `answers`               | whether the server gave its version within the deadline, asked only with a pairing                    |
-| `server_version`, `api` | that version, and the versions of the API it serves, as `Remember-Api-Versions` lists                 |
-| `queued`                | how many records the queues hold for the server, left out when not counted in time                    |
-| `problem`               | what keeps Remember from working for the person, empty for nothing                                    |
+| Field                   | What it says                                                                                                                                                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `version`               | the version of this remember                                                                                                                                                                                             |
+| `paired`                | whether the home holds a pairing this remember reads; `server`, `person`, `machine` are what it holds                                                                                                                    |
+| `answers`               | whether the server gave its version within the deadline, asked only with a pairing                                                                                                                                       |
+| `server_version`, `api` | that version, and the versions of the API it serves, as `Remember-Api-Versions` lists                                                                                                                                    |
+| `queued`                | how many records the queues hold for the server, left out when not counted in time                                                                                                                                       |
+| `credentials`           | per type of agent, `own` or `server`: whose credentials the calls of a model for the person run with; left out when the server does not tell, such as one that does not answer or is older than the credentials          |
+| `credentials_failure`   | per type of agent whose credentials of the person fail, the code of their last failure (`REFUSED`, `UNREACHABLE`, `MODEL_NOT_FOUND`, `TIMEOUT`, `UNSEALABLE`, `UNRESOLVED`, `BASE_URL_REFUSED`); left out when none fail |
+| `problem`               | what keeps Remember from working for the person, empty for nothing                                                                                                                                                       |
 
 - `NOT_PAIRED`: the home holds no pairing, or one this remember cannot read (`paired` is false
   then), or the machine of its pairing lost its key, or its server no longer knows the machine,
@@ -269,6 +286,12 @@ characters, the address of the server past 256.
   until it answers.
 - `INCOMPATIBLE`: the server serves no version of the API this remember speaks, or the pairing
   reaches it in a mode this remember does not speak (`UNSUPPORTED_MODE`): update the older one.
+- `CREDENTIALS_REFUSED`: the provider refused the credentials the person gave the server, at its
+  last call with them; their work waits until they work again, or the person gives them again, or
+  others (`remember credentials set`). Any problem above comes first.
+- `CREDENTIALS_FAILING`: the credentials the person gave the server failed otherwise at its last
+  call with them, the code of the failure in `credentials_failure`; their work waits alike. A
+  refusal comes first, and any problem above.
 
 `remember plug <agent> --json` prints what the program gives one session of the agent, and writes no
 file. An agent Remember does not know is refused with the known ones, as setup refuses it; Claude
@@ -420,6 +443,86 @@ for its provider (`MODEL_UNAVAILABLE`), since the key would travel in clear.
   letters, digits, `-` and `_`, a letter or a digit first, 64 at most (`INVALID_PROVIDER`). A key
   is read without the white space around it, and is text of 4096 bytes at most with no white space
   nor control character in it (`INVALID_KEY`); an empty input is refused (`EMPTY_KEY`).
+
+## The credentials of the people
+
+Each person may give the server their own credentials for the calls of a model it makes for their
+work, so that the owner of the server does not pay for the work of the others: an API key of Claude
+Code and, should their key be for a gateway, its base URL. The calls of a model for their work then
+run with those (the variables of a model call, above), never with the server's own.
+
+- `remember credentials set claude-code [--base-url <url>]` reads the key on its input, never as an
+  argument: one line, not shown, from a terminal; the whole input otherwise. An empty input is
+  refused (`EMPTY_KEY`), saying how to give a key. `--json` prints `{"changed": true}` or
+  `{"changed": false}`: credentials the same as those kept, given from the same machine, write
+  nothing but forget their failures, and let the work they held run at once.
+  `remember credentials remove claude-code` forgets them, and the work of the person runs with the
+  server's own again. `remember credentials` lists, per type of agent, whose credentials the work
+  runs with, since when, the host of their base URL, never the key, and when and why they last
+  failed. Each honours `REMEMBER_HOME`.
+- The server seals them with the key of the server (AES-256-GCM), bound to the person and the type
+  of the agent, in the table `person_credentials` of its database, one row per person and type,
+  with the machine that gave them: a row moved to another person or type does not open. A key is
+  never logged, never returned, never written in clear, and reaches only the process of claude,
+  through its environment. Removing the machine that gave them (`remember users --remove-machine`)
+  forgets them in the same unit of work, and the work of the person runs with the server's own
+  again: a machine lost or given away no longer pays for it. Credentials that machine gives while
+  it is removed are refused in the statement that would write them, as a request of no one the
+  server knows (`UNAUTHENTICATED`).
+- The key is checked as a key of a provider is (`INVALID_KEY`). The base URL, which the person
+  chooses and the claude of the server connects to, must reach nothing the person could not reach
+  themselves. It is `https`, never plain `http`, even to this machine (`BASE_URL_IN_CLEAR`). Its
+  host is in ASCII, a name given in punycode (`xn--`), since claude maps other characters, such as
+  full-width digits into digits (`INVALID_ARGUMENT`). Its host is neither `localhost`, a name under
+  it, a name whose last label is a number in decimal, octal or hex, which claude reads as an IPv4
+  address whatever the number, nor an address that is loopback, private (RFC 1918, `fc00::/7`),
+  shared (`100.64.0.0/10`), link-local (`169.254.0.0/16`, `fe80::/10`), site-local (`fec0::/10`),
+  unspecified (`0.0.0.0/8`, `::`), multicast, reserved (`240.0.0.0/4`, the broadcast included), of
+  the protocols of the IETF (`192.0.0.0/24`), of benchmarks (`198.18.0.0/15`), of Teredo
+  (`2001::/32`) or of a NAT64 local to a network (`64:ff9b:1::/48`) (`BASE_URL_REFUSED`). An IPv6
+  address that carries an IPv4 address, mapped (`::ffff:0:0/96`), translated (`::ffff:0:0:0/96`),
+  compatible (`::/96`), of NAT64 (`64:ff9b::/96`) or of 6to4 (`2002::/16`), is refused when that
+  IPv4 address is. The loopback that a `base_url` of a provider may name is the owner's choice, and
+  never applies to the people.
+- A name is resolved by the resolver of the system, within 3 s, when the credentials are given and
+  again before each call of a model with them. A name that resolves to any refused address is
+  refused (`BASE_URL_REFUSED`), and so is the call, a failure of the credentials (below); a name
+  that does not resolve is refused when given (`BASE_URL_UNRESOLVED`), and fails a call
+  (`UNRESOLVED`). One range is refused written as an address, yet taken as the answer for a name:
+  that of benchmarks, `198.18.0.0/15`, an IPv4 address alone. A proxy of fake IPs (Clash, Surge,
+  sing-box in their fake-IP mode) answers every name there and connects to the name once a
+  connection reaches the address it gave: a server behind one still reaches a gateway. Behind it,
+  the server no longer sees where a name leads, which the rules of the proxy decide.
+- What claude does once it connects is out of the server's reach. It resolves the name again on
+  its own: a name whose answer changes between the two (DNS rebinding) is not caught. It may follow
+  a redirect of the API (`307`, `308`) to another address, the server's networks included, which no
+  check sees either.
+- Credentials that fail hold the work of that person alone, and the work of the others goes on:
+  the server records on their row when and why they failed, and the work of the person runs no
+  claude with them for 1 minute, doubling at each failure in a row up to 1 hour, then tries again.
+  They fail when the provider refuses them (`REFUSED`: a key or an account refused, no credit
+  left), cannot be reached with them (`UNREACHABLE`), does not know the model at their base URL
+  (`MODEL_NOT_FOUND`) or gives no answer within the timeout of the call (`TIMEOUT`: an API that
+  hangs would hold, at each call, a place of the model the work of the others waits for), when
+  they no longer open, sealed under a lost key of the server (`UNSEALABLE`), and when the host of
+  their base URL no longer resolves (`UNRESOLVED`) or resolves to a refused address
+  (`BASE_URL_REFUSED`). The failure of a call that began before their last failure is not counted:
+  the hold of that failure covers the calls already running, which would each make it longer. The
+  server never falls back on its own credentials. A call that works with them forgets their
+  failures; credentials given, new or the same again, or removed, let the work they held run at
+  once. `remember status` tells a failure, and `remember status --json` names it:
+  `CREDENTIALS_REFUSED` for a refusal, `CREDENTIALS_FAILING` for any other, its code in
+  `credentials_failure`.
+- The server's own credentials, its key of the provider or the login of its account, fail alike,
+  held in memory rather than on a row: the calls of a model with them run no claude for the same
+  while, and the work that made them waits piece by piece, while the work of the people who gave
+  their own credentials goes on. A call that works with them forgets their failures, and so do a
+  key of the provider changed since and a restart of the server; a call that gets no answer in
+  time is no failure of theirs, the owner's choice. A key of the provider that does not open under
+  the key of the server fails the calls with them alike, without claude, until it is given again.
+  What fails every call, a claude missing, too old or that does not start, a key of the server or
+  files of the keys or of the credentials that cannot be read, holds the kind of work that met it,
+  whoever it is for.
 
 ## The pairing codes and the keys of the machines
 
