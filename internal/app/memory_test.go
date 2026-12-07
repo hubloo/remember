@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/hubloo/remember/internal/client"
 	"github.com/hubloo/remember/internal/config"
+	"github.com/hubloo/remember/internal/mcp"
 	"github.com/hubloo/remember/internal/model"
 	rememberv1 "github.com/hubloo/remember/pkg/gen/remember/v1"
 )
@@ -106,4 +108,36 @@ func TestRunKeepsTheTurnsAndEndsTheSessionOnceItsJournalIsWritten(t *testing.T) 
 	recap, err := c.GetRecap(t.Context(), &rememberv1.GetRecapRequest{})
 	require.NoError(t, err)
 	assert.Empty(t, recap.GetText(), "the recap tells the facts and the open threads, and the session left none")
+}
+
+func TestAReplacesThatNamesAThreadIsRefusedWithItsKind(t *testing.T) {
+	home := home(t)
+	started(t, serverConfig(t))
+	thread := `{"kind":"KIND_THREAD","created_at":"2026-01-02T03:05:05Z","agent":"claude-code","session_id":"s1",` +
+		`"text":"Back up the file of the database. Nothing does it yet."}`
+	ids := restored(t, home, thread)
+	require.Len(t, ids, 1)
+	c, err := client.New(home, nil)
+	require.NoError(t, err)
+	memory := client.NewMemory(c)
+	correction := func(replaces mcp.ID) mcp.Fact {
+		return mcp.Fact{Statement: "The database of the server is backed up nightly.", Why: "It holds the memory.", Replaces: replaces}
+	}
+
+	_, named := memory.Remember(t.Context(), correction(mcp.ID(ids[0])))
+	_, unheard := memory.Remember(t.Context(), correction(mcp.ID(ids[0]+1000)))
+	require.NoError(t, memory.Forget(t.Context(), mcp.ID(ids[0])))
+	_, forgotten := memory.Remember(t.Context(), correction(mcp.ID(ids[0])))
+
+	notAFact, ok := errors.AsType[*mcp.NotAFactError](named)
+	require.True(t, ok, named)
+	assert.Equal(t, "thread", notAFact.Kind)
+	for name, err := range map[string]error{"unheard": unheard, "forgotten": forgotten} {
+		require.ErrorIs(t, err, mcp.ErrNotFound, name)
+		_, notAFact := errors.AsType[*mcp.NotAFactError](err)
+		assert.False(t, notAFact, name)
+	}
+	found, err := c.Search(t.Context(), &rememberv1.SearchRequest{Query: "backed up nightly", Scope: rememberv1.SearchScope_SEARCH_SCOPE_ALL})
+	require.NoError(t, err)
+	assert.Empty(t, found.GetResults(), "nothing was written")
 }
