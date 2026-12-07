@@ -37,6 +37,76 @@ func TestContract(t *testing.T) {
 	secrettest.Run(t, func(t *testing.T) secret.Keys { return open(t, paths(t)) })
 }
 
+func TestSealerContract(t *testing.T) {
+	secrettest.RunSealer(t, func(t *testing.T) secret.Sealer { return sealer(t, paths(t)) })
+}
+
+func sealer(t *testing.T, p sealed.Paths) secret.Sealer {
+	t.Helper()
+	s, err := sealed.NewSealer(p)
+	require.NoError(t, err)
+	return s
+}
+
+func TestNewSealerRefusesPathsThatAreNotAbsolute(t *testing.T) {
+	s, err := sealed.NewSealer(sealed.Paths{Key: "server/key", Secrets: "/home/server/secrets"})
+
+	require.Error(t, err)
+	assert.Nil(t, s)
+}
+
+func TestASealOutlivesItsProcess(t *testing.T) {
+	p := paths(t)
+	sealedData, err := sealer(t, p).Seal(t.Context(), []byte("sk-example"), []byte("person:3"))
+	require.NoError(t, err)
+
+	opened, err := sealer(t, p).Open(t.Context(), sealedData, []byte("person:3"))
+
+	require.NoError(t, err)
+	assert.Equal(t, []byte("sk-example"), opened)
+}
+
+func TestASealUnderAnotherKeyOfTheServerDoesNotOpen(t *testing.T) {
+	sealedData, err := sealer(t, paths(t)).Seal(t.Context(), []byte("sk-example"), []byte("person:3"))
+	require.NoError(t, err)
+
+	_, err = sealer(t, paths(t)).Open(t.Context(), sealedData, []byte("person:3"))
+
+	require.ErrorIs(t, err, secret.ErrUnsealable)
+}
+
+func TestTheSealerAndTheKeysOfTheProvidersNeverOpenEachOther(t *testing.T) {
+	p := paths(t)
+	require.NoError(t, open(t, p).Set(t.Context(), "claude", "sk-example"))
+	file, err := os.ReadFile(filepath.Join(p.Secrets, "claude"))
+	require.NoError(t, err)
+	s := sealer(t, p)
+
+	for _, data := range []string{"claude", "remember-provider-key-v1:claude"} {
+		_, err := s.Open(t.Context(), file, []byte(data))
+		require.ErrorIs(t, err, secret.ErrUnsealable, "the key of a provider opened through the sealer with %q", data)
+	}
+	sealedData, err := s.Seal(t.Context(), []byte("sk-other"), []byte("claude"))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(p.Secrets, "claude"), sealedData, 0o600))
+	_, _, err = open(t, p).Key(t.Context(), "claude")
+	require.ErrorIs(t, err, secret.ErrUnsealable, "a seal of the sealer opened as the key of a provider")
+}
+
+func TestTheSealerRefusesAnExposedKeyOfTheServer(t *testing.T) {
+	p := paths(t)
+	require.NoError(t, os.MkdirAll(filepath.Dir(p.Key), 0o700))
+	require.NoError(t, os.WriteFile(p.Key, make([]byte, 32), 0o600))
+	require.NoError(t, os.Chmod(p.Key, 0o644))
+	s := sealer(t, p)
+
+	_, sealErr := s.Seal(t.Context(), []byte("sk-example"), nil)
+	_, openErr := s.Open(t.Context(), make([]byte, 40), nil)
+
+	require.ErrorIs(t, sealErr, secret.ErrServerKeyExposed)
+	require.ErrorIs(t, openErr, secret.ErrServerKeyExposed)
+}
+
 func TestNewRefusesPathsThatAreNotAbsolute(t *testing.T) {
 	for _, p := range []sealed.Paths{
 		{},

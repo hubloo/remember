@@ -1,6 +1,7 @@
 // Package sealed keeps the keys of the providers sealed under the key of the server: AES-256-GCM,
 // each in a file of its own that only its owner reads, under the name of its provider, which the
-// seal binds.
+// seal binds. It seals the secrets the server keeps in its database under the same key, as the
+// Sealer.
 package sealed
 
 import (
@@ -23,6 +24,11 @@ import (
 // purpose opens the additional data of every key sealed here, so that bytes the key of the server
 // sealed for another purpose never open as the key of a provider.
 const purpose = "remember-provider-key-v1:"
+
+// sealerPurpose opens the additional data of every seal of the Sealer, so that a seal of the
+// database never opens as the key of a provider, nor the key of a provider through the Sealer,
+// whatever additional data its caller gives.
+const sealerPurpose = "remember-sealed-v1:"
 
 // overhead is what a seal adds to a key: the random nonce cipher.NewGCMWithRandomNonce writes
 // before it, and the tag of GCM after it.
@@ -49,6 +55,16 @@ type sealed struct {
 // first key set or read makes when it does not exist yet. Both paths are absolute: a relative one
 // would put the keys wherever the process happens to run.
 func New(paths Paths) (secret.Keys, error) {
+	s, err := newSealed(paths)
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// NewSealer returns the Sealer under the key of the server in paths.Key, which the first seal or
+// opening makes when it does not exist yet, as New does.
+func NewSealer(paths Paths) (secret.Sealer, error) {
 	s, err := newSealed(paths)
 	if err != nil {
 		return nil, err
@@ -126,6 +142,26 @@ func (s *sealed) Remove(_ context.Context, provider string) (bool, error) {
 		return false, fmt.Errorf("remove the key of the provider %s: %w", provider, err)
 	}
 	return true, syncDir(s.paths.Secrets)
+}
+
+func (s *sealed) Seal(_ context.Context, plaintext, additionalData []byte) ([]byte, error) {
+	aead, err := s.cipher()
+	if err != nil {
+		return nil, err
+	}
+	return aead.Seal(nil, nil, plaintext, sealerData(additionalData)), nil //nolint:gosec // given nil, NewGCMWithRandomNonce draws the nonce
+}
+
+func (s *sealed) Open(_ context.Context, sealedData, additionalData []byte) ([]byte, error) {
+	aead, err := s.cipher()
+	if err != nil {
+		return nil, err
+	}
+	plaintext, err := aead.Open(nil, nil, sealedData, sealerData(additionalData))
+	if err != nil {
+		return nil, fmt.Errorf("a seal that does not open under the key of the server: %w", secret.ErrUnsealable)
+	}
+	return plaintext, nil
 }
 
 // read reads the sealed key of provider, no further than the seal of the longest key: a longer
@@ -224,4 +260,9 @@ func (s *sealed) path(provider string) string {
 // provider does not open.
 func additionalData(provider string) []byte {
 	return []byte(purpose + provider)
+}
+
+// sealerData is the additional data of a seal of the Sealer bound to data.
+func sealerData(data []byte) []byte {
+	return append([]byte(sealerPurpose), data...)
 }

@@ -1,8 +1,9 @@
-// Package secrettest is the contract every Keys passes, and the fake the tests of others read the
-// keys of the providers from.
+// Package secrettest is the contract every Keys and every Sealer passes, and the fake the tests of
+// others read the keys of the providers from.
 package secrettest
 
 import (
+	"bytes"
 	"strings"
 	"sync"
 	"testing"
@@ -174,6 +175,92 @@ func Run(t *testing.T, open func(t *testing.T) secret.Keys) {
 		}
 		for key := range read {
 			assert.Contains(t, written, key)
+		}
+	})
+}
+
+// RunSealer runs the contract against the Sealer open returns, each one new.
+func RunSealer(t *testing.T, open func(t *testing.T) secret.Sealer) {
+	t.Helper()
+	plaintext := []byte(`{"key":"sk-example-0123456789"}`)
+
+	t.Run("opens what it sealed with the same additional data", func(t *testing.T) {
+		s := open(t)
+		sealed, err := s.Seal(t.Context(), plaintext, []byte("person:3"))
+		require.NoError(t, err)
+
+		opened, err := s.Open(t.Context(), sealed, []byte("person:3"))
+
+		require.NoError(t, err)
+		assert.Equal(t, plaintext, opened)
+	})
+
+	t.Run("keeps nothing of the plaintext in clear", func(t *testing.T) {
+		sealed, err := open(t).Seal(t.Context(), plaintext, []byte("person:3"))
+
+		require.NoError(t, err)
+		assert.False(t, bytes.Contains(sealed, []byte("sk-example")))
+	})
+
+	t.Run("seals the same plaintext anew each time", func(t *testing.T) {
+		s := open(t)
+		first, err := s.Seal(t.Context(), plaintext, []byte("person:3"))
+		require.NoError(t, err)
+
+		second, err := s.Seal(t.Context(), plaintext, []byte("person:3"))
+
+		require.NoError(t, err)
+		assert.NotEqual(t, first, second)
+	})
+
+	t.Run("opens nothing bound to other additional data", func(t *testing.T) {
+		s := open(t)
+		sealed, err := s.Seal(t.Context(), plaintext, []byte("person:3"))
+		require.NoError(t, err)
+
+		for _, other := range [][]byte{[]byte("person:4"), []byte("person:30"), nil} {
+			opened, err := s.Open(t.Context(), sealed, other)
+
+			require.ErrorIs(t, err, secret.ErrUnsealable, "%q", other)
+			assert.Nil(t, opened)
+		}
+	})
+
+	t.Run("opens nothing damaged", func(t *testing.T) {
+		s := open(t)
+		sealed, err := s.Seal(t.Context(), plaintext, []byte("person:3"))
+		require.NoError(t, err)
+
+		for name, damaged := range map[string][]byte{
+			"a byte changed": append(append([]byte{}, sealed[:len(sealed)-1]...), sealed[len(sealed)-1]^1),
+			"cut short":      sealed[:len(sealed)/2],
+			"empty":          {},
+		} {
+			_, err := s.Open(t.Context(), damaged, []byte("person:3"))
+
+			require.ErrorIs(t, err, secret.ErrUnsealable, name)
+		}
+	})
+
+	t.Run("seals and opens at once", func(t *testing.T) {
+		s := open(t)
+		const rounds = 20
+		var wg sync.WaitGroup
+		errs := make(chan error, rounds)
+		for range rounds {
+			wg.Go(func() {
+				sealed, err := s.Seal(t.Context(), plaintext, []byte("person:3"))
+				if err == nil {
+					_, err = s.Open(t.Context(), sealed, []byte("person:3"))
+				}
+				errs <- err
+			})
+		}
+		wg.Wait()
+		close(errs)
+
+		for err := range errs {
+			require.NoError(t, err)
 		}
 	})
 }

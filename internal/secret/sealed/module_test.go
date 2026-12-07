@@ -72,6 +72,21 @@ func TestModuleProvidesTheKeysAndTheReaderOfTheModel(t *testing.T) {
 	assert.Equal(t, "sk-example", key)
 }
 
+func TestModuleProvidesTheSealerUnderTheKeyOfTheKeys(t *testing.T) {
+	p := paths(t)
+	var s secret.Sealer
+	app := fxtest.New(t, fx.Supply(p, zerolog.Nop()), sealed.Module, fx.Populate(&s))
+	app.RequireStart()
+	t.Cleanup(app.RequireStop)
+
+	sealedData, err := s.Seal(t.Context(), []byte("sk-example"), []byte("person:3"))
+	require.NoError(t, err)
+
+	opened, err := sealer(t, p).Open(t.Context(), sealedData, []byte("person:3"))
+	require.NoError(t, err)
+	assert.Equal(t, []byte("sk-example"), opened)
+}
+
 func TestModuleStopsTheStartOnAnExposedKeyOfTheServer(t *testing.T) {
 	p := paths(t)
 	require.NoError(t, os.MkdirAll(p.Secrets, 0o700))
