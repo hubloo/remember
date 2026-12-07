@@ -8,7 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -72,7 +75,7 @@ func (h *Hooks) recap(ctx context.Context, r *run, p project.Project) (string, b
 		if err := h.keepRecap(call, p, answer); err != nil {
 			r.warn(err, "keep the recap")
 		}
-		return answer.Text, true
+		return h.withoutForgotten(r, answer.Text), true
 	}
 	r.warn(err, "get the recap")
 	kept, ok, err := h.keptRecap(p)
@@ -141,16 +144,14 @@ func (h *Hooks) recapPath(p project.Project) string {
 
 // keepRecap keeps recap, the server's answer for p, whole in place of the one kept: an empty one
 // too, so that a record forgotten since never outlives it in the folder. The hooks of the sessions
-// of a project keep its recap side by side, under the lock of the folder: an answer the server
-// began to build before the one kept, as a hook slower than another may receive it, may hold a
-// record forgotten since, and leaves it in place (errBuiltBefore). One built earlier by a whole
-// budget of a hook or more, which no hook holds an answer for, comes from a clock set back, and
-// takes its place: the recap kept never stays frozen on a clock that ran ahead.
+// of a project keep its recap side by side, under the lock of the folder, which a forget strikes
+// the recaps under: the answer loses first the records the machine holds a tombstone of, which the
+// server may have read before their forget. An answer the server began to build before the one
+// kept, as a hook slower than another may receive it, may hold a record forgotten since, and leaves
+// it in place (errBuiltBefore). One built earlier by a whole budget of a hook or more, which no
+// hook holds an answer for, comes from a clock set back, and takes its place: the recap kept never
+// stays frozen on a clock that ran ahead.
 func (h *Hooks) keepRecap(ctx context.Context, p project.Project, recap keptRecap) error {
-	data, err := json.Marshal(recap)
-	if err != nil {
-		return fmt.Errorf("write the recap: %w", err)
-	}
 	if err := makePrivateDir(h.recaps); err != nil {
 		return err
 	}
@@ -159,11 +160,32 @@ func (h *Hooks) keepRecap(ctx context.Context, p project.Project, recap keptReca
 		return err
 	}
 	defer unlock()
+	buried, err := h.readTombstones()
+	if err != nil {
+		return err
+	}
+	recap.Text, _ = strikeLines(recap.Text, buried.holds)
 	kept, err := h.readRecap(h.recapPath(p))
 	if ahead := kept.BuiltAt.Sub(recap.BuiltAt); err == nil && ahead > 0 && ahead < h.budgets.Hook {
 		return errBuiltBefore
 	}
+	data, err := json.Marshal(recap)
+	if err != nil {
+		return fmt.Errorf("write the recap: %w", err)
+	}
 	return writePrivate(h.recapPath(p), data)
+}
+
+// withoutForgotten returns text, a recap the server answered, without the records the machine holds
+// a tombstone of: the server may have read one before its forget. Tombstones that do not read leave
+// text as the server answered it.
+func (h *Hooks) withoutForgotten(r *run, text string) string {
+	buried, err := h.readTombstones()
+	if err != nil {
+		r.warn(err, "read the records forgotten")
+	}
+	text, _ = strikeLines(text, buried.holds)
+	return text
 }
 
 // keptRecap returns the recap kept for p, and whether there is one.
@@ -186,6 +208,116 @@ func (h *Hooks) readRecap(path string) (keptRecap, error) {
 		return keptRecap{}, fmt.Errorf("read the recap kept: %w", err)
 	}
 	return recap, nil
+}
+
+// forgetInRecaps records the tombstone of the record id and strikes it out of the recaps the folder
+// keeps, under its lock, which it takes before it lists them, so that no recap kept meanwhile
+// escapes it, and no start of a session on this machine prints a record forgotten from it: each
+// line of the record, and a section it leaves without a line. A recap left without a line of
+// memory is empty, as the server answers it.
+func (h *Hooks) forgetInRecaps(ctx context.Context, id uint64) error {
+	if err := makePrivateDir(h.recaps); err != nil {
+		return fmt.Errorf("forget the record in the recaps kept: %w", err)
+	}
+	unlock, err := lock(ctx, filepath.Join(h.recaps, lockFile))
+	if err != nil {
+		return fmt.Errorf("forget the record in the recaps kept: %w", err)
+	}
+	defer unlock()
+	errs := []error{h.bury(id)}
+	entries, err := os.ReadDir(h.recaps)
+	errs = append(errs, err)
+	for _, e := range entries {
+		if !e.Type().IsRegular() || filepath.Ext(e.Name()) != ".json" || strings.HasPrefix(e.Name(), tempPrefix) {
+			continue
+		}
+		errs = append(errs, h.strikeRecap(filepath.Join(h.recaps, e.Name()), id))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("forget the record in the recaps kept: %w", err)
+	}
+	return nil
+}
+
+// strikeRecap strikes the record id out of the recap kept at path, its time kept: the tombstone of
+// the record strikes it out of any answer kept after it.
+func (h *Hooks) strikeRecap(path string, id uint64) error {
+	recap, err := h.readRecap(path)
+	if err != nil {
+		return err
+	}
+	text, struck := strikeLines(recap.Text, func(line uint64) bool { return line == id })
+	if !struck {
+		return nil
+	}
+	recap.Text = text
+	data, err := json.Marshal(recap)
+	if err != nil {
+		return fmt.Errorf("write the recap: %w", err)
+	}
+	return writePrivate(path, data)
+}
+
+// strikeLines returns text, a recap, without the lines of memory of the records struck names, nor
+// the headings of the sections they leave without a line, and whether it held one; empty when no
+// line of memory is left.
+func strikeLines(text string, struck func(id uint64) bool) (string, bool) {
+	lines := strings.Split(text, "\n")
+	kept := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if id, ok := lineID(line); ok && struck(id) {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	if len(kept) == len(lines) {
+		return text, false
+	}
+	kept = dropEmptySections(kept)
+	if !slices.ContainsFunc(kept, func(line string) bool { _, ok := lineID(line); return ok }) {
+		return "", true
+	}
+	return strings.Join(kept, "\n"), true
+}
+
+// dropEmptySections returns lines without the sections that hold no item, each with the blank
+// line before its heading.
+func dropEmptySections(lines []string) []string {
+	kept := make([]string, 0, len(lines))
+	for i, line := range lines {
+		if !strings.HasPrefix(line, "## ") || holdsItem(lines[i+1:]) {
+			kept = append(kept, line)
+			continue
+		}
+		if n := len(kept); n > 0 && kept[n-1] == "" {
+			kept = kept[:n-1]
+		}
+	}
+	return kept
+}
+
+// holdsItem says whether the lines of a section, up to the next heading, hold an item.
+func holdsItem(lines []string) bool {
+	for _, line := range lines {
+		switch {
+		case strings.HasPrefix(line, "- "):
+			return true
+		case strings.HasPrefix(line, "## "):
+			return false
+		}
+	}
+	return false
+}
+
+// lineID returns the id of the record of line, and whether it is a line of memory: an item that
+// ends with two spaces and the id of its record.
+func lineID(line string) (uint64, bool) {
+	i := strings.LastIndex(line, "  #")
+	if !strings.HasPrefix(line, "- ") || i < 0 {
+		return 0, false
+	}
+	id, err := strconv.ParseUint(line[i+len("  #"):], 10, 64)
+	return id, err == nil
 }
 
 // withAge says, under the heading of a recap kept, how old it is and why the agent reads it.

@@ -206,10 +206,15 @@ func TestARecordForgottenOnTheMachineIsStruckFromTheAnswersKept(t *testing.T) {
 	assert.InDelta(t, 0, lastHookOf(m, "action")["asked"], 0)
 }
 
-func TestForgettingARecordOnAMachineWithoutSessionsDoesNothing(t *testing.T) {
+func TestForgettingARecordOnAMachineWithoutSessionsKeepsItsTombstone(t *testing.T) {
 	t.Parallel()
+	home := newHome(t)
 
-	assert.NoError(t, hook.ForgetRecord(t.Context(), newHome(t), 91002))
+	require.NoError(t, hook.ForgetRecord(t.Context(), home, 91002))
+
+	data, err := os.ReadFile(filepath.Join(home.ClientDir(), "forgotten"))
+	require.NoError(t, err)
+	assert.Contains(t, string(data), `"91002"`, "for an answer that arrives once the machine has sessions")
 }
 
 func TestARecallTheServerDoesNotKnowIsNoRecall(t *testing.T) {

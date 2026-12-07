@@ -70,16 +70,17 @@ type Hooks struct {
 	filter   capture.SecretFilter
 	projects project.Identifier
 	// recaps is the folder of the last recap of each project, sessions that of the state of each
-	// session.
-	recaps   string
-	sessions string
-	userHome string
-	budgets  Budgets
-	async    bool
-	local    bool
-	watching bool
-	now      func() time.Time
-	log      zerolog.Logger
+	// session, forgotten the file of the tombstones of the records struck from the machine.
+	recaps    string
+	sessions  string
+	forgotten string
+	userHome  string
+	budgets   Budgets
+	async     bool
+	local     bool
+	watching  bool
+	now       func() time.Time
+	log       zerolog.Logger
 }
 
 // sessionsFolder is the folder of the client that keeps the state of each session.
@@ -92,20 +93,21 @@ func New(parts Parts) *Hooks {
 		now = time.Now
 	}
 	return &Hooks{
-		agent:    parts.Agent,
-		server:   parts.Server,
-		queue:    parts.Queue,
-		filter:   parts.Filter,
-		projects: parts.Projects,
-		recaps:   parts.Home.Recaps(),
-		sessions: filepath.Join(parts.Home.ClientDir(), sessionsFolder),
-		userHome: parts.UserHome,
-		budgets:  parts.Budgets.withDefaults(),
-		async:    parts.Async,
-		local:    parts.Local,
-		watching: parts.Async && parts.Watch,
-		now:      now,
-		log:      parts.Log,
+		agent:     parts.Agent,
+		server:    parts.Server,
+		queue:     parts.Queue,
+		filter:    parts.Filter,
+		projects:  parts.Projects,
+		recaps:    parts.Home.Recaps(),
+		sessions:  filepath.Join(parts.Home.ClientDir(), sessionsFolder),
+		forgotten: filepath.Join(parts.Home.ClientDir(), forgottenFile),
+		userHome:  parts.UserHome,
+		budgets:   parts.Budgets.withDefaults(),
+		async:     parts.Async,
+		local:     parts.Local,
+		watching:  parts.Async && parts.Watch,
+		now:       now,
+		log:       parts.Log,
 	}
 }
 
