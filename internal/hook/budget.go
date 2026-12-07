@@ -40,8 +40,12 @@ type Budgets struct {
 // The default budgets. The agent gives its hooks 10 seconds, 30 at the end of a turn, 60 to the
 // recall of a message it does not wait for, and 1.5 at the end of a session it waits for.
 const (
-	defaultHook   = 8 * time.Second
-	defaultRecap  = 1500 * time.Millisecond
+	defaultHook = 8 * time.Second
+	// defaultRecap lets a server on another continent answer the start of a session: over a new
+	// connection, the TCP and TLS handshakes and the request take three round trips, about a
+	// second in all at a quarter of a second each, and more on a slow network. Half of it would
+	// leave such a machine on the recap it keeps about one start in three.
+	defaultRecap  = 3 * time.Second
 	defaultRecall = 300 * time.Millisecond
 	defaultSend   = 3 * time.Second
 	defaultEnd    = time.Second
