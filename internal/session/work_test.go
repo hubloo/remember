@@ -154,6 +154,19 @@ func TestTheWorkWaitsOutAModelThatCannotBeReached(t *testing.T) {
 	require.ErrorIs(t, err, model.ErrUnavailable)
 }
 
+func TestTheWorkHoldsTheSessionsOfAPersonWhoseCredentialsDoNotWork(t *testing.T) {
+	w, _, _, ender := work(t)
+	ender.EXPECT().End(mock.Anything, ada, int64(5)).Return(fmt.Errorf("ask: %w", model.ErrCredentialsUnavailable))
+
+	err := w.Run(t.Context(), "3/5")
+
+	require.ErrorIs(t, err, jobs.ErrHeld)
+	person, _ := jobs.HeldPerson(err)
+	assert.Equal(t, ada, person, "a release of the person runs it again")
+	require.ErrorIs(t, err, model.ErrCredentialsUnavailable)
+	require.NotErrorIs(t, err, jobs.ErrLater, "the sessions of the others go on")
+}
+
 func TestTheWorkFailsWithItsEnd(t *testing.T) {
 	w, _, _, ender := work(t)
 	ender.EXPECT().End(mock.Anything, ada, int64(5)).Return(model.ErrFailed)

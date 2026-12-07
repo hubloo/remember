@@ -99,7 +99,9 @@ func heldBack(ctx context.Context, sessions Sessions, traces journal.Traces, job
 
 // Run ends the session of key, its call of the model with the priority of the ends of sessions. A
 // session gone with its person is no failure; a model that cannot be reached is an outage, which
-// the runner waits out without counting it.
+// the runner waits out without counting it, and one that cannot be reached with the credentials the
+// work of the person runs with, theirs or the server's, holds the session, while the sessions that
+// run with other credentials go on.
 func (w *endWork) Run(ctx context.Context, key string) error {
 	job, err := records.ParseJob(key)
 	if err != nil {
@@ -109,6 +111,8 @@ func (w *endWork) Run(ctx context.Context, key string) error {
 	switch {
 	case errors.Is(err, ErrSessionNotFound):
 		return nil
+	case errors.Is(err, model.ErrCredentialsUnavailable):
+		return jobs.Held(job.Person, err)
 	case errors.Is(err, model.ErrUnavailable):
 		return fmt.Errorf("%w: %w", jobs.ErrLater, err)
 	}

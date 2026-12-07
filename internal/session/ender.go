@@ -100,7 +100,7 @@ func (e *ender) End(ctx context.Context, person, id int64) error {
 	}
 	var out ending
 	for len(r.entries) > 0 {
-		out, err = e.ask(ctx, r)
+		out, err = e.ask(ctx, person, r)
 		if !errors.Is(err, model.ErrPromptTooLong) || len(r.entries) == 1 {
 			break
 		}
@@ -184,13 +184,15 @@ func (r reading) firstHalf() reading {
 	return r
 }
 
-// ask asks the strong model for the end r covers (the session end prompt).
-func (e *ender) ask(ctx context.Context, r reading) (ending, error) {
+// ask asks the strong model for the end r covers, of a session of person (the session end prompt).
+func (e *ender) ask(ctx context.Context, person int64, r reading) (ending, error) {
 	strong, err := e.p.Models.Model(model.Strong)
 	if err != nil {
 		return ending{}, fmt.Errorf("find the model of the session end: %w", err)
 	}
-	resp, err := strong.Complete(ctx, endRequest(r.session.Project, r.entries, r.earlier.Text, r.threads))
+	req := endRequest(r.session.Project, r.entries, r.earlier.Text, r.threads)
+	req.Person = person
+	resp, err := strong.Complete(ctx, req)
 	if err != nil {
 		return ending{}, fmt.Errorf("ask for the end of a session: %w", err)
 	}
