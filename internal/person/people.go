@@ -11,6 +11,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/hubloo/remember/internal/config"
+	"github.com/hubloo/remember/internal/jobs"
 	"github.com/hubloo/remember/internal/recap"
 	"github.com/hubloo/remember/internal/transport"
 )
@@ -55,6 +56,9 @@ type Options struct {
 	Now func() time.Time
 	// Random gives the identifiers and the secrets of the pairing codes; crypto/rand when nil.
 	Random io.Reader
+	// Releaser runs at once the work of a person held for their credentials, which removing a
+	// machine may forget; nil releases nothing.
+	Releaser jobs.Releaser
 }
 
 type people struct {

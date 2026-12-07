@@ -8,6 +8,7 @@ import (
 	"go.uber.org/fx"
 
 	"github.com/hubloo/remember/internal/config"
+	"github.com/hubloo/remember/internal/jobs"
 	"github.com/hubloo/remember/internal/keystore"
 	"github.com/hubloo/remember/internal/recap"
 	"github.com/hubloo/remember/internal/store"
@@ -49,7 +50,10 @@ type params struct {
 	// Keys is the key store of the server, which proves it to its machines in mtls: absent in the
 	// other modes.
 	Keys keystore.KeyStore `optional:"true"`
-	Log  zerolog.Logger
+	// Releaser runs the work held for the credentials a machine removed gave: absent where no work
+	// runs in the background.
+	Releaser jobs.Releaser `optional:"true"`
+	Log      zerolog.Logger
 }
 
 // provide returns the People of the graph, and registers the start that makes the owner. Fx runs
@@ -65,7 +69,7 @@ func provide(in params) (People, error) {
 	if in.Network.Mode == config.NetworkMTLS && key == nil {
 		return nil, errors.New("pair the machines in mtls: the server has no key store, whose key the pairing codes pin")
 	}
-	p := New(in.repositories(), Options{Owner: in.Owner, Network: in.Network, ServerKey: key}, in.Log)
+	p := New(in.repositories(), Options{Owner: in.Owner, Network: in.Network, ServerKey: key, Releaser: in.Releaser}, in.Log)
 	in.Lifecycle.Append(fx.StartHook(p.EnsureOwner))
 	return p, nil
 }

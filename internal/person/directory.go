@@ -15,8 +15,10 @@ type Directory interface {
 	// Find returns the person named name: ErrPersonNotFound when nobody goes by it.
 	Find(ctx context.Context, name string) (Person, error)
 	// RemoveMachine removes the machine of id: its requests are refused from then on, and its key
-	// never pairs again; what it sent stays in the memory of its person. ErrMachineNotFound for a
-	// machine unknown or removed already, ErrInvalidArgument for the server's own machine.
+	// never pairs again; what it sent stays in the memory of its person, and the credentials it gave
+	// the server leave with it, the work of its person they held running at once with the server's
+	// own. ErrMachineNotFound for a machine unknown or removed already, ErrInvalidArgument for the
+	// server's own machine.
 	RemoveMachine(ctx context.Context, id int64) error
 }
 
@@ -83,5 +85,9 @@ func (p *people) RemoveMachine(ctx context.Context, id int64) error {
 		return fmt.Errorf("remove a machine: %w", err)
 	}
 	p.log.Info().Int64("person_id", removed.PersonID).Int64("machine_id", removed.ID).Msg("removed a machine")
+	if p.opts.Releaser != nil {
+		// The removal forgot the credentials the machine gave, if any (person_credentials).
+		p.opts.Releaser.ReleaseHeld(removed.PersonID)
+	}
 	return nil
 }
