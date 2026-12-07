@@ -589,8 +589,9 @@ type RememberRequest struct {
 	Why string `protobuf:"bytes,3,opt,name=why,proto3" json:"why,omitempty"`
 	// The id of the fact it replaces, when the agent knows it; 0 for none, and the server finds what
 	// it contradicts itself. An id that is not one of the facts of the person is not found
-	// (NOT_FOUND); one of a fact replaced already is refused (INVALID_ARGUMENT): the fact that
-	// replaced it is the one to name.
+	// (NOT_FOUND), its Error naming the kind of the record when the id names another record of the
+	// person (Error.kind); one of a fact replaced already is refused (INVALID_ARGUMENT): the fact
+	// that replaced it is the one to name.
 	Replaces      uint64 `protobuf:"varint,4,opt,name=replaces,proto3" json:"replaces,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -28,7 +28,11 @@ type Error struct {
 	Code string `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
 	// A sentence for whoever reads it. It never holds what a session holds, a key, a token nor a
 	// pairing code.
-	Message       string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	Message string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	// The kind of the record of the person an id of the request names, when its route takes another
+	// kind there: a Remember whose replaces names a thread is NOT_FOUND with KIND_THREAD.
+	// KIND_UNSPECIFIED otherwise, as for an id that names nothing of the person.
+	Kind          Kind `protobuf:"varint,3,opt,name=kind,proto3,enum=remember.v1.Kind" json:"kind,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -77,14 +81,22 @@ func (x *Error) GetMessage() string {
 	return ""
 }
 
+func (x *Error) GetKind() Kind {
+	if x != nil {
+		return x.Kind
+	}
+	return Kind_KIND_UNSPECIFIED
+}
+
 var File_remember_v1_error_proto protoreflect.FileDescriptor
 
 const file_remember_v1_error_proto_rawDesc = "" +
 	"\n" +
-	"\x17remember/v1/error.proto\x12\vremember.v1\"5\n" +
+	"\x17remember/v1/error.proto\x12\vremember.v1\x1a\x18remember/v1/record.proto\"\\\n" +
 	"\x05Error\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessageB\xa5\x01\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x12%\n" +
+	"\x04kind\x18\x03 \x01(\x0e2\x11.remember.v1.KindR\x04kindB\xa5\x01\n" +
 	"\x0fcom.remember.v1B\n" +
 	"ErrorProtoP\x01Z9github.com/hubloo/remember/pkg/gen/remember/v1;rememberv1\xa2\x02\x03RXX\xaa\x02\vRemember.V1\xca\x02\vRemember\\V1\xe2\x02\x17Remember\\V1\\GPBMetadata\xea\x02\fRemember::V1b\x06proto3"
 
@@ -103,13 +115,15 @@ func file_remember_v1_error_proto_rawDescGZIP() []byte {
 var file_remember_v1_error_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
 var file_remember_v1_error_proto_goTypes = []any{
 	(*Error)(nil), // 0: remember.v1.Error
+	(Kind)(0),     // 1: remember.v1.Kind
 }
 var file_remember_v1_error_proto_depIdxs = []int32{
-	0, // [0:0] is the sub-list for method output_type
-	0, // [0:0] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	1, // 0: remember.v1.Error.kind:type_name -> remember.v1.Kind
+	1, // [1:1] is the sub-list for method output_type
+	1, // [1:1] is the sub-list for method input_type
+	1, // [1:1] is the sub-list for extension type_name
+	1, // [1:1] is the sub-list for extension extendee
+	0, // [0:1] is the sub-list for field type_name
 }
 
 func init() { file_remember_v1_error_proto_init() }
@@ -117,6 +131,7 @@ func file_remember_v1_error_proto_init() {
 	if File_remember_v1_error_proto != nil {
 		return
 	}
+	file_remember_v1_record_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
