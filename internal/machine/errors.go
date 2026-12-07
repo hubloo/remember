@@ -57,10 +57,18 @@ var machineErrors = []error{
 
 // machineError is err with the exit code of a problem of the machine when it is one.
 func machineError(err error) error {
-	for _, target := range machineErrors {
-		if errors.Is(err, target) {
-			return &cli.ExitError{Code: cli.ExitMachine, Err: err}
-		}
+	if isMachineError(err) {
+		return &cli.ExitError{Code: cli.ExitMachine, Err: err}
 	}
 	return err
+}
+
+// isMachineError says whether err is a problem of the machine itself.
+func isMachineError(err error) bool {
+	for _, target := range machineErrors {
+		if errors.Is(err, target) {
+			return true
+		}
+	}
+	return false
 }

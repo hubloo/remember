@@ -1,9 +1,14 @@
 package machine_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
@@ -11,9 +16,12 @@ import (
 
 	"github.com/hubloo/remember/internal/capture/files"
 	"github.com/hubloo/remember/internal/client"
+	"github.com/hubloo/remember/internal/config"
+	"github.com/hubloo/remember/internal/keystore/file"
 	"github.com/hubloo/remember/internal/transport"
 	rememberv1 "github.com/hubloo/remember/pkg/gen/remember/v1"
 	"github.com/hubloo/remember/pkg/kit/cli"
+	"github.com/hubloo/remember/pkg/version"
 )
 
 func TestStatusTellsTheServerOfThisMachine(t *testing.T) {
@@ -188,4 +196,252 @@ func TestStatusReportsAWriterThatFails(t *testing.T) {
 	code := execute(t, []string{"status"}, &failAfter{n: 1})
 
 	assert.Equal(t, cli.ExitFailed, code)
+}
+
+// hostDefault is how long status --json waits for the server unless given a --timeout.
+const hostDefault = 3 * time.Second
+
+// thisVersion is the version of the remember of the tests, as status --json names it.
+func thisVersion() string {
+	return version.Current().Version
+}
+
+func TestStatusJSONSaysAHomeWithoutAPairingAndWritesNothing(t *testing.T) {
+	home := homes(t)
+
+	r := run(t, []string{"status", "--json"})
+
+	require.Equal(t, 0, r.code, r.errOut)
+	assert.Equal(t, `{"version":"`+thisVersion()+`","paired":false,"queued":0,"problem":"NOT_PAIRED"}`+"\n", r.out)
+	assert.Empty(t, r.errOut)
+	assert.NoDirExists(t, home.Dir)
+}
+
+func TestStatusJSONAsksNoServerWithoutAPairing(t *testing.T) {
+	home := homes(t)
+	serveSocket(t, home, api{versionRoute: func(w http.ResponseWriter, r *http.Request) {
+		t.Error("the server of this machine is asked")
+		serving("v1")(w, r)
+	}})
+	queue := files.New(home.Queue(), 0, zerolog.Nop())
+	for _, session := range []string{"session-1", "session-1", "session-2"} {
+		require.NoError(t, queue.Append(t.Context(), session, []byte("a turn")))
+	}
+
+	r := run(t, []string{"status", "--json"})
+
+	require.Equal(t, 0, r.code, r.errOut)
+	assert.JSONEq(t, `{"version":"`+thisVersion()+`","paired":false,"queued":3,"problem":"NOT_PAIRED"}`, r.out)
+}
+
+func TestStatusJSONTellsTheServerOfThePairing(t *testing.T) {
+	home := homes(t)
+	n := newNetwork(t, api{})
+	n.pairHome(t, home)
+
+	r := run(t, []string{"status", "--json"})
+
+	require.Equal(t, 0, r.code, r.errOut)
+	assert.Equal(t, `{"version":"`+thisVersion()+`","paired":true,"server":"`+n.url+`","person":"ada","machine":"laptop",`+
+		`"answers":true,"server_version":"v0.3.0","api":"v1","queued":0,"problem":""}`+"\n", r.out)
+	assert.Empty(t, r.errOut)
+}
+
+func TestStatusJSONNamesWhatKeepsTheServerFromTheMachine(t *testing.T) {
+	for name, c := range map[string]struct {
+		routes  api
+		change  func(t *testing.T, n *network, home config.Home)
+		problem string
+	}{
+		"stopped": {change: func(t *testing.T, n *network, _ config.Home) { n.stop(t) }, problem: "UNREACHABLE"},
+		"failing": {routes: api{versionRoute: failing(http.StatusInternalServerError, "INTERNAL")}, problem: "UNREACHABLE"},
+		"another key": {change: func(t *testing.T, _ *network, home config.Home) {
+			p, err := client.ReadPairing(home.ClientDir())
+			require.NoError(t, err)
+			p.ServerKey = transport.FingerprintOf([]byte("another key"))
+			require.NoError(t, client.WritePairing(home.ClientDir(), p))
+		}, problem: "UNREACHABLE"},
+		"machine removed": {change: func(_ *testing.T, n *network, _ config.Home) { n.paired.Store(nil) }, problem: "NOT_PAIRED"},
+	} {
+		home := homes(t)
+		n := newNetwork(t, c.routes)
+		n.pairHome(t, home)
+		if c.change != nil {
+			c.change(t, n, home)
+		}
+
+		r := run(t, []string{"status", "--json"})
+
+		require.Equal(t, 0, r.code, "%s: %s", name, r.errOut)
+		assert.Equal(t, `{"version":"`+thisVersion()+`","paired":true,"server":"`+n.url+`","person":"ada","machine":"laptop",`+
+			`"answers":false,"queued":0,"problem":"`+c.problem+`"}`+"\n", r.out, name)
+		assert.Empty(t, r.errOut, name)
+	}
+}
+
+func TestStatusJSONGivesUpOnAServerThatDoesNotAnswerInTime(t *testing.T) {
+	home := homes(t)
+	n := newNetwork(t, api{versionRoute: func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }})
+	n.pairHome(t, home)
+
+	start := time.Now()
+	r := run(t, []string{"status", "--json", "--timeout", "100ms"})
+	elapsed := time.Since(start)
+
+	require.Equal(t, 0, r.code, r.errOut)
+	assert.Contains(t, r.out, `"answers":false,"queued":0,"problem":"UNREACHABLE"}`)
+	assert.Less(t, elapsed, hostDefault, "it waits what --timeout gives")
+}
+
+func TestStatusJSONSaysWhenTheServerServesAnotherAPI(t *testing.T) {
+	home := homes(t)
+	n := newNetwork(t, api{versionRoute: serving("v2", "v3")})
+	n.pairHome(t, home)
+
+	r := run(t, []string{"status", "--json"})
+
+	require.Equal(t, 0, r.code, r.errOut)
+	assert.Contains(t, r.out, `"answers":true,"server_version":"v0.3.0","api":"v2, v3","queued":0,"problem":"INCOMPATIBLE"}`)
+}
+
+func TestStatusJSONPrintsNothingThatDrivesTheTerminal(t *testing.T) {
+	home := homes(t)
+	n := newNetwork(t, api{versionRoute: func(w http.ResponseWriter, r *http.Request) {
+		writeMessage(w, r, http.StatusOK, &rememberv1.GetVersionResponse{Version: "v0.3.0\u009b2J", ApiVersions: []string{"v1"}})
+	}})
+	n.pairHome(t, home)
+	p, err := client.ReadPairing(home.ClientDir())
+	require.NoError(t, err)
+	p.Person.Name, p.Machine.Name = "ada\u202e\x1b]52;c;cm0gLXJmIH4=\x07", "laptop\x1b[2J"+strings.Repeat("x", 60)
+	require.NoError(t, client.WritePairing(home.ClientDir(), p))
+
+	r := run(t, []string{"status", "--json"})
+
+	require.Equal(t, 0, r.code, r.errOut)
+	assert.Contains(t, r.out, `"person":"ada]52;c;cm0gLXJmIH4=","machine":"laptop[2J`+strings.Repeat("x", 55)+`…",`+
+		`"answers":true,"server_version":"v0.3.02J",`, "without the controls, the override of direction, past 64 characters")
+}
+
+func TestStatusJSONFailsOnAHomeItCannotRead(t *testing.T) {
+	home := homes(t)
+	exposePairing(t, home)
+
+	exposed := run(t, []string{"status", "--json"})
+
+	assert.Equal(t, cli.ExitMachine, exposed.code)
+	assert.Contains(t, exposed.errOut, "PAIRING_EXPOSED")
+	assert.Empty(t, exposed.out)
+
+	home = homes(t)
+	require.NoError(t, os.MkdirAll(home.ClientDir(), 0o700))
+	require.NoError(t, os.WriteFile(home.Queue(), []byte("no folder"), 0o600))
+
+	unreadable := run(t, []string{"status", "--json"})
+
+	assert.Equal(t, cli.ExitMachine, unreadable.code)
+	assert.Contains(t, unreadable.errOut, "remember: read the queues of the sessions: ")
+	assert.Empty(t, unreadable.out)
+}
+
+func TestStatusRefusesATimeoutThatIsNotAboveZero(t *testing.T) {
+	homes(t)
+	for _, args := range [][]string{{"status", "--json", "--timeout", "0s"}, {"status", "--timeout", "-1s"}} {
+		r := run(t, args)
+
+		assert.Equal(t, cli.ExitRefused, r.code, args)
+		assert.Equal(t, "remember: the --timeout of status is a duration above zero, such as 3s\n", r.errOut, args)
+	}
+}
+
+func TestStatusWaitsForTheTimeoutItIsGiven(t *testing.T) {
+	home := homes(t)
+	n := newNetwork(t, api{versionRoute: func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }})
+	n.pairHome(t, home)
+
+	start := time.Now()
+	r := run(t, []string{"status", "--timeout", "100ms"})
+	elapsed := time.Since(start)
+
+	assert.NotEqual(t, 0, r.code)
+	assert.Contains(t, r.out, "answers  no: ")
+	assert.Less(t, elapsed, hostDefault, "it waits what --timeout gives, not its 10 s")
+}
+
+func TestStatusJSONReportsAWriterThatFails(t *testing.T) {
+	homes(t)
+
+	code := execute(t, []string{"status", "--json"}, &failAfter{n: 0})
+
+	assert.Equal(t, cli.ExitFailed, code)
+}
+
+func TestStatusJSONFailsOnAKeyOthersCanRead(t *testing.T) {
+	home := homes(t)
+	newNetwork(t, api{}).pairHome(t, home)
+	require.NoError(t, os.Chmod(home.ClientDir(), 0o755)) //nolint:gosec // the test exposes it
+
+	r := run(t, []string{"status", "--json"})
+
+	assert.Equal(t, cli.ExitMachine, r.code)
+	assert.Contains(t, r.errOut, "KEY_EXPOSED")
+	assert.Empty(t, r.out)
+}
+
+func TestStatusJSONSaysAMachineWithoutItsKeyIsNotPairedAndMakesNone(t *testing.T) {
+	home := homes(t)
+	newNetwork(t, api{}).pairHome(t, home)
+	key := filepath.Join(home.ClientDir(), file.KeyFile)
+	require.NoError(t, os.Remove(key))
+
+	r := run(t, []string{"status", "--json"})
+
+	require.Equal(t, 0, r.code, r.errOut)
+	assert.Contains(t, r.out, `"paired":true,`)
+	assert.Contains(t, r.out, `"answers":false,"queued":0,"problem":"NOT_PAIRED"}`)
+	assert.NoFileExists(t, key)
+}
+
+func TestStatusJSONTakesAPairingItCannotReadForNone(t *testing.T) {
+	home := homes(t)
+	require.NoError(t, os.MkdirAll(home.ClientDir(), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(home.ClientDir(), client.PairingFile), []byte("not json"), 0o600))
+
+	r := run(t, []string{"status", "--json"})
+
+	require.Equal(t, 0, r.code, r.errOut)
+	assert.Equal(t, `{"version":"`+thisVersion()+`","paired":false,"queued":0,"problem":"NOT_PAIRED"}`+"\n", r.out)
+}
+
+func TestStatusJSONSaysAPairingInAModeItDoesNotSpeakIsIncompatible(t *testing.T) {
+	home := homes(t)
+	newNetwork(t, api{}).pairHome(t, home)
+	path := filepath.Join(home.ClientDir(), client.PairingFile)
+	pairing := readJSON(t, path)
+	pairing["mode"] = "cloudflare"
+	data, err := json.Marshal(pairing)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, data, 0o600))
+
+	r := run(t, []string{"status", "--json"})
+
+	require.Equal(t, 0, r.code, r.errOut)
+	assert.Equal(t, `{"version":"`+thisVersion()+`","paired":true,"queued":0,"problem":"INCOMPATIBLE"}`+"\n", r.out)
+}
+
+func TestStatusJSONLeavesOutTheQueuesItDoesNotCountInTime(t *testing.T) {
+	home := homes(t)
+	require.NoError(t, files.New(home.Queue(), 0, zerolog.Nop()).Append(t.Context(), "session-1", []byte("a turn")))
+	// The lock of the folder of the queues, which every reader of the queues waits for.
+	lock, err := os.OpenFile(filepath.Join(home.Queue(), ".lock"), os.O_RDWR, 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = lock.Close() })
+	require.NoError(t, syscall.Flock(int(lock.Fd()), syscall.LOCK_EX))
+
+	start := time.Now()
+	r := run(t, []string{"status", "--json", "--timeout", "100ms"})
+	elapsed := time.Since(start)
+
+	require.Equal(t, 0, r.code, r.errOut)
+	assert.Equal(t, `{"version":"`+thisVersion()+`","paired":false,"problem":"NOT_PAIRED"}`+"\n", r.out)
+	assert.Less(t, elapsed, hostDefault, "it counts within what --timeout gives")
 }
