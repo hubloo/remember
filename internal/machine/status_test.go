@@ -13,6 +13,7 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/hubloo/remember/internal/capture/files"
 	"github.com/hubloo/remember/internal/client"
@@ -474,4 +475,169 @@ func TestStatusJSONLeavesOutTheQueuesItDoesNotCountInTime(t *testing.T) {
 	require.Equal(t, 0, r.code, r.errOut)
 	assert.Equal(t, `{"version":"`+thisVersion()+`","paired":false,"problem":"NOT_PAIRED"}`+"\n", r.out)
 	assert.Less(t, elapsed, hostDefault, "it counts within what --timeout gives")
+}
+
+// listing answers the credentials of statuses on GET /v1/credentials.
+func listing(statuses ...*rememberv1.CredentialsStatus) api {
+	return api{"GET /v1/credentials": func(w http.ResponseWriter, r *http.Request) {
+		writeMessage(w, r, http.StatusOK, &rememberv1.ListCredentialsResponse{Credentials: statuses})
+	}}
+}
+
+// own are credentials the person gave, at givenAt, for a gateway, failing at failedAt for why
+// unless why is empty.
+func own(why string) *rememberv1.CredentialsStatus {
+	c := &rememberv1.CredentialsStatus{Type: "claude-code", Own: true, Since: timestamppb.New(givenAt), BaseUrlHost: "gateway.example.com"}
+	if why != "" {
+		c.FailedAt, c.Failure = timestamppb.New(failedAt), why
+	}
+	return c
+}
+
+func TestStatusTellsWhoseCredentialsTheWorkOfThePersonRunsWith(t *testing.T) {
+	tests := map[string]struct {
+		routes api
+		line   string
+	}{
+		"the server's": {
+			routes: listing(&rememberv1.CredentialsStatus{Type: "claude-code"}),
+			line:   "claude-code: the server's",
+		},
+		"yours": {
+			routes: listing(own("")),
+			line:   "claude-code: yours at gateway.example.com since " + minute(givenAt),
+		},
+		"yours, refused": {
+			routes: listing(own("REFUSED")),
+			line: "claude-code: yours at gateway.example.com since " + minute(givenAt) + ", failing since " + minute(failedAt) +
+				": refused by the provider (REFUSED): your work waits until they work again, or until you give them again, " +
+				"or others, with remember credentials set claude-code",
+		},
+		"yours, out of reach": {
+			routes: listing(own("UNREACHABLE")),
+			line: "claude-code: yours at gateway.example.com since " + minute(givenAt) + ", failing since " + minute(failedAt) +
+				": their API cannot be reached (UNREACHABLE): your work waits until they work again, or until you give them " +
+				"again, or others, with remember credentials set claude-code",
+		},
+		"a server that fails to tell": {
+			routes: api{"GET /v1/credentials": failing(http.StatusInternalServerError, "INTERNAL")},
+			line:   "unknown: it failed",
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			home := homes(t)
+			n := newNetwork(t, tt.routes)
+			n.pairHome(t, home)
+
+			r := run(t, []string{"status"})
+
+			require.Equal(t, 0, r.code, r.errOut)
+			assert.Equal(t, "server      "+n.url+"\n"+
+				"paired      as laptop, for ada\n"+
+				"answers     remember v0.3.0 (go1.27.1), api v1\n"+
+				"credentials "+tt.line+"\n"+
+				"queued      nothing\n", r.out)
+		})
+	}
+}
+
+func TestStatusJSONTellsWhoseCredentialsTheWorkOfThePersonRunsWith(t *testing.T) {
+	tests := map[string]struct {
+		routes      api
+		credentials string
+		problem     string
+	}{
+		"the server's": {routes: listing(&rememberv1.CredentialsStatus{Type: "claude-code"}), credentials: `{"claude-code":"server"}`},
+		"yours":        {routes: listing(own("")), credentials: `{"claude-code":"own"}`},
+		"yours refused": {
+			routes:      listing(own("REFUSED")),
+			credentials: `{"claude-code":"own"},"credentials_failure":{"claude-code":"REFUSED"}`, problem: "CREDENTIALS_REFUSED",
+		},
+		"yours out of reach": {
+			routes:      listing(own("UNREACHABLE")),
+			credentials: `{"claude-code":"own"},"credentials_failure":{"claude-code":"UNREACHABLE"}`, problem: "CREDENTIALS_FAILING",
+		},
+		"yours, a model their API does not know": {
+			routes:      listing(own("MODEL_NOT_FOUND")),
+			credentials: `{"claude-code":"own"},"credentials_failure":{"claude-code":"MODEL_NOT_FOUND"}`, problem: "CREDENTIALS_FAILING",
+		},
+		"a refusal before any other failure": {
+			routes: listing(own("UNREACHABLE"), &rememberv1.CredentialsStatus{
+				Type: "codex", Own: true, Since: timestamppb.New(givenAt), FailedAt: timestamppb.New(failedAt), Failure: "REFUSED",
+			}, own("UNSEALABLE")),
+			credentials: `{"claude-code":"own","codex":"own"},"credentials_failure":{"claude-code":"UNSEALABLE","codex":"REFUSED"}`,
+			problem:     "CREDENTIALS_REFUSED",
+		},
+		"the server's, whatever it says of a failure": {
+			routes:      listing(&rememberv1.CredentialsStatus{Type: "claude-code", Failure: "REFUSED"}),
+			credentials: `{"claude-code":"server"}`,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			home := homes(t)
+			n := newNetwork(t, tt.routes)
+			n.pairHome(t, home)
+
+			r := run(t, []string{"status", "--json"})
+
+			require.Equal(t, 0, r.code, r.errOut)
+			assert.Equal(t, `{"version":"`+thisVersion()+`","paired":true,"server":"`+n.url+`","person":"ada","machine":"laptop",`+
+				`"answers":true,"server_version":"v0.3.0","api":"v1","queued":0,"credentials":`+tt.credentials+
+				`,"problem":"`+tt.problem+`"}`+"\n", r.out)
+		})
+	}
+}
+
+func TestStatusJSONLeavesOutTheCredentialsTheServerDoesNotTell(t *testing.T) {
+	tests := map[string]api{
+		"a server that fails to tell":         {"GET /v1/credentials": failing(http.StatusInternalServerError, "INTERNAL")},
+		"a server older than the credentials": {},
+		"a server that takes none":            listing(),
+		"a server of another api": {
+			versionRoute:          serving("v2"),
+			"GET /v1/credentials": func(http.ResponseWriter, *http.Request) { t.Error("the credentials are asked") },
+		},
+	}
+	for name, routes := range tests {
+		t.Run(name, func(t *testing.T) {
+			home := homes(t)
+			n := newNetwork(t, routes)
+			n.pairHome(t, home)
+
+			r := run(t, []string{"status", "--json"})
+
+			require.Equal(t, 0, r.code, r.errOut)
+			var got map[string]any
+			require.NoError(t, json.Unmarshal([]byte(r.out), &got))
+			assert.NotContains(t, got, "credentials")
+			assert.NotContains(t, got, "credentials_failure")
+			assert.NotEqual(t, "CREDENTIALS_REFUSED", got["problem"])
+			assert.NotEqual(t, "CREDENTIALS_FAILING", got["problem"])
+		})
+	}
+}
+
+func TestStatusJSONPrintsNoTypeOfAgentThatDrivesTheTerminal(t *testing.T) {
+	home := homes(t)
+	n := newNetwork(t, listing(&rememberv1.CredentialsStatus{Type: "claude-code\x1b[2J"}))
+	n.pairHome(t, home)
+
+	r := run(t, []string{"status", "--json"})
+
+	require.Equal(t, 0, r.code, r.errOut)
+	assert.Contains(t, r.out, `"credentials":{"claude-code[2J":"server"}`)
+}
+
+func TestStatusJSONPrintsNoFailureThatDrivesTheTerminal(t *testing.T) {
+	home := homes(t)
+	n := newNetwork(t, listing(own("UNREACHABLE\x1b[2J")))
+	n.pairHome(t, home)
+
+	r := run(t, []string{"status", "--json"})
+
+	require.Equal(t, 0, r.code, r.errOut)
+	assert.Contains(t, r.out, `"credentials_failure":{"claude-code":"UNREACHABLE[2J"}`)
+	assert.Contains(t, r.out, `"problem":"CREDENTIALS_FAILING"`)
 }

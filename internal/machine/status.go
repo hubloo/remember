@@ -39,8 +39,9 @@ func statusCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "Tell which server this machine reaches, for whom, whether it answers, and what waits for it",
-		Long: "Tell which server this machine reaches, for whom, and whether it answers: its version, and " +
-			"whether it serves the api of this remember; then what the hooks of the agent have not sent it yet. " +
+		Long: "Tell which server this machine reaches, for whom, and whether it answers: its version, " +
+			"whether it serves the api of this remember, and whose credentials the calls of a model it makes for " +
+			"your work run with; then what the hooks of the agent have not sent it yet. " +
 			"Exits 4 when the server is unreachable. --json prints one JSON object for a program instead, " +
 			"and exits 0 whatever the server answers.",
 		Args: cobra.NoArgs,
@@ -131,7 +132,35 @@ func (s *status) ask(ctx context.Context, timeout time.Duration) error {
 			client.ErrIncompatibleAPI, s.server, strings.Join(apis, ", "), client.APIVersion)
 	}
 	s.add("answers", fmt.Sprintf("%s, api %s", running, strings.Join(apis, ", ")))
+	s.credentials(ctx)
 	return nil
+}
+
+// credentials tells whose credentials the calls of a model the server makes for the person run
+// with, and when and why theirs fail. A server older than the credentials, which does not know
+// their route, gets no line: its calls run with its own.
+func (s *status) credentials(ctx context.Context) {
+	listed, err := s.client.ListCredentials(ctx, &rememberv1.ListCredentialsRequest{})
+	switch {
+	case errors.Is(err, client.ErrNotFound):
+		return
+	case err != nil:
+		s.add("credentials", "unknown: "+why(err))
+		return
+	}
+	parts := make([]string, 0, len(listed.GetCredentials()))
+	for _, c := range listed.GetCredentials() {
+		agent := shown(c.GetType())
+		whose := whoseCredentials(c)
+		if c.GetFailure() != "" {
+			whose += fmt.Sprintf(": your work waits until they work again, or until you give them again, or others, "+
+				"with remember credentials set %s", agent)
+		}
+		parts = append(parts, agent+": "+whose)
+	}
+	if len(parts) > 0 {
+		s.add("credentials", strings.Join(parts, "; "))
+	}
 }
 
 // count tells what waits in the queues of the sessions of this machine, and returns why the queues
@@ -184,9 +213,17 @@ func (s *status) add(label, value string) {
 	s.lines = append(s.lines, [2]string{label, value})
 }
 
+// labelWidth is the width of the shortest column of the labels: the values of status line up after
+// the longest of them.
+const labelWidth = 8
+
 func (s *status) write(w io.Writer) error {
+	width := labelWidth
 	for _, line := range s.lines {
-		if err := say(w, "%-8s %s\n", line[0], line[1]); err != nil {
+		width = max(width, len(line[0]))
+	}
+	for _, line := range s.lines {
+		if err := say(w, "%-*s %s\n", width, line[0], line[1]); err != nil {
 			return err
 		}
 	}
@@ -205,6 +242,21 @@ const (
 	// problemIncompatible is a server that serves no version of the api this remember speaks, or
 	// that this remember reaches in no mode it speaks.
 	problemIncompatible = "INCOMPATIBLE"
+	// problemCredentialsRefused is credentials the person gave the server that its provider refused:
+	// the work of the person waits until they work again, or the person gives them again.
+	problemCredentialsRefused = "CREDENTIALS_REFUSED"
+	// problemCredentialsFailing is credentials the person gave the server that fail otherwise, the
+	// code of their failure in credentials_failure: the work of the person waits alike.
+	problemCredentialsFailing = "CREDENTIALS_FAILING"
+)
+
+// Whose credentials the calls of a model for the work of the person run with, per type of agent, as
+// status --json names them: they never change their names.
+const (
+	// credentialsOwn is the credentials the person gave the server.
+	credentialsOwn = "own"
+	// credentialsServer is the server's own.
+	credentialsServer = "server"
 )
 
 // serverLimit bounds the address of the server status --json gives, in characters, as shownLimit
@@ -231,6 +283,14 @@ type hostStatus struct {
 	// Queued is how many records wait in the queues of the sessions for the server; none when
 	// they were not counted within the deadline.
 	Queued *int `json:"queued,omitempty"`
+	// Credentials are, per type of agent, whose credentials the calls of a model the server makes
+	// for the person run with: credentialsOwn or credentialsServer. None when the server did not
+	// tell, such as a server that does not answer, or one older than the credentials.
+	Credentials map[string]string `json:"credentials,omitempty"`
+	// CredentialsFailure is, per type of agent whose credentials of the person fail, why, as the
+	// server names it (REFUSED, UNREACHABLE, MODEL_NOT_FOUND, TIMEOUT, UNSEALABLE, UNRESOLVED,
+	// BASE_URL_REFUSED); none when none fail.
+	CredentialsFailure map[string]string `json:"credentials_failure,omitempty"`
 	// Problem is what keeps Remember from working for the person of the home, empty for nothing.
 	Problem string `json:"problem"`
 }
@@ -311,9 +371,44 @@ func (s *hostStatus) ask(ctx context.Context, c client.Client, server string) er
 		s.API = clean(strings.Join(v.GetApiVersions(), ", "), shownLimit)
 		if !slices.Contains(v.GetApiVersions(), client.APIVersion) {
 			s.Problem = problemIncompatible
+			return nil
 		}
+		s.credentials(ctx, c)
 	}
 	return nil
+}
+
+// credentials asks the server whose credentials the calls of a model for the person run with,
+// within what is left of the deadline, and names a failure of theirs as the problem: a refusal of
+// the provider before any other failure. A server that does not tell leaves them out.
+func (s *hostStatus) credentials(ctx context.Context, c client.Client) {
+	listed, err := c.ListCredentials(ctx, &rememberv1.ListCredentialsRequest{})
+	if err != nil {
+		return
+	}
+	for _, status := range listed.GetCredentials() {
+		if s.Credentials == nil {
+			s.Credentials = map[string]string{}
+		}
+		agent := clean(status.GetType(), shownLimit)
+		whose := credentialsServer
+		if status.GetOwn() {
+			whose = credentialsOwn
+		}
+		s.Credentials[agent] = whose
+		if !status.GetOwn() || status.GetFailure() == "" {
+			continue
+		}
+		if s.CredentialsFailure == nil {
+			s.CredentialsFailure = map[string]string{}
+		}
+		s.CredentialsFailure[agent] = clean(status.GetFailure(), shownLimit)
+		if status.GetFailure() == failureRefused {
+			s.Problem = problemCredentialsRefused
+		} else if s.Problem != problemCredentialsRefused {
+			s.Problem = problemCredentialsFailing
+		}
+	}
 }
 
 // counted is what the count of the queues gave.
