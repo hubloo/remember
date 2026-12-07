@@ -76,6 +76,11 @@ remember setup claude-code
 `join` pairs the machine with the server; `setup` plugs the hooks and the tools of Remember into
 Claude Code and turns off its own memory. `remember setup claude-code --remove` puts everything back.
 
+An app that starts the sessions of your agent itself plugs Remember into each of them instead of
+`setup`, for each person it runs sessions for, without touching your settings:
+`remember plug claude-code --json` prints the hooks, the tools and the environment a session needs,
+and `remember status --json` how Remember stands for that person on the machine.
+
 The first time, ask your agent to read the memory of its own tool and write what is still true with
 `remember`.
 
@@ -92,7 +97,7 @@ it, teach it something, correct it, or delete what should not be kept.
 ## Documentation
 
 - [The configuration](docs/conventions/config.md): the file of the server, its models and its
-  network.
+  network, and what an app that starts the sessions of your agent reads to plug Remember into them.
 
 ## Contributing
 
