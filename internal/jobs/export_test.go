@@ -30,6 +30,12 @@ func NewWaker() *waker { return newWaker() }
 // Signal returns the signal the runner reads to know the work name was woken.
 func (w *waker) Signal(name string) <-chan struct{} { return w.signal(name) }
 
+// Release returns the release the runner of the work name reads.
+func (w *waker) Release(name string) <-chan struct{} { return w.release(name) }
+
+// Released returns the people released for the work name since it last asked.
+func (w *waker) Released(name string) []int64 { return w.released(name) }
+
 // Register returns the registration of w, as AsWork makes it.
 func Register(w Work, opts ...Option) Registration { return register(w, opts) }
 
@@ -37,8 +43,8 @@ func Register(w Work, opts ...Option) Registration { return register(w, opts) }
 type Clock = clock
 
 // StartRunner starts the runner of works, which reads the time from c, and returns it, the Waker
-// of its works and how to stop it.
-func StartRunner(works []Registration, ledger Ledger, c Clock, log zerolog.Logger) (Runner, Waker, func(context.Context) error, error) {
+// of its works, which releases what it holds as well, and how to stop it.
+func StartRunner(works []Registration, ledger Ledger, c Clock, log zerolog.Logger) (Runner, Wakers, func(context.Context) error, error) {
 	w := newWaker()
 	r, err := newRunner(works, w, ledger, c, log)
 	if err != nil {
@@ -46,6 +52,12 @@ func StartRunner(works []Registration, ledger Ledger, c Clock, log zerolog.Logge
 	}
 	r.start()
 	return r, w, r.stop, nil
+}
+
+// Wakers wakes the works of a runner and releases what it holds.
+type Wakers interface {
+	Waker
+	Releaser
 }
 
 const (
