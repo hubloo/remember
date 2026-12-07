@@ -193,6 +193,18 @@ func TestMCPFailsWhenThePairingCannotBeRead(t *testing.T) {
 	assert.Contains(t, readLog(t, home.HooksLog()), "the memory cannot be reached")
 }
 
+func TestMCPLogsWhyAHomeWithoutAPairingWhoseSocketDoesNotFitReachesNoServer(t *testing.T) {
+	home := longHomes(t)
+
+	r := run(t, []string{"mcp"})
+
+	assert.Equal(t, cli.ExitMachine, r.code)
+	assert.Contains(t, r.errOut, "INVALID_HOME")
+	log := readLog(t, home.HooksLog())
+	assert.Contains(t, log, "the memory cannot be reached")
+	assert.Contains(t, log, "INVALID_HOME")
+}
+
 func TestMCPNeedsAHome(t *testing.T) {
 	homes(t)
 	t.Setenv("REMEMBER_HOME", "relative")
