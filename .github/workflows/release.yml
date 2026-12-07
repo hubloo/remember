@@ -1,0 +1,42 @@
+name: release
+
+# A pushed tag vX.Y.Z or vX.Y.Z-rc.N becomes a GitHub Release, whose notes git-cliff writes from the
+# last final release. scripts/release.sh cuts the tag; its --publish mode, run here, checks the tag
+# again (on main, CI green) before it publishes.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  # To create the release.
+  contents: write
+  # To read the CI of the tagged commit.
+  actions: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The whole history and the tags: the notes run from the last final release.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      # Pinned to its commit, the one third-party action of a job whose token can write the
+      # releases: a tag moved upstream cannot change what runs here.
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      # git-cliff is all the job needs: no install script runs next to a token that can write.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release.sh --publish "$TAG"
