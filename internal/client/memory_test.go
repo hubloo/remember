@@ -2,6 +2,7 @@ package client_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -277,6 +278,42 @@ func TestRememberAndForgetOfARecordTheServerDoesNotHoldFindNothing(t *testing.T)
 		require.ErrorIs(t, err, mcp.ErrNotFound, name)
 	}
 	require.ErrorIs(t, forget, client.ErrNotFound)
+}
+
+func TestRememberOfAReplacesThatNamesNoFactSaysWhatItNames(t *testing.T) {
+	for kind, want := range map[rememberv1.Kind]string{
+		rememberv1.Kind_KIND_THREAD:          "thread",
+		rememberv1.Kind_KIND_SESSION_SUMMARY: "summary",
+		rememberv1.Kind_KIND_JOURNAL_ENTRY:   "entry",
+		rememberv1.Kind(99):                  "",
+	} {
+		c := mocks.NewClient(t)
+		c.EXPECT().Remember(mock.Anything, mock.Anything).Return(nil, &client.Error{Status: 404, Code: "NOT_FOUND", Kind: kind}).Once()
+
+		_, err := client.NewMemory(c).Remember(t.Context(), mcp.Fact{Statement: "a fact", Replaces: 46})
+
+		notAFact, ok := errors.AsType[*mcp.NotAFactError](err)
+		require.True(t, ok, kind)
+		assert.Equal(t, want, notAFact.Kind, kind)
+		require.NotErrorIs(t, err, mcp.ErrNotFound, kind)
+		require.ErrorIs(t, err, client.ErrNotFound, kind)
+	}
+}
+
+func TestRememberOfAReplacesTheServerNamesNoOtherKindOfIsNotFound(t *testing.T) {
+	for name, answer := range map[string]error{
+		"no kind":      &client.Error{Status: 404, Code: "NOT_FOUND"},
+		"a fact":       &client.Error{Status: 404, Code: "NOT_FOUND", Kind: rememberv1.Kind_KIND_FACT},
+		"no NOT_FOUND": &client.Error{Status: 400, Code: "INVALID_ARGUMENT", Kind: rememberv1.Kind_KIND_THREAD},
+	} {
+		c := mocks.NewClient(t)
+		c.EXPECT().Remember(mock.Anything, mock.Anything).Return(nil, answer).Once()
+
+		_, err := client.NewMemory(c).Remember(t.Context(), mcp.Fact{Statement: "a fact", Replaces: 46})
+
+		_, notAFact := errors.AsType[*mcp.NotAFactError](err)
+		assert.False(t, notAFact, name)
+	}
 }
 
 func TestForgetForgets(t *testing.T) {

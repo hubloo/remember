@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	rememberv1 "github.com/hubloo/remember/pkg/gen/remember/v1"
 )
 
 // maxMessage bounds the sentence of an Error, in runes: an error goes to a log or a terminal.
@@ -53,6 +55,9 @@ type Error struct {
 	// Message is the sentence of the server, which never holds what a session holds, a key, a
 	// token nor a pairing code.
 	Message string
+	// Kind is the kind of the record of the person an id of the request names, when the server
+	// answered that its route takes another kind there; KIND_UNSPECIFIED otherwise.
+	Kind rememberv1.Kind
 }
 
 // newError returns the Error of an answer of status that carried code and message, either of which

@@ -80,6 +80,19 @@ func TestAnErrorIsReadInProtobufToo(t *testing.T) {
 	assert.Equal(t, "50 ids at most", answered.Message)
 }
 
+func TestAnErrorKeepsTheKindOfTheRecordItNames(t *testing.T) {
+	for name, options := range map[string][]client.Option{"json": nil, "protobuf": {client.WithProtobuf()}} {
+		_, err := searchAt(t, func(w http.ResponseWriter, r *http.Request) {
+			writeMessage(w, r, http.StatusNotFound, &rememberv1.Error{Code: "NOT_FOUND", Message: "no fact", Kind: rememberv1.Kind_KIND_THREAD})
+		}, options...)
+
+		require.ErrorIs(t, err, client.ErrNotFound, name)
+		var answered *client.Error
+		require.ErrorAs(t, err, &answered, name)
+		assert.Equal(t, client.Error{Status: http.StatusNotFound, Code: "NOT_FOUND", Message: "no fact", Kind: rememberv1.Kind_KIND_THREAD}, *answered, name)
+	}
+}
+
 func TestAnAnswerWithoutAnErrorTakesTheCodeOfItsStatus(t *testing.T) {
 	for status, sentinel := range map[int]error{
 		http.StatusBadRequest:            client.ErrInvalidArgument,

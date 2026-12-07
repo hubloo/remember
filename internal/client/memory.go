@@ -146,6 +146,9 @@ func (m *memory) Remember(ctx context.Context, fact mcp.Fact) (mcp.Remembered, e
 		Replaces:  uint64(fact.Replaces),
 	})
 	if err != nil {
+		if notAFact := notAFact(err); notAFact != nil {
+			return mcp.Remembered{}, notAFact
+		}
 		return mcp.Remembered{}, memoryError(err, true)
 	}
 	remembered := mcp.Remembered{ID: idOf(done.GetId()), Replaced: idOf(done.GetReplacedId())}
@@ -232,6 +235,19 @@ func memoryError(err error, names bool) error {
 		return &translated{as: mcp.ErrNotFound, err: err}
 	}
 	return err
+}
+
+// notAFact is err as the tools read it when the server found that the replaces of a fact names a
+// record of the person of another kind: an *mcp.NotAFactError that names it. Nil for any other
+// error, such as the NOT_FOUND of an id that names nothing of the person, or of an older server,
+// which names no kind.
+func notAFact(err error) error {
+	answer, ok := errors.AsType[*Error](err)
+	if !ok || !errors.Is(answer, ErrNotFound) ||
+		answer.Kind == rememberv1.Kind_KIND_UNSPECIFIED || answer.Kind == rememberv1.Kind_KIND_FACT {
+		return nil
+	}
+	return &translated{as: &mcp.NotAFactError{Kind: kindName(answer.Kind)}, err: err}
 }
 
 // translated is an error of the client that is also an error of the tools.
