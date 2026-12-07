@@ -45,8 +45,15 @@
 ## The home folder
 
 Everything Remember keeps lives under its home folder, readable by its owner alone (`0700`). Its
-path is absolute and short enough for the socket of the server to fit the 103 bytes of a Unix socket
-path: one that breaks either is refused (`INVALID_HOME`).
+path is absolute, else refused (`INVALID_HOME`). The socket of the server, `server/remember.sock`,
+must fit the 103 bytes of a Unix socket path, and only what uses it checks that it does, refusing a
+home whose socket is longer before it makes anything (`INVALID_HOME`): the server, which listens on
+it (`remember serve`, `remember install`), and `remember provider`, which keeps the keys of that
+server; the administration, which dials it (`remember pair`, `remember users`, `remember restore`);
+and a command of a home paired with no server, which reaches the server of this machine through it.
+A home paired with a server over the network never opens the socket, and takes any length:
+`remember join`, `remember status --json` before it and every command after it work there, as a
+host keeps the home of each person deep in a folder of its own (the plug of a host, below).
 
 | Path                   | What it holds                                                                          |
 | ---------------------- | -------------------------------------------------------------------------------------- |
@@ -207,9 +214,10 @@ off stay, and the command names them.
 A program that starts the sessions of an agent itself, such as an app that drives agents, plugs
 Remember into each session in place of `remember setup`, without writing the settings of the user,
 for the person whose home folder `REMEMBER_HOME` names: each person has their own home, and joins
-their own server into it (`REMEMBER_HOME=<home> remember join`). The program runs two commands with
-that home in their environment, and reads the JSON they print on their standard output, whose names
-and codes never change.
+their own server into it (`REMEMBER_HOME=<home> remember join`). The home may be of any length: a
+home paired over the network never opens the socket of the server (the home folder, above). The
+program runs two commands with that home in their environment, and reads the JSON they print on
+their standard output, whose names and codes never change.
 
 `remember status --json` prints one object, and exits 0 whatever the server answers: only a problem
 of the machine fails it, as it fails `remember status` (`INVALID_HOME`, `PAIRING_EXPOSED`,
@@ -427,6 +435,6 @@ for its provider (`MODEL_UNAVAILABLE`), since the key would travel in clear.
   fingerprint of its key, the machine and the person the server answered. Every command reads it:
   with it, the command reaches that server, presenting the key of the machine; without it, the
   server of the machine itself, over its Unix socket, which a process of another user may not serve
-  (`FOREIGN_SERVER`). A pairing of another user, or that others than its owner can write, is
+  (`FOREIGN_SERVER`), and which a home too long for it cannot reach (`INVALID_HOME`). A pairing of another user, or that others than its owner can write, is
   refused (`PAIRING_EXPOSED`), as one the client cannot read (`INVALID_PAIRING`); the client speaks
   `mtls` alone (`UNSUPPORTED_MODE`).
