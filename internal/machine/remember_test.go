@@ -76,6 +76,20 @@ func TestRememberRefusesToReplaceWhatTheMemoryDoesNotHold(t *testing.T) {
 	assert.Equal(t, "remember: #12 is not in the memory; nothing was written\n", r.errOut)
 }
 
+func TestRememberRefusesToReplaceWhatIsNotAFact(t *testing.T) {
+	home := homes(t)
+	inProject(t)
+	serveSocket(t, home, api{"POST /v1/remember": func(w http.ResponseWriter, r *http.Request) {
+		writeMessage(w, r, http.StatusNotFound, &rememberv1.Error{Code: "NOT_FOUND", Message: "it failed", Kind: rememberv1.Kind_KIND_THREAD})
+	}})
+
+	r := run(t, []string{"remember", "The tests run with -short", "--why", "a full run takes an hour", "--replaces", "#46"})
+
+	assert.Equal(t, cli.ExitRefused, r.code)
+	assert.Equal(t, "remember: #46 is a thread, not a fact: only a fact can be replaced, and nothing was written. "+
+		"Remember the statement without replaces; a thread closes on its own at the end of a later session that finishes it\n", r.errOut)
+}
+
 func TestRememberRefusesAFactWithoutWhatItNeeds(t *testing.T) {
 	homes(t)
 	for want, args := range map[string][]string{
