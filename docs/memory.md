@@ -199,12 +199,26 @@ that names anything else writes nothing, and is refused before the model is aske
   that no draft is merged as it is forgotten. A fact a forgotten fact replaced stays replaced, its
   `replaced_by` 0. A recall the server keeps drops a forgotten record.
 - A machine keeps a copy of the answer of a recall in the state of its session, until an action
-  delivers it (the recall, above). Forgetting from that machine, with the tool `remember` or
-  `remember forget`, strikes the record out of every copy the machine keeps, under the lock of the
-  states, whatever the server answered. A copy on another machine can still deliver it: that of a
-  near server only when the server leaves the question of an action without an answer, that of a
-  far one at the next action, and at the latest at the first action of the turn after next. No
-  copy outlives its session.
+  delivers it (the recall, above), and the last recap of each project (the recap, below). Forgetting
+  from that machine, with the tool `remember` or `remember forget`, strikes the record out of every
+  copy the machine keeps, whatever the server answered. Under the lock of the recaps, it first
+  records the tombstone of the record, its id and the time of the strike, in `client/forgotten`
+  (config.md), then strikes it out of every recap the folder holds once it is locked: each line of
+  the record, with a section it leaves without a line, a recap left without a line of memory being
+  empty. Then, under the lock of the states, it strikes it out of the answers they keep.
+- An answer the server began before the forget can reach a hook after the strike: a recap or a
+  recall in flight, or one a hook waits to keep for the lock. A hook strikes the records the machine
+  holds a tombstone of out of every answer of the server it keeps, the recaps under their lock and
+  the answers of the recalls under the lock of the states, and out of what it prints, the recap of a
+  start of a session and the recall of an action. A tombstone lasts an hour, well past the budget of
+  any hook, the longest a hook holds an answer; a forget lets go of those past it. A file of
+  tombstones that does not read keeps no new recap until an hour after it was written, or the next
+  forget writes it again.
+- A copy of an answer on another machine can still deliver it: that of a near server only when the
+  server leaves the question of an action without an answer, that of a far one at the next action,
+  and at the latest at the first action of the turn after next; no such copy outlives its session. A
+  recap kept on another machine holds it until a turn or a start of a session there reaches the
+  server.
 - The forgotten text never stays because the model misbehaves. Each run the model fails is a miss:
   an answer outside its schema, one that leaves out a record or a field of one, any other failure of
   the model. An outage is no miss, whether of the model or of the credentials the work of the person
@@ -342,13 +356,14 @@ threads". Every line of memory ends with two spaces and its id; the recap is in 
 - The server stamps a recap with the instant it begins to build it, before it reads the memory: a
   recap holds no record forgotten before its stamp. Its age counts from its stamp, or from when the
   machine received it when the clock of the server put the stamp later, and is never below nothing.
-- A recap kept is the server's answer whole, an empty one too, never merged with the one before, and
-  replaced under the lock of the folder of the recaps. An answer stamped before the recap kept, as a
-  hook slower than another may receive it, leaves that one in place, and the hook logs it: once the
-  machine keeps a recap stamped after a forget, the forgotten record never comes back to it. An
-  answer stamped earlier by 8 s or more, the budget of a hook, which no hook holds an answer for,
-  comes from a clock set back, that of the server or of another server joined since: it takes the
-  place of the recap kept, which never stays frozen on a clock that ran ahead.
+- A recap kept is the server's answer whole, an empty one too, without the records the machine holds
+  a tombstone of (Forgetting, above), never merged with the one before, and replaced under the lock
+  of the folder of the recaps. An answer stamped before the recap kept, as a hook slower than
+  another may receive it, leaves that one in place, and the hook logs it: once the machine keeps a
+  recap stamped after a forget, the forgotten record never comes back to it. An answer stamped
+  earlier by 8 s or more, the budget of a hook, which no hook holds an answer for, comes from a
+  clock set back, that of the server or of another server joined since: it takes the place of the
+  recap kept, which never stays frozen on a clock that ran ahead.
 
 ## The recall
 
