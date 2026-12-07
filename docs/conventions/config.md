@@ -79,6 +79,7 @@ keeps the home of each person deep in a folder of its own (the plug of a host, b
 | `client/recaps/`       | the last recap of each project                                                         |
 | `client/queue/`        | the queue of each session, until the server confirms it                                |
 | `client/sessions/`     | the state of each session, its recall included (`0600`), forgotten 7 days untouched    |
+| `client/forgotten`     | the tombstones of the records forgotten from this machine within the hour (`0600`)     |
 | `client/hooks.log`     | the log of the hooks and of the MCP server of each session; `hooks.log.1` past 8 MiB   |
 | `client/agents/`       | what setup changed in the settings of agents, kept for `--remove`, the doctor and plug |
 
