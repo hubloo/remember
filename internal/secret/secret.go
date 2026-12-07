@@ -40,3 +40,16 @@ type Keys interface {
 	// Remove forgets the key of provider, and returns false when none was kept.
 	Remove(ctx context.Context, provider string) (bool, error)
 }
+
+// Sealer seals the secrets the server keeps in its database, such as the credentials the people
+// give it, under the key of the server: a seal opens only under the same key of the server, and
+// only with the additional data it was sealed with, which binds it to what and whom it is for. It
+// never opens as the key of a provider, nor a key of a provider through it.
+type Sealer interface {
+	// Seal returns plaintext sealed, bound to additionalData. Each seal draws a nonce of its own:
+	// the same plaintext sealed twice gives two seals.
+	Seal(ctx context.Context, plaintext, additionalData []byte) ([]byte, error)
+	// Open returns what sealed holds, or ErrUnsealable when it does not open with additionalData
+	// under the key of the server: damaged, sealed under another key, or bound to something else.
+	Open(ctx context.Context, sealed, additionalData []byte) ([]byte, error)
+}
