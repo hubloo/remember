@@ -14,9 +14,10 @@
   variables of Claude Code below for them. Setup writes one in the settings of Claude Code too: the
   variable that turns off its memory (the memory of setup, below).
 - `CLAUDE_CONFIG_DIR` is the one exception Remember reads: the folder Claude Code keeps its
-  settings in when the user moved it from `~/.claude`. Only the commands that change those settings
-  read it, `remember setup`, its removal and the doctor, and give it to the `claude` they run; the
-  hooks and the server never do. It is an absolute path, else refused (`INVALID_AGENT_FOLDER`).
+  settings in when the user moved it from `~/.claude`. Only the commands that read or change those
+  settings read it, `remember setup`, its removal, `remember plug` and the doctor, and setup and the
+  doctor give it to the `claude` they run; the hooks and the server never do. It is an absolute
+  path, else refused (`INVALID_AGENT_FOLDER`).
 - `remember install` writes into the job of the server its home folder, and the settings of the
   network its flags give (`--network`, `--address`, `--public-url`), or else its environment, or
   else the server it replaces: the server runs with the network `remember serve` would run with in
@@ -39,7 +40,7 @@
 | `REMEMBER_ADDRESS`    | the `network.address` of the file, `:7444` without one  |
 | `REMEMBER_PUBLIC_URL` | the `network.public_url` of the file, empty without one |
 | `REMEMBER_INTERNAL`   | unset; `1` in the claude of a model, whose hooks exit   |
-| `CLAUDE_CONFIG_DIR`   | `~/.claude`: the settings of Claude Code, for setup     |
+| `CLAUDE_CONFIG_DIR`   | `~/.claude`: settings of Claude Code, for setup, plug   |
 
 ## The home folder
 
@@ -65,7 +66,7 @@ path: one that breaks either is refused (`INVALID_HOME`).
 | `client/queue/`        | the queue of each session, until the server confirms it                                |
 | `client/sessions/`     | the state of each session, its recall included (`0600`), forgotten 7 days untouched    |
 | `client/hooks.log`     | the log of the hooks and of the MCP server of each session; `hooks.log.1` past 8 MiB   |
-| `client/agents/`       | what `remember setup` changed in the settings of agents, for `--remove` and the doctor |
+| `client/agents/`       | what setup changed in the settings of agents, kept for `--remove`, the doctor and plug |
 
 ## The variables of a model call
 
@@ -200,6 +201,110 @@ memory off when the variable turns it off, and asks for setup again where `autoM
 setup, `--remove` takes out the hooks and the MCP server of Remember but leaves the memory as it is,
 since nothing says what it was: `autoMemoryEnabled` at `false` and a variable that turns the memory
 off stay, and the command names them.
+
+## The plug of a host
+
+A program that starts the sessions of an agent itself, such as an app that drives agents, plugs
+Remember into each session in place of `remember setup`, without writing the settings of the user,
+for the person whose home folder `REMEMBER_HOME` names: each person has their own home, and joins
+their own server into it (`REMEMBER_HOME=<home> remember join`). The program runs two commands with
+that home in their environment, and reads the JSON they print on their standard output, whose names
+and codes never change.
+
+`remember status --json` prints one object, and exits 0 whatever the server answers: only a problem
+of the machine fails it, as it fails `remember status` (`INVALID_HOME`, `PAIRING_EXPOSED`,
+`KEY_EXPOSED`, `INVALID_KEY`, queues it cannot read). It writes nothing: it reads the key of the
+machine without ever making one. It waits 3 s for the server, or what `--timeout` gives, where
+`remember status` waits 10 s unless given one, and counts the queues within the same deadline,
+beside the question. A home without a pairing asks no server: its person has not joined one from
+this machine. A field that does not apply is left out. The texts of the server and of the pairing
+come without their control and format characters, the names and the versions cut past 64
+characters, the address of the server past 256.
+
+```json
+{
+  "version": "v0.4.0",
+  "paired": true,
+  "server": "https://memory.example.com:7444",
+  "person": "ada",
+  "machine": "laptop",
+  "answers": true,
+  "server_version": "v0.4.0",
+  "api": "v1",
+  "queued": 0,
+  "problem": ""
+}
+```
+
+| Field                   | What it says                                                                                          |
+| ----------------------- | ----------------------------------------------------------------------------------------------------- |
+| `version`               | the version of this remember                                                                          |
+| `paired`                | whether the home holds a pairing this remember reads; `server`, `person`, `machine` are what it holds |
+| `answers`               | whether the server gave its version within the deadline, asked only with a pairing                    |
+| `server_version`, `api` | that version, and the versions of the API it serves, as `Remember-Api-Versions` lists                 |
+| `queued`                | how many records the queues hold for the server, left out when not counted in time                    |
+| `problem`               | what keeps Remember from working for the person, empty for nothing                                    |
+
+- `NOT_PAIRED`: the home holds no pairing, or one this remember cannot read (`paired` is false
+  then), or the machine of its pairing lost its key, or its server no longer knows the machine,
+  which it removed: the person joins, or joins again, into the home, which replaces the pairing.
+- `UNREACHABLE`: the server gives no version within the deadline: nothing reached it, it failed, or
+  what answers at its address does not hold the key the pairing pinned. The hooks queue the turns
+  until it answers.
+- `INCOMPATIBLE`: the server serves no version of the API this remember speaks, or the pairing
+  reaches it in a mode this remember does not speak (`UNSUPPORTED_MODE`): update the older one.
+
+`remember plug <agent> --json` prints what the program gives one session of the agent, and writes no
+file. An agent Remember does not know is refused with the known ones, as setup refuses it; Claude
+Code, `claude-code`, is the one today. The plug runs in Claude Code 2.1.118 or later, the oldest
+setup installs Remember in (the claude of setup, above): the program runs an older one without it.
+
+```json
+{
+  "present": false,
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/you/go/bin/remember hook session-start",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "…": []
+  },
+  "mcp_servers": {
+    "remember": {
+      "type": "stdio",
+      "command": "/Users/you/go/bin/remember",
+      "args": ["mcp"],
+      "env": {}
+    }
+  },
+  "env": { "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1" },
+  "min_claude_code": "2.1.118"
+}
+```
+
+- `hooks` is the `hooks` object of the settings of Claude Code: the hooks setup installs, as it
+  writes them into settings that hold none (the hooks of setup, above), made by the same code. The
+  program lays it into the settings it gives the session.
+- `mcp_servers` is an `mcpServers` map of Claude Code: the server setup registers.
+- `env` are the variables the session gets: the memory of Claude Code off, as setup turns it off
+  (the memory of setup, above).
+- `min_claude_code` is the oldest Claude Code the plug runs in: `min_` and the name of the agent,
+  its dashes as underscores.
+- `present` is true when the settings of the user, those of `CLAUDE_CONFIG_DIR` or else of
+  `~/.claude`, run Remember already, as the doctor reads them: its MCP server, or a hook of it at
+  any event of its moment, one the user wrote by hand at an event setup does not use included. The
+  program then gives the session `env` alone: the hooks and the server would run twice.
+- The commands run the remember that printed them, at its path, as setup installs it; one `go run`
+  built is refused. They name no home folder: the program sets `REMEMBER_HOME` in the environment of
+  the session, which the hooks and the MCP server inherit, for any home other than `~/.remember`.
+- Without `--json`, it prints the same object indented, for a person to read.
 
 ## The file of the server
 
