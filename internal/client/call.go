@@ -223,8 +223,8 @@ func (c *client) read(resp *http.Response, out proto.Message) error {
 	return codecOf(resp.Header.Get("Content-Type"), c.codec).decode(data, out)
 }
 
-// errorOf returns the Error of an answer that is not a success: the code and the sentence it
-// carries in a media type of the API, or the code of its status alone, as for the refusal of a
+// errorOf returns the Error of an answer that is not a success: the code, the sentence and the kind
+// it carries in a media type of the API, or the code of its status alone, as for the refusal of a
 // transport, which carries none.
 func errorOf(resp *http.Response, data []byte) *Error {
 	envelope := &rememberv1.Error{}
@@ -235,7 +235,9 @@ func errorOf(resp *http.Response, data []byte) *Error {
 	if !code.MatchString(envelope.GetCode()) {
 		return newError(resp.StatusCode, "", envelope.GetMessage())
 	}
-	return newError(resp.StatusCode, envelope.GetCode(), envelope.GetMessage())
+	answer := newError(resp.StatusCode, envelope.GetCode(), envelope.GetMessage())
+	answer.Kind = envelope.GetKind()
+	return answer
 }
 
 // machineError is a failure of this machine before anything left it, such as a key it cannot read:
