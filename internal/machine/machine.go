@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/hubloo/remember/internal/agent"
 	"github.com/hubloo/remember/internal/config"
@@ -29,6 +30,11 @@ type Deps struct {
 	// Hostname returns the host name of this machine, which join names the machine after when
 	// given no name: os.Hostname when nil.
 	Hostname func() (string, error)
+	// Terminal returns the descriptor of r when r is a terminal, where `remember credentials set`
+	// reads the key without showing it: whether r is a file of a terminal when nil.
+	Terminal func(r io.Reader) (int, bool)
+	// ReadHidden reads a line from the terminal fd without showing it: term.ReadPassword when nil.
+	ReadHidden func(fd int) ([]byte, error)
 }
 
 // program returns the path of this very program.
@@ -49,6 +55,28 @@ func (d Deps) hostname() (string, error) {
 	return hostname()
 }
 
+// terminalOf returns the descriptor of r when r is a terminal.
+func (d Deps) terminalOf(r io.Reader) (int, bool) {
+	if d.Terminal != nil {
+		return d.Terminal(r)
+	}
+	f, ok := r.(*os.File)
+	if !ok {
+		return 0, false
+	}
+	fd := int(f.Fd()) //nolint:gosec // a descriptor fits an int
+	return fd, term.IsTerminal(fd)
+}
+
+// readHidden reads a line from the terminal fd without showing it.
+func (d Deps) readHidden(fd int) ([]byte, error) {
+	read := d.ReadHidden
+	if read == nil {
+		read = term.ReadPassword
+	}
+	return read(fd)
+}
+
 // Commands returns the commands of a machine.
 func Commands(deps Deps) []*cobra.Command {
 	return []*cobra.Command{
@@ -61,6 +89,7 @@ func Commands(deps Deps) []*cobra.Command {
 		getCommand(),
 		rememberCommand(),
 		forgetCommand(),
+		credentialsCommand(deps),
 	}
 }
 

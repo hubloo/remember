@@ -30,7 +30,8 @@ func serverError(err error, server string) error {
 	case errors.Is(err, client.ErrUnauthenticated):
 		return &cli.ExitError{Code: cli.ExitRefused, Err: fmt.Errorf(
 			"%s does not know this machine, pair it again with `remember join`: %w", server, err)}
-	case errors.Is(err, client.ErrUnsupportedMode), errors.Is(err, client.ErrInvalidArgument):
+	case errors.Is(err, client.ErrUnsupportedMode), errors.Is(err, client.ErrInvalidArgument),
+		errors.Is(err, client.ErrBaseURLRefused), errors.Is(err, client.ErrBaseURLUnresolved):
 		return &cli.ExitError{Code: cli.ExitRefused, Err: err}
 	}
 	return machineError(err)

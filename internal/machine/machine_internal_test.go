@@ -2,6 +2,7 @@ package machine
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -26,6 +27,24 @@ func TestDepsGiveTheHostNameOfTheMachineByDefault(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
+}
+
+func TestDepsTellAnInputThatIsNoTerminalByDefault(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "input")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = f.Close() })
+
+	_, isFile := Deps{}.terminalOf(f)
+	_, isReader := Deps{}.terminalOf(strings.NewReader("sk-example"))
+
+	assert.False(t, isFile)
+	assert.False(t, isReader)
+}
+
+func TestDepsReadHiddenOnlyFromATerminalByDefault(t *testing.T) {
+	_, err := Deps{}.readHidden(-1)
+
+	require.Error(t, err)
 }
 
 func TestPrintableDropsWhatDrivesTheTerminal(t *testing.T) {
