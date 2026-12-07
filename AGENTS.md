@@ -23,7 +23,7 @@ change.
 | Storage: repositories, SQL, migrations             | [docs/conventions/persistence.md](docs/conventions/persistence.md)     |
 | Tests, coverage                                    | [docs/conventions/testing.md](docs/conventions/testing.md)             |
 | Comments                                           | [docs/conventions/comments.md](docs/conventions/comments.md)           |
-| Branches, commits, pull requests                   | [docs/conventions/git.md](docs/conventions/git.md)                     |
+| Branches, commits, pull requests, releases         | [docs/conventions/git.md](docs/conventions/git.md)                     |
 | Configuration: the file, the environment, defaults | [docs/conventions/config.md](docs/conventions/config.md)               |
 | Generated code                                     | [docs/conventions/generated.md](docs/conventions/generated.md)         |
 | API: evolving proto/, versions                     | [docs/conventions/api-evolution.md](docs/conventions/api-evolution.md) |
