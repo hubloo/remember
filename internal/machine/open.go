@@ -46,15 +46,16 @@ func openMemory(home config.Home) (mcp.Memory, string, error) {
 	return forgetting{Memory: client.NewMemory(c), home: home}, server, nil
 }
 
-// forgetting is a memory whose forget also strikes the record out of the recalls the hooks of this
-// machine keep for their sessions, so that no action delivers it: a copy of a recall the server
-// sent before it forgot the record.
+// forgetting is a memory whose forget also strikes the record out of the copies the hooks of this
+// machine keep, the recalls of their sessions and the recaps of the projects, so that no action
+// delivers it and no start of a session prints it: a copy the server sent before it forgot the
+// record.
 type forgetting struct {
 	mcp.Memory
 	home config.Home
 }
 
-// Forget forgets the record id, and strikes it out of the recalls of this machine whatever the
+// Forget forgets the record id, and strikes it out of the copies of this machine whatever the
 // server answered: one it failed to answer may have forgotten it. The error of the server comes
 // first.
 func (m forgetting) Forget(ctx context.Context, id mcp.ID) error {
