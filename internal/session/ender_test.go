@@ -243,6 +243,7 @@ func TestAnEndWritesTheSummaryTheThreadsAndTheFactsInOneUnitOfWork(t *testing.T)
 
 	assert.NotEmpty(t, asked.System)
 	assert.Positive(t, asked.MaxOutputTokens)
+	assert.Equal(t, ada, asked.Person, "the work of the person of the session")
 	assert.Equal(t, 5*time.Minute, asked.Timeout)
 	assert.True(t, json.Valid(asked.Schema))
 	var input map[string]any
