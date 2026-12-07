@@ -35,7 +35,7 @@ func (p pipeline) run(ctx context.Context, person int64, m Message, at time.Time
 	forgotten func(id int64) bool,
 ) (Result, error) {
 	s := situationOf(m)
-	queries, err := p.rewrite(ctx, s)
+	queries, err := p.rewrite(ctx, person, s)
 	if err != nil {
 		return Result{}, err
 	}
@@ -64,7 +64,7 @@ func (p pipeline) run(ctx context.Context, person int64, m Message, at time.Time
 	if len(hits) == 0 {
 		return Result{State: StateEmpty}, nil
 	}
-	items, err := p.choose(ctx, s, hits)
+	items, err := p.choose(ctx, person, s, hits)
 	if err != nil {
 		return Result{}, err
 	}
@@ -74,14 +74,15 @@ func (p pipeline) run(ctx context.Context, person int64, m Message, at time.Time
 	return Result{State: StateReady, Items: items}, nil
 }
 
-// rewrite asks the fast model for the search queries of s.
-func (p pipeline) rewrite(ctx context.Context, s situation) ([]string, error) {
+// rewrite asks the fast model for the search queries of s, a situation of person.
+func (p pipeline) rewrite(ctx context.Context, person int64, s situation) ([]string, error) {
 	resp, err := p.fast.Complete(ctx, model.Request{
 		System:  rewriter,
 		Prompt:  prompt(s),
 		Schema:  rewriterSchema,
 		Effort:  effort,
 		Timeout: rewriteTimeout,
+		Person:  person,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("rewrite the message: %w", err)
@@ -89,8 +90,9 @@ func (p pipeline) rewrite(ctx context.Context, s situation) ([]string, error) {
 	return queriesOf(resp.Text)
 }
 
-// choose asks the strong model which of hits matter for s, each with its takeaway.
-func (p pipeline) choose(ctx context.Context, s situation, hits []search.Hit) ([]Item, error) {
+// choose asks the strong model which of hits matter for s, a situation of person, each with its
+// takeaway.
+func (p pipeline) choose(ctx context.Context, person int64, s situation, hits []search.Hit) ([]Item, error) {
 	candidates := make([]candidate, len(hits))
 	for i, hit := range hits {
 		candidates[i] = candidateOf(hit)
@@ -101,6 +103,7 @@ func (p pipeline) choose(ctx context.Context, s situation, hits []search.Hit) ([
 		Schema:  selectorSchema,
 		Effort:  effort,
 		Timeout: selectTimeout,
+		Person:  person,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("select the candidates: %w", err)
