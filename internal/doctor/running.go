@@ -11,6 +11,9 @@ import (
 	"github.com/hubloo/remember/internal/config"
 )
 
+// fixLongHome is how a home whose socket does not fit reaches a server.
+const fixLongHome = "set REMEMBER_HOME to a shorter path, or join a server over the network"
+
 // runningCheck tells whether the server of this machine listens on its socket.
 type runningCheck struct {
 	home config.Home
@@ -24,6 +27,9 @@ func NewRunningCheck(home config.Home) Check {
 func (runningCheck) Name() string { return "running" }
 
 func (c runningCheck) Run(ctx context.Context) Result {
+	if err := c.home.CheckSocket(); err != nil {
+		return Fail(err.Error(), fixLongHome)
+	}
 	socket := c.home.Socket()
 	fix := "start it with your session: `remember install`, or run `remember serve`; its log is " + c.home.ServerLog()
 	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", socket)

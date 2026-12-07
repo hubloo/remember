@@ -37,6 +37,18 @@ func TestRunningCheckFailsWithoutAServer(t *testing.T) {
 	assert.Contains(t, result.Fix, home.ServerLog())
 }
 
+func TestRunningCheckFailsAHomeWhoseSocketDoesNotFit(t *testing.T) {
+	t.Parallel()
+	home := longHome(t)
+
+	result := doctor.NewRunningCheck(home).Run(t.Context())
+
+	assert.Equal(t, doctor.StatusFail, result.Status)
+	assert.Contains(t, result.Finding, "INVALID_HOME")
+	assert.Contains(t, result.Finding, home.Socket())
+	assert.Equal(t, "set REMEMBER_HOME to a shorter path, or join a server over the network", result.Fix)
+}
+
 func TestRunningCheckFailsAServerThatLeftItsSocket(t *testing.T) {
 	t.Parallel()
 	home := newHome(t)

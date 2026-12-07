@@ -91,6 +91,24 @@ func TestNewChecksChecksTheServerWhereItsDatabaseIs(t *testing.T) {
 	}, names(checks))
 }
 
+func TestNewChecksLeavesOutHowTheServerStartsAtAHomeWhoseSocketDoesNotFit(t *testing.T) {
+	home := longHome(t)
+	t.Setenv("REMEMBER_HOME", home.Dir)
+	writeDatabase(t, home, 10)
+
+	checks := doctor.NewChecks(doctor.Sources{
+		Home:      home,
+		Autostart: automocks.NewAutostart(t),
+		Providers: []doctor.Provider{typedProvider(t, "claude-code")},
+		Embedders: []doctor.Embedder{typedEmbedder(t, "onnx")},
+	})
+
+	require.Equal(t, []string{"home", "hooks-log", "pairing", "server", "running", "database", "set-aside"}, names(checks))
+	running := checks[4].Run(t.Context())
+	assert.Equal(t, doctor.StatusFail, running.Status)
+	assert.Contains(t, running.Finding, "INVALID_HOME")
+}
+
 func TestNewChecksChecksTheLoginOnceForTheProvidersOfOneType(t *testing.T) {
 	home := serverHome(t)
 	require.NoError(t, os.WriteFile(home.ConfigFile(), []byte(""+

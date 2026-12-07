@@ -33,6 +33,26 @@ func newHome(t *testing.T) config.Home {
 	return home
 }
 
+// longDir is the folder of a home whose socket does not fit a Unix socket, as a host keeps the home
+// of each of its people deep in its own folder, removed when the test ends.
+func longDir(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(shortDir(t), strings.Repeat("r", config.MaxSocketPath))
+	require.Error(t, config.Home{Dir: dir}.CheckSocket())
+	return dir
+}
+
+// longHome returns a home folder whose socket does not fit, for its owner alone, with its server
+// and client folders.
+func longHome(t *testing.T) config.Home {
+	t.Helper()
+	home := config.Home{Dir: longDir(t)}
+	require.NoError(t, home.Ensure())
+	require.NoError(t, os.MkdirAll(home.ServerDir(), 0o700))
+	require.NoError(t, os.MkdirAll(home.ClientDir(), 0o700))
+	return home
+}
+
 func TestHomeCheckPassesAHomeForItsOwnerAlone(t *testing.T) {
 	t.Parallel()
 	home := newHome(t)
@@ -66,6 +86,18 @@ func TestHomeCheckWarnsOfAHomeNotMadeYet(t *testing.T) {
 	assert.Contains(t, result.Finding, "does not exist yet")
 	assert.Contains(t, result.Fix, "remember install")
 	assert.Contains(t, result.Fix, "remember join")
+}
+
+func TestHomeCheckWarnsOfAHomeWhoseSocketDoesNotFitNotMadeYetWithoutTheInstall(t *testing.T) {
+	t.Parallel()
+	home := config.Home{Dir: longDir(t)}
+
+	result := doctor.NewHomeCheck(home, nil).Run(t.Context())
+
+	assert.Equal(t, doctor.StatusWarn, result.Status)
+	assert.Contains(t, result.Finding, "does not exist yet")
+	assert.Contains(t, result.Fix, "remember join <code>")
+	assert.NotContains(t, result.Fix, "remember install", "the install refuses the home")
 }
 
 func TestHomeCheckFailsAHomeThatIsAFile(t *testing.T) {
@@ -103,8 +135,7 @@ func TestHomeCheckReportsAHomeTheEnvironmentRefuses(t *testing.T) {
 
 func TestHomeCheckPassesAHomeOfAnyLength(t *testing.T) {
 	t.Parallel()
-	home := config.Home{Dir: filepath.Join(shortDir(t), strings.Repeat("r", config.MaxSocketPath))}
-	require.NoError(t, home.Ensure())
+	home := longHome(t)
 
 	result := doctor.NewHomeCheck(home, nil).Run(t.Context())
 

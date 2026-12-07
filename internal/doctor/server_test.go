@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -19,7 +18,6 @@ import (
 
 	"github.com/hubloo/remember/internal/client"
 	clientmocks "github.com/hubloo/remember/internal/client/mocks"
-	"github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/internal/doctor"
 	"github.com/hubloo/remember/internal/keystore"
 	keystorefile "github.com/hubloo/remember/internal/keystore/file"
@@ -167,8 +165,7 @@ func TestServerCheckFailsAClientItCannotMake(t *testing.T) {
 
 func TestServerCheckFailsAHomeWithoutAPairingWhoseSocketDoesNotFit(t *testing.T) {
 	t.Parallel()
-	home := config.Home{Dir: filepath.Join(shortDir(t), strings.Repeat("r", config.MaxSocketPath))}
-	require.NoError(t, home.Ensure())
+	home := longHome(t)
 
 	result := doctor.NewServerCheck(home, keymocks.NewKeyStore(t)).Run(t.Context())
 

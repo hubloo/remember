@@ -76,6 +76,18 @@ func TestPairingCheckWarnsOfAMachineWithoutAServer(t *testing.T) {
 	assert.Equal(t, doctor.StatusWarn, result.Status)
 	assert.Contains(t, result.Finding, "paired with no server")
 	assert.Contains(t, result.Fix, "remember join <code>")
+	assert.Contains(t, result.Fix, "remember install")
+}
+
+func TestPairingCheckWarnsOfAMachineWithoutAServerWhoseSocketDoesNotFitWithoutTheInstall(t *testing.T) {
+	t.Parallel()
+
+	result := doctor.NewPairingCheck(longHome(t)).Run(t.Context())
+
+	assert.Equal(t, doctor.StatusWarn, result.Status)
+	assert.Contains(t, result.Finding, "paired with no server")
+	assert.Contains(t, result.Fix, "remember join <code>")
+	assert.NotContains(t, result.Fix, "remember install", "the install refuses the home")
 }
 
 func TestPairingCheckFailsAPairingOthersCanWrite(t *testing.T) {
