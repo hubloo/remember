@@ -62,8 +62,8 @@ func usersCommand(sys system) *cobra.Command {
 		Use:   "users",
 		Short: "List the people of the server and their machines, or remove a machine",
 		Long: "List the people of the server and the machines paired for each.\n\n" +
-			"--remove-machine <id> removes a machine: its requests are refused from then on, and what\n" +
-			"it sent stays in the memory of its person.",
+			"--remove-machine <id> removes a machine: its requests are refused from then on, what it\n" +
+			"sent stays in the memory of its person, and the credentials it gave the server are forgotten.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			admin, err := openAdmin(sys)
