@@ -51,9 +51,11 @@ home whose socket is longer before it makes anything (`INVALID_HOME`): the serve
 it (`remember serve`, `remember install`), and `remember provider`, which keeps the keys of that
 server; the administration, which dials it (`remember pair`, `remember users`, `remember restore`);
 and a command of a home paired with no server, which reaches the server of this machine through it.
-A home paired with a server over the network never opens the socket, and takes any length:
-`remember join`, `remember status --json` before it and every command after it work there, as a
-host keeps the home of each person deep in a folder of its own (the plug of a host, below).
+At such a home without a pairing, the hooks queue the turns as for a server out of reach, until the
+person joins one, and `remember mcp` logs why to `client/hooks.log` and exits. A home paired with a
+server over the network never opens the socket, and takes any length: `remember join`,
+`remember status --json` before it and every command of the machine after it work there, as a host
+keeps the home of each person deep in a folder of its own (the plug of a host, below).
 
 | Path                   | What it holds                                                                          |
 | ---------------------- | -------------------------------------------------------------------------------------- |
@@ -435,6 +437,6 @@ for its provider (`MODEL_UNAVAILABLE`), since the key would travel in clear.
   fingerprint of its key, the machine and the person the server answered. Every command reads it:
   with it, the command reaches that server, presenting the key of the machine; without it, the
   server of the machine itself, over its Unix socket, which a process of another user may not serve
-  (`FOREIGN_SERVER`), and which a home too long for it cannot reach (`INVALID_HOME`). A pairing of another user, or that others than its owner can write, is
-  refused (`PAIRING_EXPOSED`), as one the client cannot read (`INVALID_PAIRING`); the client speaks
-  `mtls` alone (`UNSUPPORTED_MODE`).
+  (`FOREIGN_SERVER`), and which a home too long for it cannot reach (`INVALID_HOME`). A pairing of
+  another user, or that others than its owner can write, is refused (`PAIRING_EXPOSED`), as one the
+  client cannot read (`INVALID_PAIRING`); the client speaks `mtls` alone (`UNSUPPORTED_MODE`).
