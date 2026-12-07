@@ -83,6 +83,29 @@ func TestRememberRefusesToReplaceWhatIsNotThere(t *testing.T) {
 	assert.Equal(t, "#12 is not in the memory; nothing was written", answer)
 }
 
+func TestRememberRefusesToReplaceWhatIsNotAFact(t *testing.T) {
+	for kind, want := range map[string]string{
+		"thread": "#46 is a thread, not a fact: only a fact can be replaced, and nothing was written. " +
+			"Remember the statement without replaces; a thread closes on its own at the end of a later session that finishes it",
+		"summary": "#46 is a session summary, not a fact: only a fact can be replaced, and nothing was written. " +
+			"Remember the statement without replaces",
+		"entry": "#46 is a journal entry, not a fact: only a fact can be replaced, and nothing was written. " +
+			"Remember the statement without replaces",
+		"": "#46 is not a fact: only a fact can be replaced, and nothing was written. Remember the statement without replaces",
+	} {
+		memory := mocks.NewMemory(t)
+		memory.EXPECT().Remember(mock.Anything, mock.Anything).
+			Return(mcp.Remembered{}, fmt.Errorf("replace: %w", &mcp.NotAFactError{Kind: kind})).Once()
+		session := connect(t, memory, zerolog.Nop())
+
+		answer, isError := call(t, session, "remember", map[string]any{"statement": "The user prefers tabs.", "why": "The user said so.", "replaces": 46})
+
+		assert.True(t, isError, kind)
+		assert.Equal(t, want, answer, kind)
+	}
+	assert.EqualError(t, &mcp.NotAFactError{Kind: "thread"}, `the id names a record of kind "thread", not a fact`)
+}
+
 func TestRememberForgets(t *testing.T) {
 	memory := mocks.NewMemory(t)
 	memory.EXPECT().Forget(mock.Anything, mcp.ID(12)).Return(nil).Once()
