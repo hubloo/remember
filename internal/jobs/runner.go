@@ -86,6 +86,26 @@ type lane struct {
 	// a row, which double the hold as failures double the backoff.
 	heldUntil time.Time
 	outages   int
+	// release receives each release of the items held for the credentials of their person, and
+	// released returns the people released since it last asked.
+	release  <-chan struct{}
+	released func() []int64
+	// held are the items held for the credentials they run with (Held), which wait apart from
+	// their attempts. releases counts the releases of the lane, and lastRelease is the count at the
+	// last release of each person: an item of a person released while it ran is not held.
+	held        map[string]holding
+	releases    int
+	lastRelease map[int64]int
+}
+
+// holding is how an item is held for the credentials it runs with: until when, how many times in
+// a row, which double the hold as failures double the backoff, and the person whose release ends
+// it, when the hold names one.
+type holding struct {
+	until  time.Time
+	times  int
+	person int64
+	named  bool
 }
 
 // inFlight is what a lane knows of an item that runs.
@@ -98,15 +118,25 @@ type inFlight struct {
 	deadline time.Time
 	cancel   context.CancelCauseFunc
 	overdue  bool
+	// releases is the count of the releases of the lane as the item began.
+	releases int
 }
 
-// waiting returns how many items of l wait for their next try, those that run aside.
+// waiting returns how many items of l wait for their next try, or are held for the credentials
+// of their person, those that run aside.
 func (l *lane) waiting() int {
 	n := 0
 	for key, a := range l.attempts {
 		if _, running := l.running[key]; !running && !a.SetAside() {
 			n++
 		}
+	}
+	for key := range l.held {
+		_, running := l.running[key]
+		if a, failed := l.attempts[key]; running || failed && !a.SetAside() {
+			continue
+		}
+		n++
 	}
 	return n
 }
@@ -135,13 +165,17 @@ func newRunner(works []registration, w *waker, ledger Ledger, c clock, log zerol
 		}
 		seen[name] = true
 		r.lanes = append(r.lanes, &lane{
-			work:     reg.work,
-			name:     name,
-			workers:  reg.workers,
-			deadline: reg.deadline,
-			wake:     w.signal(name),
-			ended:    make(chan ended, reg.workers),
-			running:  make(map[string]*inFlight, reg.workers),
+			work:        reg.work,
+			name:        name,
+			workers:     reg.workers,
+			deadline:    reg.deadline,
+			wake:        w.signal(name),
+			ended:       make(chan ended, reg.workers),
+			running:     make(map[string]*inFlight, reg.workers),
+			release:     w.release(name),
+			released:    func() []int64 { return w.released(name) },
+			held:        map[string]holding{},
+			lastRelease: map[int64]int{},
 		})
 	}
 	return r, nil
@@ -192,6 +226,8 @@ func (r *runner) dispatch(ctx, runs context.Context, l *lane) {
 		select {
 		case <-ctx.Done():
 		case <-l.wake:
+		case <-l.release:
+			l.releaseHeld(l.released())
 		case e := <-l.ended:
 			r.end(runs, l, e)
 		case <-r.clock.After(wait):
@@ -199,6 +235,20 @@ func (r *runner) dispatch(ctx, runs context.Context, l *lane) {
 	}
 	for len(l.running) > 0 {
 		r.end(runs, l, <-l.ended)
+	}
+}
+
+// releaseHeld ends the holds of the items of people, whose credentials changed: they run at once.
+// The items of the other people stay held.
+func (l *lane) releaseHeld(people []int64) {
+	l.releases++
+	for _, person := range people {
+		l.lastRelease[person] = l.releases
+	}
+	for key, h := range l.held {
+		if h.named && l.lastRelease[h.person] == l.releases {
+			delete(l.held, key)
+		}
 	}
 }
 
@@ -312,10 +362,16 @@ func (r *runner) release(ctx context.Context, l *lane, now time.Time) {
 // forgetGone forgets the attempts of the items of l that wait for their next try but are no longer
 // ready, keys being every item ready: done another way, or gone with their person or a forget. The
 // items set aside stay, since a work leaves them out of its items ready, and so do those running.
+// It forgets the holds of the items no longer ready as well.
 func (r *runner) forgetGone(ctx context.Context, l *lane, keys []string) {
 	ready := make(map[string]bool, len(keys))
 	for _, key := range keys {
 		ready[key] = true
+	}
+	for key := range l.held {
+		if _, running := l.running[key]; !running && !ready[key] {
+			delete(l.held, key)
+		}
 	}
 	for key, a := range l.attempts {
 		if _, running := l.running[key]; running || ready[key] || a.SetAside() {
@@ -342,16 +398,20 @@ func (r *runner) clear(ctx context.Context, l *lane, key string) {
 }
 
 // ready tells whether the item key of l may run now: it does not run already, is not set aside,
-// and its next try has come.
+// its next try has come, and its hold for the credentials of its person is over.
 func (r *runner) ready(l *lane, key string, now time.Time) bool {
 	if _, running := l.running[key]; running {
+		return false
+	}
+	if h, held := l.held[key]; held && now.Before(h.until) {
 		return false
 	}
 	a, failed := l.attempts[key]
 	return !failed || !a.SetAside() && !now.Before(a.NextAt)
 }
 
-// nextTry returns how long until the next try of an item of l that failed, pollEvery at most.
+// nextTry returns how long until the next try of an item of l that failed or is held,
+// pollEvery at most.
 func (r *runner) nextTry(l *lane, now time.Time) time.Duration {
 	wait := pollEvery
 	for key, a := range l.attempts {
@@ -359,6 +419,14 @@ func (r *runner) nextTry(l *lane, now time.Time) time.Duration {
 			continue
 		}
 		if until := a.NextAt.Sub(now); until > 0 && until < wait {
+			wait = until
+		}
+	}
+	for key, h := range l.held {
+		if _, running := l.running[key]; running {
+			continue
+		}
+		if until := h.until.Sub(now); until > 0 && until < wait {
 			wait = until
 		}
 	}
@@ -379,7 +447,9 @@ func (r *runner) launch(runs context.Context, l *lane, key string, now time.Time
 	l.attempts[key] = a
 	r.keep(context.WithoutCancel(runs), a)
 	ctx, cancel := context.WithCancelCause(runs)
-	l.running[key] = &inFlight{before: before, failed: failed, deadline: now.Add(l.deadline), cancel: cancel}
+	l.running[key] = &inFlight{
+		before: before, failed: failed, deadline: now.Add(l.deadline), cancel: cancel, releases: l.releases,
+	}
 	go func() {
 		err := r.run(ctx, l, key)
 		if err != nil && errors.Is(context.Cause(ctx), errDeadline) {
@@ -418,8 +488,8 @@ func (r *runner) run(ctx context.Context, l *lane, key string) (err error) {
 
 // end records how the run of an item of l ended, runs being the context it ran with. An item that
 // failed once runs was cancelled met the stop, not a fault of its own, and an outage is none
-// either: both get back the attempts they had before their run. The ledger records the end of an
-// item even once runs is cancelled.
+// either, of every item or of the person of the item: each gets back the attempts it had before
+// its run. The ledger records the end of an item even once runs is cancelled.
 func (r *runner) end(runs context.Context, l *lane, e ended) {
 	run := l.running[e.key]
 	delete(l.running, e.key)
@@ -429,6 +499,9 @@ func (r *runner) end(runs context.Context, l *lane, e ended) {
 		r.succeeded(ctx, l, e.key)
 	case runs.Err() != nil:
 		r.restore(ctx, l, e.key, run)
+	case errors.Is(e.err, ErrHeld):
+		r.restore(ctx, l, e.key, run)
+		r.holdItem(l, e, run, r.clock.Now())
 	case errors.Is(e.err, ErrLater):
 		r.restore(ctx, l, e.key, run)
 		r.hold(l, e, r.clock.Now())
@@ -462,10 +535,29 @@ func (r *runner) hold(l *lane, e ended, now time.Time) {
 		Msg("work held by an outage")
 }
 
+// holdItem holds the item of e until the credentials it runs with may serve again, without counting
+// it against the item nor holding the other items of l: it runs again once a backoff has passed,
+// doubled at each hold in a row, or once the credentials of its person change. An item whose person
+// was released while it ran met the credentials before: it runs again at once.
+func (r *runner) holdItem(l *lane, e ended, run *inFlight, now time.Time) {
+	person, named := HeldPerson(e.err)
+	if named && l.lastRelease[person] > run.releases {
+		return
+	}
+	h := l.held[e.key]
+	h.times++
+	h.until = now.Add(backoff(h.times))
+	h.person, h.named = person, named
+	l.held[e.key] = h
+	r.log.Warn().Str("work", l.name).Str("key", e.key).Str("error", code(e.err)).Time("until", h.until).
+		Msg("item held by the credentials of its person")
+}
+
 // succeeded forgets the attempts of an item that succeeded; the outage that held its work, if
 // any, is over.
 func (r *runner) succeeded(ctx context.Context, l *lane, key string) {
 	l.outages, l.heldUntil = 0, time.Time{}
+	delete(l.held, key)
 	delete(l.attempts, key)
 	r.clear(ctx, l, key)
 }
@@ -473,6 +565,7 @@ func (r *runner) succeeded(ctx context.Context, l *lane, key string) {
 // failed records how the run of an item failed, counted as it began: the item runs again once
 // its backoff has passed, or not before its release once it failed MaxAttempts times.
 func (r *runner) failed(ctx context.Context, l *lane, e ended, now time.Time) {
+	delete(l.held, e.key)
 	a := l.attempts[e.key]
 	a.Error = code(e.err)
 	a.NextAt = now.Add(backoff(a.Count))
@@ -506,9 +599,9 @@ func backoff(n int) time.Duration {
 var errorCode = regexp.MustCompile(`^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$`)
 
 // code returns the code of err: the text of the first error of its chain that is a code, never
-// the text around it, which could hold what the item holds. ErrLater comes last, so that an
-// outage says what could not be reached. An error of a context is named after it, and an error
-// without a code is UNKNOWN.
+// the text around it, which could hold what the item holds. ErrLater and ErrHeld come last, so
+// that an outage says what could not be reached. An error of a context is named after it, and an
+// error without a code is UNKNOWN.
 func code(err error) string {
 	if c, ok := firstCode(err); ok {
 		return c
@@ -518,6 +611,8 @@ func code(err error) string {
 		return "DEADLINE_EXCEEDED"
 	case errors.Is(err, context.Canceled):
 		return "CANCELED"
+	case errors.Is(err, ErrHeld):
+		return ErrHeld.Error()
 	case errors.Is(err, ErrLater):
 		return ErrLater.Error()
 	}
@@ -525,10 +620,10 @@ func code(err error) string {
 }
 
 // firstCode walks the chain of err, outermost first, for the first error whose text is a code,
-// ErrLater aside.
+// ErrLater and ErrHeld aside.
 func firstCode(err error) (string, bool) {
 	for err != nil {
-		if text := err.Error(); errorCode.MatchString(text) && text != ErrLater.Error() {
+		if text := err.Error(); errorCode.MatchString(text) && text != ErrLater.Error() && text != ErrHeld.Error() {
 			return text, true
 		}
 		switch wrapper := err.(type) { //nolint:errorlint // walks the chain errors.Is walks

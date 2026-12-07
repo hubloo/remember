@@ -23,7 +23,7 @@ type harness struct {
 	runner jobs.Runner
 	clock  *fakeClock
 	ledger *fakeLedger
-	waker  jobs.Waker
+	waker  jobs.Wakers
 	stop   func(context.Context) error
 	logs   *syncBuffer
 }
@@ -432,6 +432,11 @@ func TestCodeFindsTheCodeOfAnError(t *testing.T) {
 		"X1_2":              errors.New("X1_2"),
 		"MODEL_TIMEOUT":     fmt.Errorf("%w: %w", jobs.ErrLater, errors.New("MODEL_TIMEOUT")),
 		"JOB_LATER":         fmt.Errorf("embed the documents: %w", jobs.ErrLater),
+		"MODEL_CREDENTIALS_REFUSED": fmt.Errorf("%w: %w", jobs.ErrHeld,
+			fmt.Errorf("%w: %w", errors.New("MODEL_CREDENTIALS_REFUSED"), errors.New("MODEL_CREDENTIALS_UNAVAILABLE"))),
+		"JOB_HELD": fmt.Errorf("write the entry: %w", jobs.ErrHeld),
+		"MODEL_CREDENTIALS_UNAVAILABLE": fmt.Errorf("write the entry: %w",
+			jobs.Held(7, fmt.Errorf("call the model: %w", errors.New("MODEL_CREDENTIALS_UNAVAILABLE")))),
 	} {
 		assert.Equal(t, want, jobs.Code(err), "%v", err)
 	}
@@ -469,6 +474,180 @@ func TestAnOutageHoldsTheWorkWithoutCountingAgainstTheItem(t *testing.T) {
 	b.finish(nil)
 	h.clock.idle(t)
 	assert.Empty(t, h.ledger.all())
+}
+
+// heldPerson is the person of the items held in the tests.
+const heldPerson = 7
+
+// errRefused is the failure of an item of heldPerson, whose credentials the provider refuses.
+var errRefused = jobs.Held(heldPerson, errors.New("MODEL_CREDENTIALS_REFUSED"))
+
+func TestAnItemHeldForItsPersonWaitsWithoutHoldingTheOtherItems(t *testing.T) {
+	w := newFakeWork("journal", "a", "b")
+	h := start(t, newFakeLedger(), jobs.Register(w))
+	h.clock.idle(t)
+
+	w.next(t).finish(errRefused)
+
+	b := w.next(t)
+	assert.Equal(t, "b", b.key, "the other items of the work go on")
+	assert.Equal(t, jobs.Backoff(1), h.clock.idle(t), "the item held waits for its backoff")
+	assert.Empty(t, without(h.ledger.all(), "b"), "a hold is no failure of the item")
+	assert.Contains(t, h.logs.String(), `"error":"MODEL_CREDENTIALS_REFUSED"`)
+	assert.Contains(t, h.logs.String(), `"message":"item held by the credentials of its person"`)
+	b.finish(nil)
+	assert.Equal(t, jobs.Backoff(1), h.clock.idle(t))
+	assert.Empty(t, w.runs)
+	h.clock.advance(jobs.Backoff(1))
+	a := w.next(t)
+	assert.Equal(t, "a", a.key)
+	h.clock.idle(t)
+	a.finish(errRefused)
+	h.clock.idle(t)
+	h.clock.advance(jobs.Backoff(1))
+	h.clock.idle(t)
+	assert.Empty(t, w.runs, "a second hold in a row holds the item longer")
+	h.clock.advance(jobs.Backoff(1))
+	w.next(t).finish(nil)
+	h.clock.idle(t)
+	assert.Equal(t, jobs.PollEvery, h.clock.idle(t))
+	assert.Empty(t, h.ledger.all())
+}
+
+func TestAnItemHeldForItsPersonGetsBackTheAttemptsItHad(t *testing.T) {
+	now := newFakeClock().Now()
+	failed := attempts("a", 2, now)
+	w := newFakeWork("journal", "a")
+	h := start(t, newFakeLedger(failed), jobs.Register(w))
+	a := w.next(t)
+	h.clock.idle(t)
+
+	a.finish(errRefused)
+
+	h.clock.idle(t)
+	assert.Empty(t, w.runs, "held, though its next try has come")
+	assert.Equal(t, []jobs.Attempts{failed}, h.ledger.all())
+}
+
+func TestAReleaseRunsTheItemsHeldAtOnce(t *testing.T) {
+	w := newFakeWork("journal", "a")
+	h := start(t, newFakeLedger(), jobs.Register(w))
+	h.clock.idle(t)
+	w.next(t).finish(errRefused)
+	require.Equal(t, jobs.Backoff(1), h.clock.idle(t))
+
+	h.waker.ReleaseHeld(heldPerson)
+
+	assert.Equal(t, "a", w.next(t).key, "credentials changed: the item runs at once")
+}
+
+func TestAReleaseOfAnotherPersonLeavesTheItemsHeld(t *testing.T) {
+	w := newFakeWork("journal", "a")
+	h := start(t, newFakeLedger(), jobs.Register(w))
+	h.clock.idle(t)
+	w.next(t).finish(errRefused)
+	require.Equal(t, jobs.Backoff(1), h.clock.idle(t))
+
+	h.waker.ReleaseHeld(heldPerson + 1)
+
+	assert.Equal(t, jobs.Backoff(1), h.clock.idle(t), "the credentials of another person changed")
+	assert.Empty(t, w.runs)
+	h.waker.ReleaseHeld(heldPerson)
+	assert.Equal(t, "a", w.next(t).key)
+}
+
+func TestAHoldOfNoPersonWaitsForItsBackoffWhateverIsReleased(t *testing.T) {
+	w := newFakeWork("journal", "a")
+	h := start(t, newFakeLedger(), jobs.Register(w))
+	h.clock.idle(t)
+	w.next(t).finish(fmt.Errorf("%w: %w", jobs.ErrHeld, errors.New("MODEL_CREDENTIALS_UNAVAILABLE")))
+	require.Equal(t, jobs.Backoff(1), h.clock.idle(t))
+
+	h.waker.ReleaseHeld(heldPerson)
+
+	assert.Equal(t, jobs.Backoff(1), h.clock.idle(t))
+	assert.Empty(t, w.runs)
+	h.clock.advance(jobs.Backoff(1))
+	assert.Equal(t, "a", w.next(t).key)
+}
+
+func TestHeldNamesTheHoldAndWhatFailed(t *testing.T) {
+	err := jobs.Held(heldPerson, errors.New("MODEL_CREDENTIALS_REFUSED"))
+
+	require.ErrorIs(t, err, jobs.ErrHeld)
+	person, named := jobs.HeldPerson(fmt.Errorf("run: %w", err))
+	assert.True(t, named)
+	assert.Equal(t, int64(heldPerson), person)
+	_, named = jobs.HeldPerson(fmt.Errorf("%w: refused", jobs.ErrHeld))
+	assert.False(t, named, "a hold Held did not make names no person")
+	assert.Equal(t, "JOB_HELD: MODEL_CREDENTIALS_REFUSED", err.Error())
+	assert.Equal(t, "JOB_HELD: no error given", jobs.Held(heldPerson, nil).Error())
+	assert.Equal(t, "JOB_HELD", jobs.Code(jobs.Held(heldPerson, nil)))
+}
+
+func TestAnItemThatRanAcrossAReleaseRunsAgainAtOnce(t *testing.T) {
+	w := newFakeWork("journal", "a")
+	h := start(t, newFakeLedger(), jobs.Register(w))
+	h.clock.idle(t)
+	a := w.next(t)
+	h.waker.ReleaseHeld(heldPerson)
+	h.clock.idle(t)
+
+	a.finish(errRefused)
+
+	assert.Equal(t, "a", w.next(t).key, "the item met the credentials before the release")
+}
+
+func TestAnItemThatRanAcrossAReleaseOfAnotherPersonIsHeld(t *testing.T) {
+	w := newFakeWork("journal", "a")
+	h := start(t, newFakeLedger(), jobs.Register(w))
+	h.clock.idle(t)
+	a := w.next(t)
+	h.waker.ReleaseHeld(heldPerson + 1)
+	h.clock.idle(t)
+
+	a.finish(errRefused)
+
+	assert.Equal(t, jobs.Backoff(1), h.clock.idle(t))
+	assert.Empty(t, w.runs)
+}
+
+func TestTheRunnerForgetsTheHoldOfAnItemNoLongerReady(t *testing.T) {
+	w := newFakeWork("journal", "a")
+	h := start(t, newFakeLedger(), jobs.Register(w))
+	h.clock.idle(t)
+	w.next(t).finish(errRefused)
+	require.Equal(t, jobs.Backoff(1), h.clock.idle(t))
+
+	w.setDue()
+	h.waker.Wake("journal")
+
+	assert.Equal(t, jobs.PollEvery, h.clock.idle(t), "the hold of an item gone is forgotten")
+	w.setDue("a")
+	h.waker.Wake("journal")
+	assert.Equal(t, "a", w.next(t).key, "the item ready again runs at once")
+}
+
+func TestAFailureForgetsTheHoldOfItsItem(t *testing.T) {
+	w := newFakeWork("journal", "a")
+	h := start(t, newFakeLedger(), jobs.Register(w))
+	h.clock.idle(t)
+	w.next(t).finish(errRefused)
+	h.clock.idle(t)
+	h.clock.advance(jobs.Backoff(1))
+	a := w.next(t)
+	h.clock.idle(t)
+	a.finish(errBroken)
+	h.clock.idle(t)
+	h.clock.advance(jobs.Backoff(1))
+	again := w.next(t)
+	h.clock.idle(t)
+
+	again.finish(errRefused)
+	h.clock.idle(t)
+	h.clock.advance(jobs.Backoff(1))
+
+	assert.Equal(t, "a", w.next(t).key, "the hold starts over after a failure")
 }
 
 func TestTheItemsThatMeetTheSameOutageHoldTheWorkOnce(t *testing.T) {

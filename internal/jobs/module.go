@@ -8,11 +8,12 @@ import (
 )
 
 // Module runs the works the domains register with AsWork, from the start of the server to its
-// stop, and provides the Waker that wakes them and the Runner the doctor reads. The server wires
-// the Ledger of its database (jobs/sqlite).
+// stop, and provides the Waker that wakes them, the Releaser that releases what it holds for the
+// credentials of a person, and the Runner the doctor reads. The server wires the Ledger of its
+// database (jobs/sqlite).
 var Module = fx.Module("jobs",
 	fx.Provide(fx.Private, newWaker),
-	fx.Provide(func(w *waker) Waker { return w }),
+	fx.Provide(func(w *waker) Waker { return w }, func(w *waker) Releaser { return w }),
 	fx.Provide(fx.Annotate(newStartedRunner, fx.ParamTags(``, works))),
 	// The runner starts with the server even when nothing reads it.
 	fx.Invoke(func(Runner) {}),

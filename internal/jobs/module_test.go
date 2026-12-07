@@ -51,12 +51,13 @@ func TestModuleRunsTheWorksFromTheStartOfTheServerToItsStop(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0).UTC()
 	setAside := jobs.Attempts{Work: "session.end", Key: "1/9", Count: jobs.MaxAttempts, Error: "MODEL_FAILED", NextAt: now, SetAsideAt: now}
 	var waker jobs.Waker
+	var releaser jobs.Releaser
 	var runner jobs.Runner
 	app := fxtest.New(t,
 		jobs.Module,
 		fx.Supply(zerolog.Nop(), fx.Annotate(newFakeLedger(setAside), fx.As(new(jobs.Ledger)))),
 		fx.Provide(jobs.AsWork(func() *journal { return work }, jobs.Workers(2))),
-		fx.Populate(&waker, &runner),
+		fx.Populate(&waker, &releaser, &runner),
 	)
 	app.RequireStart()
 	defer app.RequireStop()
@@ -65,6 +66,9 @@ func TestModuleRunsTheWorksFromTheStartOfTheServerToItsStop(t *testing.T) {
 	work.queue("1/2")
 	waker.Wake("journal.write")
 	assert.Equal(t, "1/2", ran(t, work))
+	work.queue("1/3")
+	releaser.ReleaseHeld(1)
+	assert.Equal(t, "1/3", ran(t, work), "a release has the runner ask the works for their items")
 	aside, err := runner.SetAside(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, []jobs.Attempts{setAside}, aside)
