@@ -75,6 +75,9 @@ func (s *Server) remember(ctx context.Context, _ *sdk.CallToolRequest, in rememb
 		return refuse("give why the statement is worth remembering"), nil, nil
 	}
 	done, err := s.memory.Remember(ctx, Fact{Statement: statement, Why: why, Replaces: in.Replaces, Project: s.project})
+	if notAFact, ok := errors.AsType[*NotAFactError](err); ok && in.Replaces != 0 {
+		return refuse(NotAFact(in.Replaces, notAFact.Kind)), nil, nil
+	}
 	if errors.Is(err, ErrNotFound) && in.Replaces != 0 {
 		return refuse(Ref(in.Replaces) + " is not in the memory; nothing was written"), nil, nil
 	}

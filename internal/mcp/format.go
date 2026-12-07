@@ -165,6 +165,23 @@ func (r Remembered) String() string {
 	return answer
 }
 
+// NotAFact refuses a fact that replaces id, which the memory holds as kind, as Item.Kind reads it,
+// something else than a fact: it says what id names, and that the statement is remembered without
+// replaces.
+func NotAFact(id ID, kind string) string {
+	is, after := "not a fact", ""
+	switch kind {
+	case "entry":
+		is = "a journal entry, not a fact"
+	case "summary":
+		is = "a session summary, not a fact"
+	case "thread":
+		is, after = "a thread, not a fact", "; a thread closes on its own at the end of a later session that finishes it"
+	}
+	return Ref(id) + " is " + is + ": only a fact can be replaced, and nothing was written. " +
+		"Remember the statement without replaces" + after
+}
+
 // Forgotten answers a forget.
 func Forgotten(id ID) string {
 	return "forgotten " + Ref(id)

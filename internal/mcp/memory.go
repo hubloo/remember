@@ -6,6 +6,7 @@ package mcp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/hubloo/remember/internal/project"
@@ -20,6 +21,18 @@ var (
 	// ErrUnknownProject is returned by a search in a named project the memory does not know.
 	ErrUnknownProject = errors.New("UNKNOWN_PROJECT")
 )
+
+// NotAFactError is returned for a fact that replaces an identifier the memory of the person holds as
+// something else than a fact: only a fact can be replaced, and nothing was written.
+type NotAFactError struct {
+	// Kind is what the identifier names, as Item.Kind reads it: "entry", "summary", "thread"; empty
+	// for a kind the tools do not know, of a newer server.
+	Kind string
+}
+
+func (e *NotAFactError) Error() string {
+	return fmt.Sprintf("the id names a record of kind %q, not a fact", e.Kind)
+}
 
 // AllProjects is the In of a query that searches every project.
 const AllProjects = "all"
@@ -133,7 +146,8 @@ type Memory interface {
 	// nothing the memory holds.
 	Get(ctx context.Context, ids []ID) ([]Entry, error)
 	// Remember keeps a fact and says what it did. A fact that replaces an identifier that names
-	// nothing fails with ErrNotFound, and nothing is written.
+	// nothing fails with ErrNotFound, one that names something else than a fact with a
+	// *NotAFactError, and nothing is written.
 	Remember(ctx context.Context, fact Fact) (Remembered, error)
 	// Forget deletes for real what the memory holds under an identifier. An identifier that names
 	// nothing fails with ErrNotFound, and nothing is forgotten.
