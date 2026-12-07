@@ -143,6 +143,9 @@ func rememberCommand() *cobra.Command {
 				return &cli.ExitError{Code: cli.ExitMachine, Err: err}
 			}
 			done, err := memory.Remember(cmd.Context(), fact)
+			if notAFact, ok := errors.AsType[*mcp.NotAFactError](err); ok && fact.Replaces != 0 {
+				return refuse(mcp.NotAFact(fact.Replaces, notAFact.Kind))
+			}
 			if errors.Is(err, mcp.ErrNotFound) && fact.Replaces != 0 {
 				return refuse(mcp.Ref(fact.Replaces) + " is not in the memory; nothing was written")
 			}
