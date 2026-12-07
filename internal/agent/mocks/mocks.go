@@ -305,6 +305,72 @@ func (_c *Agent_Parse_Call) RunAndReturn(run func(ctx context.Context, moment ag
 	return _c
 }
 
+// Plug provides a mock function for the type Agent
+func (_mock *Agent) Plug(ctx context.Context, options agent.PlugOptions) (agent.Plug, error) {
+	ret := _mock.Called(ctx, options)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Plug")
+	}
+
+	var r0 agent.Plug
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, agent.PlugOptions) (agent.Plug, error)); ok {
+		return returnFunc(ctx, options)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, agent.PlugOptions) agent.Plug); ok {
+		r0 = returnFunc(ctx, options)
+	} else {
+		r0 = ret.Get(0).(agent.Plug)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, agent.PlugOptions) error); ok {
+		r1 = returnFunc(ctx, options)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Agent_Plug_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Plug'
+type Agent_Plug_Call struct {
+	*mock.Call
+}
+
+// Plug is a helper method to define mock.On call
+//   - ctx context.Context
+//   - options agent.PlugOptions
+func (_e *Agent_Expecter) Plug(ctx any, options any) *Agent_Plug_Call {
+	return &Agent_Plug_Call{Call: _e.mock.On("Plug", ctx, options)}
+}
+
+func (_c *Agent_Plug_Call) Run(run func(ctx context.Context, options agent.PlugOptions)) *Agent_Plug_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 agent.PlugOptions
+		if args[1] != nil {
+			arg1 = args[1].(agent.PlugOptions)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *Agent_Plug_Call) Return(plug agent.Plug, err error) *Agent_Plug_Call {
+	_c.Call.Return(plug, err)
+	return _c
+}
+
+func (_c *Agent_Plug_Call) RunAndReturn(run func(ctx context.Context, options agent.PlugOptions) (agent.Plug, error)) *Agent_Plug_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Remove provides a mock function for the type Agent
 func (_mock *Agent) Remove(ctx context.Context) (agent.Change, error) {
 	ret := _mock.Called(ctx)
