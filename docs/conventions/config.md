@@ -303,6 +303,25 @@ with, within the same deadline, as `remember status` does.
   call with them, the code of the failure in `credentials_failure`; their work waits alike. A
   refusal comes first, and any problem above.
 
+`remember status --json --local` reads the home alone and asks no server, for a program that decides
+from it whether to plug Remember into a session it is about to start: the hooks work with the
+server out of reach, queuing the turns for it and starting the session with the recap the machine
+keeps, while a far server, or one out of reach, would hold the program up to the deadline. It
+prints the same object without the fields only the server tells (`answers`, `server_version`,
+`api`, `credentials`, `credentials_failure`), and names only a problem the home tells: `NOT_PAIRED`,
+for a home without a pairing this remember reads or a machine that lost its key, and
+`INCOMPATIBLE`, for a pairing in a mode this remember does not speak; never `UNREACHABLE` nor a
+problem of the credentials. It reads the pairing, the key of the machine and the queues, and dials
+nothing. It counts the queues within 500 ms, leaving `queued` out past them, should another process
+hold their lock longer than the few milliseconds of a file. It exits as `remember status --json`
+does, 0 but for a problem of the machine, and refuses `--timeout` (exit 2): it has no server to
+wait for. A remember older than `--local` refuses the flag as it refuses any flag it does not know
+(`unknown flag: --local`, exit 1): the program may then ask `remember status --json`.
+`remember status --local` prints the lines of `remember status` the home holds, the server, the
+pairing and the queues, and a line `key` when the machine lost its key, which only a join makes
+again. It reads the key as `--json --local` does, never making one, and exits 0 but for a problem of
+the machine, a key others can read or that holds no key among them.
+
 `remember plug <agent> --json` prints what the program gives one session of the agent, and writes no
 file. An agent Remember does not know is refused with the known ones, as setup refuses it; Claude
 Code, `claude-code`, is the one today. The plug runs in Claude Code 2.1.118 or later, the oldest
