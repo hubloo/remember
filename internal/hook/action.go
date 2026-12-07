@@ -82,6 +82,15 @@ func (h *Hooks) action(ctx context.Context, r *run, out io.Writer) error {
 		return err
 	}
 	r.note(func(c zerolog.Context) zerolog.Context { return c.Int("ready", len(ready)) })
+	// The server may have read a record before its forget from this machine, whose tombstone the
+	// recall loses.
+	buried, err := h.readTombstones()
+	if err != nil {
+		r.warn(err, "read the records forgotten")
+	}
+	for i, d := range ready {
+		ready[i].items = slices.DeleteFunc(d.items, func(item *rememberv1.RecallItem) bool { return buried.holds(item.GetId()) })
+	}
 	if err := h.agent.Answer(ctx, out, r.event, recallBlock(ready, h.now)); err != nil {
 		return fmt.Errorf("answer the recall: %w", err)
 	}

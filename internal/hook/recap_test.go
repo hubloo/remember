@@ -10,8 +10,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/hubloo/remember/internal/agent"
 	"github.com/hubloo/remember/internal/hook"
 	rememberv1 "github.com/hubloo/remember/pkg/gen/remember/v1"
 )
@@ -331,4 +333,90 @@ func TestTurnEndWritesNoStateOfASessionThatEndsWhileItSends(t *testing.T) {
 	require.ErrorIs(t, err, fs.ErrNotExist, "the state of the session ended stays forgotten")
 	require.Len(t, m.server.recapAsked, 1)
 	assert.Equal(t, garden.Key, m.server.recapAsked[0].GetProject().GetKey(), "the recap of the project the turn was queued in")
+}
+
+// twoLines is a recap of two facts of the project.
+const twoLines = "# Memory (Remember)\n\n## The user\n- Prefers small commits.  #1204\n\n## This project\n" +
+	"- The service listens on a Unix socket only.  #88123\n"
+
+func TestARecordForgottenOnTheMachineIsStruckFromTheRecapsKept(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t)
+	m.server.answerRecap(&rememberv1.GetRecapResponse{Text: twoLines, BuiltAt: timestamppb.New(now)})
+	m.start()
+
+	require.NoError(t, hook.ForgetRecord(t.Context(), m.home, 88123))
+
+	assert.Equal(t, "# Memory (Remember)\n_Cached less than a minute ago: the memory server did not answer in time._\n\n"+
+		"## The user\n- Prefers small commits.  #1204\n", m.startAway(), "without the line, nor its section left empty")
+}
+
+func TestARecapLeftWithoutALineOfMemoryIsEmpty(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t)
+	m.server.answerRecap(&rememberv1.GetRecapResponse{Text: recapText, BuiltAt: timestamppb.New(now)})
+	m.start()
+
+	require.NoError(t, hook.ForgetRecord(t.Context(), m.home, 88123))
+
+	assert.Empty(t, m.startAway())
+}
+
+func TestARecapInFlightAsTheRecordIsForgottenKeepsNothingOfIt(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t)
+	// The forget reads the clock of the machine, as the hooks do.
+	m.parts.Now = time.Now
+	m.server.answerRecap(&rememberv1.GetRecapResponse{Text: twoLines, BuiltAt: timestamppb.New(now)})
+	m.start()
+	m.message("Why does the planner skip the beds?")
+	reading := m.server.gateRoute("recap")
+
+	written := m.answering("Because they have no crop.")
+	reading.waitArrived(t)
+	require.NoError(t, hook.ForgetRecord(t.Context(), m.home, 88123))
+	close(reading.open)
+
+	assert.Empty(t, <-written)
+	assert.Equal(t, "refreshed", lastHook(m)["recap"])
+	added := m.startAway()
+	assert.NotContains(t, added, "#88123", "the server read the record before its forget")
+	assert.Contains(t, added, "#1204")
+}
+
+func TestAStartWhoseRecapArrivesAfterTheForgetPrintsAndKeepsNothingOfIt(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t)
+	// The forget reads the clock of the machine, as the hooks do.
+	m.parts.Now = time.Now
+	m.server.answerRecap(&rememberv1.GetRecapResponse{Text: twoLines, BuiltAt: timestamppb.New(now)})
+	reading := m.server.gateRoute("recap")
+
+	written := m.aside(m.parts, agent.MomentSessionStart, m.event("SessionStart", map[string]any{"source": "startup"}))
+	reading.waitArrived(t)
+	require.NoError(t, hook.ForgetRecord(t.Context(), m.home, 88123))
+	close(reading.open)
+
+	assert.Equal(t, "# Memory (Remember)\n\n## The user\n- Prefers small commits.  #1204\n", addedContext(t, <-written))
+	added := m.startAway()
+	assert.NotContains(t, added, "#88123")
+	assert.Contains(t, added, "#1204")
+}
+
+func TestAnActionDeliversNothingOfARecordForgottenFromTheMachine(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t)
+	// The forget reads the clock of the machine, as the hooks do.
+	m.parts.Now = time.Now
+	two, ok := proto.Clone(ready).(*rememberv1.GetRecallResponse)
+	require.True(t, ok)
+	two.Items = append(two.Items, &rememberv1.RecallItem{Id: 91003, FirstLine: "The beds of the tests all have a crop."})
+	m.server.answerRecall(1, two)
+	m.message("Why does the planner skip the beds?")
+
+	require.NoError(t, hook.ForgetRecord(t.Context(), m.home, 91002))
+
+	block := m.action()
+	assert.NotContains(t, block, "#91002", "the server read the record before its forget")
+	assert.Contains(t, block, "#91003")
 }

@@ -18,7 +18,6 @@ import (
 
 	"github.com/hubloo/remember/internal/capture"
 	"github.com/hubloo/remember/internal/client"
-	"github.com/hubloo/remember/internal/config"
 	rememberv1 "github.com/hubloo/remember/pkg/gen/remember/v1"
 )
 
@@ -125,20 +124,31 @@ func (h *Hooks) awaits(r *run, turn int) bool {
 }
 
 // keepAnswer keeps in the state of session the answer of the recall of turn, bound, unless the
-// state no longer holds the recall, or holds its answer already.
+// state no longer holds the recall, or holds its answer already. The answer loses the records the
+// machine holds a tombstone of, read under the lock of the states, which a forget strikes them
+// under once it recorded its tombstone: the server may have read one before its forget.
 func (h *Hooks) keepAnswer(ctx context.Context, session string, turn int, answer *rememberv1.GetRecallResponse) error {
-	data, err := keptAnswer(answer)
-	if err != nil {
-		return err
-	}
-	return h.updateState(ctx, session, func(s *state) bool {
+	var failed error
+	err := h.updateState(ctx, session, func(s *state) bool {
 		i := slices.IndexFunc(s.Recalls, func(p pendingRecall) bool { return p.Turn == turn })
 		if i < 0 || len(s.Recalls[i].Answer) > 0 {
+			return false
+		}
+		buried, err := h.readTombstones()
+		if err != nil {
+			failed = err
+			return false
+		}
+		answer, _ := withoutItems(answer, buried.holds)
+		data, err := keptAnswer(answer)
+		if err != nil {
+			failed = err
 			return false
 		}
 		s.Recalls[i].Answer = data
 		return true
 	})
+	return errors.Join(err, failed)
 }
 
 // keptAnswer returns answer as a state writes it: its first maxKeptItems items, each of their texts
@@ -177,21 +187,20 @@ func clip(s string) string {
 	return strings.ToValidUTF8(s[:maxKeptText], "")
 }
 
-// ForgetRecord strikes the record id out of the answers of the recalls the states of the sessions
-// of home keep, under the lock of their folder, so that no action of this machine delivers a
-// record forgotten from it. An answer left without an item is an empty one.
-func ForgetRecord(ctx context.Context, home config.Home, id uint64) error {
-	h := &Hooks{sessions: filepath.Join(home.ClientDir(), sessionsFolder)}
-	entries, err := os.ReadDir(h.sessions)
-	if err != nil {
-		return ignoreMissing(err)
+// forgetInStates strikes the record id out of the answers of the recalls the states of the
+// sessions keep, under the lock of their folder, which it takes before it lists them, so that no
+// state written meanwhile escapes it.
+func (h *Hooks) forgetInStates(ctx context.Context, id uint64) error {
+	if err := makePrivateDir(h.sessions); err != nil {
+		return fmt.Errorf("forget the record in the recalls of the sessions: %w", err)
 	}
 	unlock, err := lock(ctx, filepath.Join(h.sessions, lockFile))
 	if err != nil {
-		return err
+		return fmt.Errorf("forget the record in the recalls of the sessions: %w", err)
 	}
 	defer unlock()
-	var errs []error
+	entries, err := os.ReadDir(h.sessions)
+	errs := []error{err}
 	for _, e := range entries {
 		session, ok := strings.CutSuffix(e.Name(), ".json")
 		if !e.Type().IsRegular() || !ok || capture.CheckSession(session) != nil {
@@ -221,17 +230,29 @@ func strike(p pendingRecall, id uint64) (json.RawMessage, bool, error) {
 	if len(p.Answer) == 0 {
 		return nil, false, nil
 	}
-	answer := answerOf(p)
-	items := len(answer.GetItems())
-	answer.Items = slices.DeleteFunc(answer.GetItems(), func(item *rememberv1.RecallItem) bool { return item.GetId() == id })
-	if len(answer.GetItems()) == items {
+	answer, struck := withoutItems(answerOf(p), func(item uint64) bool { return item == id })
+	if !struck {
 		return nil, false, nil
-	}
-	if len(answer.GetItems()) == 0 {
-		answer.State = rememberv1.RecallState_RECALL_STATE_EMPTY
 	}
 	data, err := keptAnswer(answer)
 	return data, true, err
+}
+
+// withoutItems returns answer without the items of the records struck names, empty when it holds
+// none left, and whether it held one.
+func withoutItems(answer *rememberv1.GetRecallResponse, struck func(id uint64) bool) (*rememberv1.GetRecallResponse, bool) {
+	if !slices.ContainsFunc(answer.GetItems(), func(item *rememberv1.RecallItem) bool { return struck(item.GetId()) }) {
+		return answer, false
+	}
+	kept, ok := proto.Clone(answer).(*rememberv1.GetRecallResponse)
+	if !ok {
+		return &rememberv1.GetRecallResponse{State: rememberv1.RecallState_RECALL_STATE_EMPTY}, true
+	}
+	kept.Items = slices.DeleteFunc(kept.GetItems(), func(item *rememberv1.RecallItem) bool { return struck(item.GetId()) })
+	if len(kept.GetItems()) == 0 && kept.GetState() == rememberv1.RecallState_RECALL_STATE_READY {
+		kept.State = rememberv1.RecallState_RECALL_STATE_EMPTY
+	}
+	return kept, true
 }
 
 // answerOf returns the answer a state keeps for a recall, a failed one when it does not read.
