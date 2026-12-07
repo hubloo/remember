@@ -94,6 +94,11 @@ the machine reaches its server. `remember search`, `remember get`, `remember rem
 `remember forget` do in your shell what the tools do for your agent: read the memory as it reads
 it, teach it something, correct it, or delete what should not be kept.
 
+The server calls a model for your work: with its own account, or with yours once you give it your
+key. `remember credentials set claude-code` reads your key on its input and gives it to the server,
+which keeps it sealed and never gives it back; `remember credentials remove claude-code` forgets
+it, and `remember credentials` tells whose credentials your work runs with, and whether they fail.
+
 ## Documentation
 
 - [The configuration](docs/conventions/config.md): the file of the server, its models and its
