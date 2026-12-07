@@ -75,8 +75,9 @@ type GetRecapResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The recap in Markdown, as the agent reads it; empty while the memory holds nothing for it.
 	Text string `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
-	// When the server built it: a machine that serves it from its cache when the server does not
-	// answer in time says its age.
+	// When the server began to build it, before it read the memory: the recap holds no record
+	// forgotten before. A machine keeps no answer begun before the recap it keeps, and one that serves
+	// it from its cache when the server does not answer in time says its age.
 	BuiltAt       *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=built_at,json=builtAt,proto3" json:"built_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
