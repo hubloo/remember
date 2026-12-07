@@ -76,7 +76,7 @@ implementations behind it.
 | Full-text search | the words of the entries, the summaries and the facts | `sqlite` (FTS5)                       | —                         |
 | Embedder         | a text into a vector                                  | `onnx` (bge-m3 on ONNX Runtime)       | other models              |
 | Language model   | a prompt into an answer, for one role (fast, strong)  | `claudecode` (`claude` in print mode) | other providers           |
-| Agent            | its hooks, its settings, its turns                    | `claudecode`                          | `codex`, …                |
+| Agent            | its hooks, its settings, its plug, its turns          | `claudecode`                          | `codex`, …                |
 | Transport        | the server and its machines                           | `mtls`, `unixsocket` (administration) | `cloudflare`, plain HTTPS |
 | Key store        | the key of a machine                                  | `file` (`0600`)                       | the keychain              |
 | Provider keys    | the keys of the providers, sealed on the server       | `sealed` (AES-256-GCM, `server/key`)  | the keychain              |
@@ -115,7 +115,7 @@ How the domains of the memory work together, from a turn trace to a recall, is i
 | `internal/transport` | the listeners and their implementations                                     |
 | `internal/keystore`  | the key of a machine, or of the server, and its certificate                 |
 | `internal/client`    | the client of the server the commands use                                   |
-| `internal/machine`   | the commands of a machine where one codes: join, setup, status, mcp, tools  |
+| `internal/machine`   | the commands of a machine where one codes: join, setup, plug, status, mcp   |
 | `internal/hook`      | the hooks of the agent: what each moment of a session does on the machine   |
 | `internal/project`   | the identity of a project, computed on the machine                          |
 | `internal/capture`   | the turn trace, the secret filter, the queue of a session                   |
