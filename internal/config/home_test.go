@@ -80,6 +80,7 @@ func TestCheckSocketRefusesASocketLongerThanAUnixSocketTakes(t *testing.T) {
 	require.ErrorIs(t, err, config.ErrInvalidHome)
 	assert.Contains(t, err.Error(), home.Socket())
 	assert.Contains(t, err.Error(), "choose a shorter REMEMBER_HOME")
+	assert.Contains(t, err.Error(), "for a client, join a server over the network with `remember join <code>`")
 }
 
 func TestCheckSocketTakesTheLongestSocketThatFits(t *testing.T) {
