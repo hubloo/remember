@@ -16,12 +16,15 @@ import (
 
 	"github.com/hubloo/remember/internal/api/admin"
 	"github.com/hubloo/remember/internal/api/apitest"
+	credentialsapi "github.com/hubloo/remember/internal/api/credentials"
 	"github.com/hubloo/remember/internal/api/memory"
 	"github.com/hubloo/remember/internal/api/pairing"
 	projectapi "github.com/hubloo/remember/internal/api/project"
 	recallapi "github.com/hubloo/remember/internal/api/recall"
 	recapapi "github.com/hubloo/remember/internal/api/recap"
 	"github.com/hubloo/remember/internal/api/turn"
+	"github.com/hubloo/remember/internal/credential"
+	credentialmocks "github.com/hubloo/remember/internal/credential/mocks"
 	"github.com/hubloo/remember/internal/embedding"
 	"github.com/hubloo/remember/internal/embedding/embeddingtest"
 	"github.com/hubloo/remember/internal/journal"
@@ -78,6 +81,8 @@ func rules(t *testing.T) []rule {
 					r.method, r.path = http.MethodPost, h.GetPost()
 				case h.GetDelete() != "":
 					r.method, r.path = http.MethodDelete, h.GetDelete()
+				case h.GetPut() != "":
+					r.method, r.path = http.MethodPut, h.GetPut()
 				}
 				all = append(all, r)
 			}
@@ -90,7 +95,7 @@ func rules(t *testing.T) []rule {
 func TestTheModulesOfEveryServiceServeTheWholeSchemaTogether(t *testing.T) {
 	s := apitest.New(t,
 		turn.Module, recallapi.Module, recapapi.Module, memory.Module, projectapi.Module, pairing.Module,
-		admin.Module,
+		admin.Module, credentialsapi.Module,
 		fx.Provide(
 			func() journal.Journal { return journalmocks.NewJournal(t) },
 			func() session.Ender { return sessionmocks.NewEnder(t) },
@@ -103,11 +108,12 @@ func TestTheModulesOfEveryServiceServeTheWholeSchemaTogether(t *testing.T) {
 			func() person.Pairing { return personmocks.NewPairing(t) },
 			func() person.Directory { return personmocks.NewDirectory(t) },
 			func() embedding.Embedder { return embeddingtest.NewFake("bge-m3", 8) },
+			func() credential.Keeper { return credentialmocks.NewKeeper(t) },
 		),
 	)
 
 	all := rules(t)
-	require.Len(t, all, 17)
+	require.Len(t, all, 20)
 	for _, r := range all {
 		target := wildcard.ReplaceAllString(r.path, "1")
 		callers := []string{apitest.Socket, apitest.Network}
