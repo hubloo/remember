@@ -31,12 +31,15 @@ func routesAt(b recap.Builder, now func() time.Time) []api.Route {
 	return []api.Route{api.Handle(http.MethodGet, "/v1/recap", s.get)}
 }
 
-// get builds the recap of the project of the query, and says when: a machine that serves it from
-// its cache later says its age.
+// get builds the recap of the project of the query, and says when it began to: the recap holds no
+// record forgotten before that instant, so that a machine never keeps in place of its recap one
+// begun earlier, which may hold a record forgotten since; and a machine that serves it from its
+// cache later says its age.
 func (s *recaps) get(ctx context.Context, id transport.Identity, req *rememberv1.GetRecapRequest) (*rememberv1.GetRecapResponse, error) {
+	began := s.now()
 	text, err := s.builder.Build(ctx, id.Machine.PersonID, convert.Project(req.GetProject()))
 	if err != nil {
 		return nil, err
 	}
-	return &rememberv1.GetRecapResponse{Text: text, BuiltAt: convert.Timestamp(s.now())}, nil
+	return &rememberv1.GetRecapResponse{Text: text, BuiltAt: convert.Timestamp(began)}, nil
 }

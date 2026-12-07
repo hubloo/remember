@@ -1,6 +1,7 @@
 package recap_test
 
 import (
+	"context"
 	"net/http"
 	"testing"
 	"time"
@@ -60,6 +61,24 @@ func TestGetBuildsTheRecapOfThePersonAloneOutsideAnyProject(t *testing.T) {
 	apitest.Read(t, rec, answer)
 	assert.Empty(t, answer.GetText(), "the memory holds nothing for it")
 	assert.Equal(t, now, answer.GetBuiltAt().AsTime())
+}
+
+func TestGetStampsTheRecapWhenItBeginsToBuildIt(t *testing.T) {
+	builder := recapmocks.NewBuilder(t)
+	clock := now
+	s := apitest.New(t, api.Routes(func() []api.Route {
+		return recapapi.RoutesAt(builder, func() time.Time { return clock })
+	}))
+	builder.EXPECT().Build(mock.Anything, int64(3), project.Project{}).RunAndReturn(func(context.Context, int64, project.Project) (string, error) {
+		clock = clock.Add(time.Second)
+		return "", nil
+	}).Once()
+
+	rec := s.Do(apitest.Laptop, http.MethodGet, "/v1/recap", nil)
+
+	answer := &rememberv1.GetRecapResponse{}
+	apitest.Read(t, rec, answer)
+	assert.Equal(t, now, answer.GetBuiltAt().AsTime(), "the instant before it read the memory, which holds nothing forgotten before")
 }
 
 func TestGetFailsWhenTheBuilderFails(t *testing.T) {
