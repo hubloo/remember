@@ -43,6 +43,7 @@ func TestRememberPlacesTheStatementAndWritesItSaidByTheUser(t *testing.T) {
 	asked := h.model.asked()
 	require.Len(t, asked, 1, "without a candidate, the merging is not asked")
 	assert.Equal(t, knowledge.PlacingSystem, asked[0].System)
+	assert.Equal(t, h.owner, asked[0].Person, "the work of the person who remembers")
 	assert.NotEmpty(t, asked[0].Schema)
 	assert.Equal(t, map[string]any{
 		"statement": "Every repository signs its commits.", "why": "The checks refuse the others.",

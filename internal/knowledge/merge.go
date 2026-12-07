@@ -88,7 +88,7 @@ func (m *memory) judge(ctx context.Context, person int64, d Draft) (Verdict, int
 		return VerdictNew, 0, nil
 	}
 	var answer mergingAnswer
-	if err := ask(ctx, m.model, merging, newMergingInput(d, candidates), &answer); err != nil {
+	if err := ask(ctx, m.model, person, merging, newMergingInput(d, candidates), &answer); err != nil {
 		return "", 0, err
 	}
 	verdict, err := ParseVerdict(answer.Outcome)

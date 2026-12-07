@@ -95,6 +95,22 @@ func TestAWorkWaitsForAModelThatCannotBeReached(t *testing.T) {
 	require.ErrorIs(t, err, model.ErrUnavailable)
 }
 
+func TestAWorkHoldsTheWorkOfAPersonWhoseCredentialsDoNotWork(t *testing.T) {
+	h := newHarness(t)
+	h.addFact(h.owner, projectFact("The tests run with make test."))
+	row := h.addDraft(h.owner, draftOf("The tests run with colony test.", records.OriginObserved))
+	h.model.add(answer{err: model.ErrCredentialsUnavailable})
+	w := knowledge.NewMergeWork(h.store, h.drafts, h.mem)
+
+	err := w.Run(t.Context(), records.Job{Person: h.owner, ID: row}.Key())
+
+	require.ErrorIs(t, err, jobs.ErrHeld)
+	person, _ := jobs.HeldPerson(err)
+	assert.Equal(t, h.owner, person, "a release of the person runs it again")
+	require.ErrorIs(t, err, model.ErrCredentialsUnavailable)
+	require.NotErrorIs(t, err, jobs.ErrLater, "the work of the others goes on")
+}
+
 // withPriority matches a context that carries p.
 func withPriority(p jobs.Priority) any {
 	return mock.MatchedBy(func(ctx context.Context) bool { return jobs.PriorityOf(ctx) == p })
