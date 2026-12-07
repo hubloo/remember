@@ -67,6 +67,9 @@ type Sources struct {
 // Remember in it, the log of the hooks, its pairing and the server it reaches; then, when the database of the server is on this machine,
 // those of the server: that it runs, that it starts with the session, its configuration, the login
 // of each provider its models use, its embedding model, its database and the work it set aside.
+// At a home whose socket does not fit, where no server can listen, the check that it runs says so,
+// and how it starts and what it runs are not checked: their advice would be an install that
+// refuses the home.
 func NewChecks(s Sources) Checks {
 	now := s.Now
 	if now == nil {
@@ -86,24 +89,34 @@ func NewChecks(s Sources) Checks {
 	if _, err := os.Stat(s.Home.Database()); errors.Is(err, fs.ErrNotExist) {
 		return checks
 	}
+	checks = append(checks, NewRunningCheck(s.Home))
+	if s.Home.CheckSocket() == nil {
+		checks = append(checks, serverChecks(s)...)
+	}
+	return append(checks, NewDatabaseCheck(s.Home), NewSetAsideCheck(s.Home, s.Ledger))
+}
+
+// serverChecks returns the checks of how the server of the machine starts and what it runs: that
+// it starts with the session, its configuration, the login of each provider its models use and its
+// embedding model.
+func serverChecks(s Sources) Checks {
 	server, err := config.LoadServer()
 	used := usedProviders(server, s.Providers)
 	providers := make([]Provider, 0, len(used))
 	for _, u := range used {
 		providers = append(providers, u.provider)
 	}
-	checks = append(checks,
-		NewRunningCheck(s.Home),
+	checks := Checks{
 		NewAutostartCheck(s.Home, s.Autostart, providers),
 		NewConfigCheck(s.Home, s.Autostart, server, err),
-	)
+	}
 	for _, u := range used {
 		checks = append(checks, NewLoginCheck(s.Home, s.Autostart, u.provider, u.names))
 	}
 	if embedder := embedderOf(server, s.Embedders); err == nil && embedder != nil {
 		checks = append(checks, NewEmbeddingCheck(s.Home, embedder, server.Embedding.Model))
 	}
-	return append(checks, NewDatabaseCheck(s.Home), NewSetAsideCheck(s.Home, s.Ledger))
+	return checks
 }
 
 // embedderOf returns the Embedder of the type of the provider of the embedding of server; nil when

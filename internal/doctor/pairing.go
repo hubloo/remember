@@ -36,8 +36,12 @@ func (c pairingCheck) Run(context.Context) Result {
 	switch {
 	case errors.Is(err, client.ErrNotPaired):
 		if _, err := os.Stat(c.home.Database()); errors.Is(err, fs.ErrNotExist) {
-			return Warn("this machine is paired with no server, and keeps no memory of its own: its agents remember nothing",
-				"join your server: `remember join <code>`, with a code `remember pair` makes on it; or serve here: `remember install`")
+			fix := "join your server: `remember join <code>`, with a code `remember pair` makes on it"
+			// No server listens at a home whose socket does not fit: the install would refuse it.
+			if c.home.CheckSocket() == nil {
+				fix += "; or serve here: `remember install`"
+			}
+			return Warn("this machine is paired with no server, and keeps no memory of its own: its agents remember nothing", fix)
 		}
 		return OK("this machine is paired with no other server: its commands reach the server it runs")
 	case errors.Is(err, client.ErrPairingExposed):

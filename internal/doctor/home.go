@@ -40,8 +40,12 @@ func (c homeCheck) Run(context.Context) Result {
 	info, err := os.Stat(c.home.Dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return Warn(c.home.Dir+" does not exist yet: nothing of Remember is on this machine",
-			"run `remember install` to make this machine the server, or `remember join <code>` to pair it with one")
+		fix := "run `remember install` to make this machine the server, or `remember join <code>` to pair it with one"
+		if c.home.CheckSocket() != nil {
+			// No server listens at a home whose socket does not fit: the install would refuse it.
+			fix = "run `remember join <code>` to pair this machine with your server"
+		}
+		return Warn(c.home.Dir+" does not exist yet: nothing of Remember is on this machine", fix)
 	case err != nil:
 		return Fail(fmt.Sprintf("%s cannot be read: %v", c.home.Dir, err), "make sure your account can open "+c.home.Dir+" and the folders above it")
 	case !info.IsDir():
