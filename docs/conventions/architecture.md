@@ -35,8 +35,9 @@ before any route.
 ## What happens to a turn
 
 1. **Start of a session**: the hook computes the project (its git remote, else its folder name),
-   asks the server for the recap within a short deadline, and prints it for the agent; when the
-   server does not answer in time, the cached recap, with its age.
+   asks the server for the recap within 3 s, time enough for a server on another continent to
+   answer over a new connection, and prints it for the agent; when the server does not answer in
+   time, the cached recap, with its age.
 2. **The user's message**: a hook keeps the turn on the machine, and another sends the message for
    recall, which the agent does not wait for. The server rewrites it into search queries with the
    fast model, searches the memory (full text and embeddings, fused by rank), and lets the strong
@@ -48,11 +49,14 @@ before any route.
 4. **The end of the turn**: the hook builds the turn trace (the message, the actions, the answer),
    removes the secrets it recognizes from each text whole, then trims it; a text it has no time to
    clean within the budget of the hook is dropped, never sent as it was. It queues the trace and
-   sends the queue. The server writes one journal entry with the strong model, or none for a
-   trivial turn, then deletes the raw trace.
+   sends the queue. Once the server answered, the hook asks it for the recap of the project and
+   caches the answer whole: the next session of the project starts with a recap at most one turn
+   old, even when the server does not answer its start in time. The server writes one journal
+   entry with the strong model, or none for a trivial turn, then deletes the raw trace.
 5. **The end of the session** (its hook, which the agent does not wait for, or a long silence): the
    server writes the summary, the threads left undone, and the facts the session taught, each
-   compared with what is known.
+   compared with what is known. Its hook caches the recap of the project too, as the end of a turn
+   does.
 
 ## The rule of abstraction
 
