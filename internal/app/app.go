@@ -15,6 +15,7 @@ import (
 
 	"github.com/hubloo/remember/internal/api"
 	apiadmin "github.com/hubloo/remember/internal/api/admin"
+	apicredentials "github.com/hubloo/remember/internal/api/credentials"
 	apimemory "github.com/hubloo/remember/internal/api/memory"
 	apipairing "github.com/hubloo/remember/internal/api/pairing"
 	apiproject "github.com/hubloo/remember/internal/api/project"
@@ -122,6 +123,7 @@ func Modules(cfg config.Server, log zerolog.Logger) fx.Option {
 		apimemory.Module,
 		apirecap.Module,
 		apiproject.Module,
+		apicredentials.Module,
 		unixsocket.Module,
 		network(cfg.Network),
 		transport.Module,

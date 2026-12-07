@@ -28,6 +28,11 @@ const (
 	NetworkOff Code = "NETWORK_OFF"
 	// PublicURLMissing answers a pairing code asked while the server has no public URL.
 	PublicURLMissing Code = "PUBLIC_URL_MISSING"
+	// BaseURLRefused answers credentials whose base URL leads to the networks of the server.
+	BaseURLRefused Code = "BASE_URL_REFUSED"
+	// BaseURLUnresolved answers credentials whose base URL names a host the server cannot resolve
+	// within a few seconds, which may resolve later.
+	BaseURLUnresolved Code = "BASE_URL_UNRESOLVED"
 	// PayloadTooLarge answers a request over the limits of its route.
 	PayloadTooLarge Code = "PAYLOAD_TOO_LARGE"
 	// RateLimited answers a join of a client that asked too many.
@@ -40,32 +45,36 @@ const (
 
 // statuses are the HTTP statuses of the codes.
 var statuses = map[Code]int{
-	InvalidArgument:  http.StatusBadRequest,
-	Unauthenticated:  http.StatusUnauthorized,
-	PairingRefused:   http.StatusUnauthorized,
-	NotFound:         http.StatusNotFound,
-	MethodNotAllowed: http.StatusMethodNotAllowed,
-	NetworkOff:       http.StatusConflict,
-	PublicURLMissing: http.StatusConflict,
-	PayloadTooLarge:  http.StatusRequestEntityTooLarge,
-	RateLimited:      http.StatusTooManyRequests,
-	Internal:         http.StatusInternalServerError,
-	Unavailable:      http.StatusServiceUnavailable,
+	InvalidArgument:   http.StatusBadRequest,
+	Unauthenticated:   http.StatusUnauthorized,
+	PairingRefused:    http.StatusUnauthorized,
+	NotFound:          http.StatusNotFound,
+	MethodNotAllowed:  http.StatusMethodNotAllowed,
+	NetworkOff:        http.StatusConflict,
+	PublicURLMissing:  http.StatusConflict,
+	BaseURLRefused:    http.StatusBadRequest,
+	BaseURLUnresolved: http.StatusBadRequest,
+	PayloadTooLarge:   http.StatusRequestEntityTooLarge,
+	RateLimited:       http.StatusTooManyRequests,
+	Internal:          http.StatusInternalServerError,
+	Unavailable:       http.StatusServiceUnavailable,
 }
 
 // sentences are the sentences of the codes, for an error that says nothing more.
 var sentences = map[Code]string{
-	InvalidArgument:  "the request is not valid",
-	Unauthenticated:  "the request comes from no one the server knows",
-	PairingRefused:   "the pairing is refused",
-	NotFound:         "not found",
-	MethodNotAllowed: "the route does not serve this method",
-	NetworkOff:       "the network of the server is off",
-	PublicURLMissing: "the server has no public url",
-	PayloadTooLarge:  "the request is over the limits of its route",
-	RateLimited:      "too many requests: try again later",
-	Internal:         "the server failed to answer",
-	Unavailable:      "the server cannot tell who the request comes from for now: try again later",
+	InvalidArgument:   "the request is not valid",
+	Unauthenticated:   "the request comes from no one the server knows",
+	PairingRefused:    "the pairing is refused",
+	NotFound:          "not found",
+	MethodNotAllowed:  "the route does not serve this method",
+	NetworkOff:        "the network of the server is off",
+	PublicURLMissing:  "the server has no public url",
+	BaseURLRefused:    "the base url leads to the networks of the server",
+	BaseURLUnresolved: "the host of the base url does not resolve",
+	PayloadTooLarge:   "the request is over the limits of its route",
+	RateLimited:       "too many requests: try again later",
+	Internal:          "the server failed to answer",
+	Unavailable:       "the server cannot tell who the request comes from for now: try again later",
 }
 
 // Status returns the HTTP status of the answers of c: 500 for a code the API does not know.
