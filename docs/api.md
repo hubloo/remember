@@ -126,9 +126,10 @@ turns past the first 100 of a request are in neither list, sent again with the n
   of the same names; `remember` calls `POST /v1/remember`, or `POST /v1/forget` to forget. A
   search in a project the memory does not know lists the projects from `GET /v1/projects`.
 - **The commands**: `remember join` calls `POST /v1/join`; `remember status` calls
-  `GET /v1/version`; `remember search`, `get`, `remember` and `forget` call the routes the tools of
-  the MCP server call, in the project of the working folder; `remember pair`, `remember users` and
-  the restore call the routes of the administration, on the server's machine.
+  `GET /v1/version`, which `remember status --json` leaves out in a home without a pairing;
+  `remember search`, `get`, `remember` and `forget` call the routes the tools of the MCP server
+  call, in the project of the working folder; `remember pair`, `remember users` and the restore
+  call the routes of the administration, on the server's machine.
 
 ## Turns and sessions
 
