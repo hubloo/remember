@@ -1,11 +1,13 @@
 // Package agenttest is the contract every implementation of agent.Agent passes: it reads the input
 // of the hook of each moment and refuses what is not one, answers with added context only at the
-// moments that take it, reads the last turn of a transcript, and installs Remember in the settings
-// of the user once, then puts them back byte for byte.
+// moments that take it, reads the last turn of a transcript, installs Remember in the settings of
+// the user once, then puts them back byte for byte, and gives the plug of a host without writing
+// anything.
 package agenttest
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -349,9 +351,50 @@ func Run(t *testing.T, newAgent agent.New, samples Samples) {
 		before := snapshot(t, folders.Home)
 
 		_, err := a.Setup(t.Context(), agent.SetupOptions{Program: "remember"})
+		_, plugErr := a.Plug(t.Context(), agent.PlugOptions{Program: "remember"})
 
 		require.ErrorIs(t, err, agent.ErrInvalidProgram)
+		require.ErrorIs(t, plugErr, agent.ErrInvalidProgram)
 		assert.Equal(t, before, snapshot(t, folders.Home))
+	})
+
+	t.Run("the plug runs the program and writes nothing", func(t *testing.T) {
+		a, folders := setup(t)
+		samples.Seed(t, folders.Home)
+		prog := program(t)
+		root := filepath.Dir(folders.Home)
+		before := snapshotOf(t, root, nil)
+
+		plug, err := a.Plug(t.Context(), agent.PlugOptions{Program: prog})
+
+		require.NoError(t, err)
+		assert.False(t, plug.Present, "the settings of the user do not run Remember")
+		for name, value := range map[string][]byte{"hooks": plug.Hooks, "servers": plug.Servers} {
+			assert.True(t, json.Valid(value), "%s: %s", name, value)
+			assert.Contains(t, string(value), prog, name)
+		}
+		assert.NotEmpty(t, plug.Env, "the agent's own memory is off")
+		assert.NotEmpty(t, plug.Minimum, "the oldest version of the agent it runs in")
+		assert.Equal(t, before, snapshotOf(t, root, nil))
+	})
+
+	t.Run("the plug is present where setting up installed Remember", func(t *testing.T) {
+		a, folders := setup(t)
+		samples.Seed(t, folders.Home)
+		prog := program(t)
+		_, err := a.Setup(t.Context(), agent.SetupOptions{Program: prog})
+		require.NoError(t, err)
+
+		set, err := a.Plug(t.Context(), agent.PlugOptions{Program: prog})
+		require.NoError(t, err)
+		_, err = a.Remove(t.Context())
+		require.NoError(t, err)
+		removed, err := a.Plug(t.Context(), agent.PlugOptions{Program: prog})
+		require.NoError(t, err)
+
+		assert.True(t, set.Present)
+		assert.False(t, removed.Present)
+		assert.Equal(t, set.Hooks, removed.Hooks, "the plug does not depend on the settings")
 	})
 }
 

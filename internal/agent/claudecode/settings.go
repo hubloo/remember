@@ -10,24 +10,30 @@ import (
 	"github.com/hubloo/remember/internal/agent"
 )
 
-// serverName is the name of the MCP server of Remember among those of the user.
-const serverName = "remember"
+const (
+	// serverName is the name of the MCP server of Remember among those of the user.
+	serverName = "remember"
+	// memoryEnv is the variable of the environment that turns off the memory Claude Code keeps on
+	// its own, which Remember replaces, set to memoryEnvOff.
+	memoryEnv    = "CLAUDE_CODE_DISABLE_AUTO_MEMORY"
+	memoryEnvOff = "1"
+)
 
 var (
-	// memoryKey turns off the memory Claude Code keeps on its own, which Remember replaces, in a
-	// session where memoryVariable says nothing (variableSays).
+	// memoryKey turns that memory off in a session where memoryVariable says nothing
+	// (variableSays).
 	memoryKey = []string{"autoMemoryEnabled"}
 	// memoryVariable turns that memory off whatever the environment a session starts with, where a
 	// program that starts sessions may set it to 0: Claude Code reads the variable before
 	// memoryKey, and lays the env of the user settings over that environment. The env of the
 	// settings of a project, of managed settings or of --settings lays over it in turn.
-	memoryVariable = []string{"env", "CLAUDE_CODE_DISABLE_AUTO_MEMORY"}
+	memoryVariable = []string{"env", memoryEnv}
 	// serverKey is where the MCP server of Remember sits among the servers of the user.
 	serverKey = []string{"mcpServers", serverName}
 	// memoryOff is the value of memoryKey that turns the memory off.
 	memoryOff = json.RawMessage("false")
 	// variableOff is the value of memoryVariable Setup writes to turn the memory off.
-	variableOff = json.RawMessage(`"1"`)
+	variableOff = json.RawMessage(`"` + memoryEnvOff + `"`)
 )
 
 // settingsPath is the file of the settings of the user: in the folder of the settings of Claude
