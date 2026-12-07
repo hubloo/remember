@@ -18,6 +18,7 @@ suites=(
   autostart/autostarttest/autostarttest.go
   capture/capturetest/filter.go
   capture/capturetest/queue.go
+  credential/credentialtest/credentialtest.go
   download/downloadtest/downloadtest.go
   embedding/embeddingtest/embeddingtest.go
   jobs/jobstest/ledger.go
