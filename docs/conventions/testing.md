@@ -42,6 +42,9 @@
   variable in its cache of results: after setting it, run the tests with `-count=1`.
 - A domain is tested against the mocks of its interfaces (`make generate`) or a fake of its own; an
   implementation is tested against the real thing it drives (git, SQLite) in a temporary directory.
+- `scripts/release.sh` is tested by `scripts/release_test.sh` (`colony run test:release`): each test
+  replays a history on a throwaway repository, with a bare origin and a fake `gh`, and drives the
+  questions of the script with `expect`. It runs with `/bin/bash`, the bash 3.2 of macOS.
 - CI runs the tests on macOS in the groups of packages of `scripts/coverage.sh`, side by side, the
   slowest packages apart, each job within two minutes, then checks the threshold over the profiles
   of every group together. A test that changes nothing its package shares (no `t.Setenv`, no
