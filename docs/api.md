@@ -139,7 +139,8 @@ turns past the first 100 of a request are in neither list, sent again with the n
   search in a project the memory does not know lists the projects from `GET /v1/projects`.
 - **The commands**: `remember join` calls `POST /v1/join`; `remember status` calls
   `GET /v1/version`, then `GET /v1/credentials` from a server that serves the API of this remember,
-  both of which `remember status --json` leaves out in a home without a pairing;
+  both of which `remember status --json` leaves out in a home without a pairing, and
+  `remember status --local` always;
   `remember credentials set`, `remove` and `remember credentials` call the routes of the
   credentials;
   `remember search`, `get`, `remember` and `forget` call the routes the tools of the MCP server
