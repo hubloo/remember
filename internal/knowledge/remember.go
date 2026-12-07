@@ -2,6 +2,7 @@ package knowledge
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -86,9 +87,13 @@ func (m *memory) place(ctx context.Context, person int64, statement, why string,
 }
 
 // replaceable returns the fact id of the person that an explicit replaces names: ErrFactNotFound
-// when they hold none, ErrFactReplaced when it is replaced already.
+// when they hold none, a *NotAFactError when they hold a record of another kind under id,
+// ErrFactReplaced when it is replaced already.
 func (m *memory) replaceable(ctx context.Context, tx store.Tx, person, id int64) (Fact, error) {
 	f, err := m.fact(ctx, tx, person, id)
+	if errors.Is(err, ErrFactNotFound) {
+		return Fact{}, m.notAFact(ctx, tx, person, id, err)
+	}
 	if err != nil {
 		return Fact{}, err
 	}
@@ -96,6 +101,35 @@ func (m *memory) replaceable(ctx context.Context, tx store.Tx, person, id int64)
 		return Fact{}, fmt.Errorf("the fact %d: %w", id, ErrFactReplaced)
 	}
 	return f, nil
+}
+
+// notAFact is the error of a replaces that names no fact of the person: a *NotAFactError when they
+// hold a record of another kind under id, notFound otherwise. The sequence and the keeper are read
+// for the person alone, so that an id of another person, never given, or forgotten, is notFound
+// alike.
+func (m *memory) notAFact(ctx context.Context, tx store.Tx, person, id int64, notFound error) error {
+	kind, err := tx.IDs().Kind(ctx, person, id)
+	switch {
+	case errors.Is(err, store.ErrIDNotFound):
+		return notFound
+	case err != nil:
+		return err
+	case kind == store.KindFact:
+		// A fact forgotten: its id names nothing any more.
+		return notFound
+	}
+	keeper, err := m.keepers.Of(tx, kind)
+	if err != nil {
+		return err
+	}
+	held, err := keeper.Get(ctx, person, []int64{id})
+	if err != nil {
+		return err
+	}
+	if len(held) == 0 {
+		return notFound
+	}
+	return &NotAFactError{ID: id, Kind: kind}
 }
 
 // fact returns the fact id of the person; ErrFactNotFound when they hold none.

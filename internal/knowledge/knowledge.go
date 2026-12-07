@@ -29,6 +29,7 @@ import (
 
 	"github.com/hubloo/remember/internal/project"
 	"github.com/hubloo/remember/internal/records"
+	"github.com/hubloo/remember/internal/store"
 )
 
 var (
@@ -47,6 +48,23 @@ var (
 	// ErrInvalidVerdict is returned for words that name no verdict of the merging.
 	ErrInvalidVerdict = errors.New("INVALID_VERDICT")
 )
+
+// NotAFactError is the ErrFactNotFound of the replaces of `remember` that names a record the person
+// holds of another kind than a fact: it says which, so that the agent learns what it named rather
+// than that the memory holds nothing under the id.
+type NotAFactError struct {
+	// ID is the id the replaces named.
+	ID int64
+	// Kind is the kind of the record it names.
+	Kind store.Kind
+}
+
+func (e *NotAFactError) Error() string {
+	return fmt.Sprintf("the record %d is of kind %s: %v", e.ID, e.Kind, ErrFactNotFound)
+}
+
+// Unwrap returns ErrFactNotFound: the person holds no fact of the id.
+func (e *NotAFactError) Unwrap() error { return ErrFactNotFound }
 
 // Candidates is how many facts of its place the merging of a new fact compares it with, at most.
 const Candidates = 5
@@ -289,8 +307,9 @@ type Knowledge interface {
 	// its place and writes it, of origin said by the user: the merges of a person run one at a
 	// time, those of Remember with those of the background. With s.Replaces, the fact it names
 	// becomes replaced by the new one without asking the model; ErrFactNotFound, and nothing
-	// written, when it names no fact of the person, ErrFactReplaced when it names one replaced
-	// already. ErrEmptyStatement for no statement.
+	// written, when it names no fact of the person, a *NotAFactError when it names a record of
+	// theirs of another kind, ErrFactReplaced when it names a fact replaced already.
+	// ErrEmptyStatement for no statement.
 	Remember(ctx context.Context, person int64, s Statement) (Remembered, error)
 	// Forget deletes the record id, whatever its kind, with its document, its full-text entry and
 	// its vector, in one unit of work that also keeps the rewrite of the records it came from or
