@@ -32,16 +32,7 @@ func setupCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			user, err := kitconfig.Home()
-			if err != nil {
-				return &cli.ExitError{Code: cli.ExitMachine, Err: err}
-			}
-			moved, err := config.LoadAgents()
-			if err != nil {
-				return &cli.ExitError{Code: cli.ExitMachine, Err: err}
-			}
-			folders := agent.Folders{Home: user, Config: moved.Folder(args[0]), State: cfg.Home.Agents()}
-			a, err := findAgent(agents, folders, args[0])
+			a, err := openAgent(agents, cfg.Home, args[0])
 			if err != nil {
 				return err
 			}
@@ -49,9 +40,9 @@ func setupCommand(deps Deps) *cobra.Command {
 				return &cli.ExitError{Code: cli.ExitMachine, Err: err}
 			}
 			if remove {
-				return unplug(cmd, a)
+				return uninstall(cmd, a)
 			}
-			return plug(cmd, a, deps.program)
+			return install(cmd, a, deps.program)
 		},
 	}
 	cmd.Flags().BoolVar(&remove, "remove", false, "Put back what setup changed in the settings of the agent")
@@ -65,6 +56,21 @@ func agentNames(agents []agent.New) []string {
 		out = append(out, a(agent.Folders{}).Name())
 	}
 	return out
+}
+
+// openAgent returns the agent of name, its settings in the home folder of the user, or in the
+// folder the user moved them to, what setup changed in them kept in home; an agent Remember does
+// not know is refused.
+func openAgent(agents []agent.New, home config.Home, name string) (agent.Agent, error) {
+	user, err := kitconfig.Home()
+	if err != nil {
+		return nil, &cli.ExitError{Code: cli.ExitMachine, Err: err}
+	}
+	moved, err := config.LoadAgents()
+	if err != nil {
+		return nil, &cli.ExitError{Code: cli.ExitMachine, Err: err}
+	}
+	return findAgent(agents, agent.Folders{Home: user, Config: moved.Folder(name), State: home.Agents()}, name)
 }
 
 // findAgent returns the agent of name, its settings in folders; an agent Remember does not know is
@@ -81,19 +87,11 @@ func findAgent(agents []agent.New, folders agent.Folders, name string) (agent.Ag
 	return found, nil
 }
 
-// plug installs Remember in the settings of the agent, with this very program: at the path the
-// system gives for it, cleaned, through no link Remember resolves itself, so that the program a
-// `go install` puts at the same path in place of another is the one the agent runs next. A program
-// `go run` built is refused: it goes away with its temporary folder, and the agent with it.
-func plug(cmd *cobra.Command, a agent.Agent, executable func() (string, error)) error {
-	program, err := executable()
+// install installs Remember in the settings of the agent, with this very program.
+func install(cmd *cobra.Command, a agent.Agent, executable func() (string, error)) error {
+	program, err := thisProgram(executable, "run its setup")
 	if err != nil {
-		return &cli.ExitError{Code: cli.ExitMachine, Err: fmt.Errorf("find the remember that runs: %w", err)}
-	}
-	program = filepath.Clean(program)
-	if temporary(program) {
-		return refuse(program + " is in the folder of temporary files, where `go run` builds a program that goes away " +
-			"with it: install remember with `go install github.com/hubloo/remember@latest`, then run its setup")
+		return err
 	}
 	change, err := a.Setup(cmd.Context(), agent.SetupOptions{Program: program})
 	if err != nil {
@@ -108,6 +106,24 @@ func plug(cmd *cobra.Command, a agent.Agent, executable func() (string, error)) 
 		return err
 	}
 	return changed(w, a, change)
+}
+
+// thisProgram returns the path of this very program, for the agent to run: the path the system
+// gives for it, cleaned, through no link Remember resolves itself, so that the program a
+// `go install` puts at the same path in place of another is the one the agent runs next. A program
+// `go run` built is refused, since it goes away with its temporary folder, and the agent with it:
+// the refusal asks for `go install`, then for what then says.
+func thisProgram(executable func() (string, error), then string) (string, error) {
+	program, err := executable()
+	if err != nil {
+		return "", &cli.ExitError{Code: cli.ExitMachine, Err: fmt.Errorf("find the remember that runs: %w", err)}
+	}
+	program = filepath.Clean(program)
+	if temporary(program) {
+		return "", refuse(program + " is in the folder of temporary files, where `go run` builds a program that goes away " +
+			"with it: install remember with `go install github.com/hubloo/remember@latest`, then " + then)
+	}
+	return program, nil
 }
 
 // temporary tells whether program is in the folder of temporary files, named as it is or through
@@ -127,8 +143,8 @@ func temporary(program string) bool {
 	return false
 }
 
-// unplug puts back what plug changed in the settings of the agent.
-func unplug(cmd *cobra.Command, a agent.Agent) error {
+// uninstall puts back what install changed in the settings of the agent.
+func uninstall(cmd *cobra.Command, a agent.Agent) error {
 	change, err := a.Remove(cmd.Context())
 	if err != nil {
 		return settingsError("unplug remember from "+a.Name(), err)
