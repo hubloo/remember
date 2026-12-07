@@ -129,9 +129,11 @@ turns past the first 100 of a request are in neither list, sent again with the n
   the message of the user starts its recall, and the hook the agent does not wait for asks for it
   until it is no longer pending; the actions of the agent ask for it too when the server is near
   enough for their budget; the end of a turn sends the queue of the session to
-  `POST /v1/turns`; the end of a session, once the server accepted all its turns, ends it. A turn
-  the user interrupted, which ends without its hook, is queued by the next message, or by the end
-  of the session. A hook also sends the queues other sessions of the machine left, then their end.
+  `POST /v1/turns`; the end of a session, once the server accepted all its turns, ends it. Once the
+  server answered their sending, the end of a turn and the end of a session read the recap of the
+  project, which the machine keeps for the next start. A turn the user interrupted, which ends
+  without its hook, is queued by the next message, or by the end of the session. A hook also sends
+  the queues other sessions of the machine left, then their end.
 - **The MCP server of a session** (`remember mcp`): its tools `search` and `get` call the routes
   of the same names; `remember` calls `POST /v1/remember`, or `POST /v1/forget` to forget. A
   search in a project the memory does not know lists the projects from `GET /v1/projects`.

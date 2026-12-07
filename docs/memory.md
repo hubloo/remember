@@ -333,8 +333,22 @@ threads". Every line of memory ends with two spaces and its id; the recap is in 
   order: "This project", "Open threads", "The user", "Organization". Each takes its next lines, in its
   order, until the next one would not fit. What does not fit reaches the agent through the recall
   and `search`.
-- The machine keeps the last recap of each project (`client/recaps/`, config.md), and prints it,
-  with its age, when the server does not answer within 1.5 s.
+- The machine keeps the last recap of each project the server answered (`client/recaps/`,
+  config.md), and prints it, with its age, when the server does not answer the start of a session
+  within 3 s (config.md, the hooks of setup). The start of a session keeps the recap it receives;
+  the end of each turn, and of the session, asks for the recap of the project once the server
+  answered its queue, and keeps it too: the next session of a project starts with a recap at most
+  one turn old, even when its own start misses the server. A recap that fails leaves the one kept.
+- The server stamps a recap with the instant it begins to build it, before it reads the memory: a
+  recap holds no record forgotten before its stamp. Its age counts from its stamp, or from when the
+  machine received it when the clock of the server put the stamp later, and is never below nothing.
+- A recap kept is the server's answer whole, an empty one too, never merged with the one before, and
+  replaced under the lock of the folder of the recaps. An answer stamped before the recap kept, as a
+  hook slower than another may receive it, leaves that one in place, and the hook logs it: once the
+  machine keeps a recap stamped after a forget, the forgotten record never comes back to it. An
+  answer stamped earlier by 8 s or more, the budget of a hook, which no hook holds an answer for,
+  comes from a clock set back, that of the server or of another server joined since: it takes the
+  place of the recap kept, which never stays frozen on a clock that ran ahead.
 
 ## The recall
 
