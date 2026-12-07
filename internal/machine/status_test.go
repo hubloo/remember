@@ -2,9 +2,12 @@ package machine_test
 
 import (
 	"encoding/json"
+	"maps"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -640,4 +643,334 @@ func TestStatusJSONPrintsNoFailureThatDrivesTheTerminal(t *testing.T) {
 	require.Equal(t, 0, r.code, r.errOut)
 	assert.Contains(t, r.out, `"credentials_failure":{"claude-code":"UNREACHABLE[2J"}`)
 	assert.Contains(t, r.out, `"problem":"CREDENTIALS_FAILING"`)
+}
+
+// silentServer listens on the loopback where a server would, answering nothing, and returns its
+// address and a function that tells how many connections reached it so far.
+func silentServer(t *testing.T) (string, func() int) {
+	t.Helper()
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+	accepted := make(chan net.Conn, 64)
+	go func() {
+		defer close(accepted)
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			accepted <- conn
+		}
+	}()
+	dialed := func() int {
+		t.Helper()
+		// The listener accepts the connections in the order they reached it: once it accepted one
+		// of the test, it accepted every one made before.
+		probe, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", ln.Addr().String())
+		require.NoError(t, err)
+		defer func() { _ = probe.Close() }()
+		n := 0
+		for {
+			select {
+			case conn, ok := <-accepted:
+				require.True(t, ok, "the listener closed")
+				_ = conn.Close()
+				if conn.RemoteAddr().String() == probe.LocalAddr().String() {
+					return n
+				}
+				n++
+			case <-time.After(10 * time.Second):
+				require.FailNow(t, "the listener did not accept the connection of the test")
+			}
+		}
+	}
+	return "https://" + ln.Addr().String(), dialed
+}
+
+// pairAt pairs the machine of home with the server at server, for person, as a join does: its key,
+// then its pairing.
+func pairAt(t *testing.T, home config.Home, server, person string) {
+	t.Helper()
+	_, err := machineKeys(home).PublicKey(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, client.WritePairing(home.ClientDir(), client.Pairing{
+		Server: server, Mode: config.NetworkMTLS, ServerKey: transport.FingerprintOf([]byte("the key of the server")),
+		Machine: client.Machine{ID: uint64(laptop.ID), Name: "laptop"},
+		Person:  client.Person{ID: uint64(laptop.PersonID), Name: person},
+	}))
+}
+
+func TestStatusLocalTellsThePairingWithoutDialingTheServer(t *testing.T) {
+	home := homes(t)
+	server, dialed := silentServer(t)
+	pairAt(t, home, server, "ada")
+	queue := files.New(home.Queue(), 0, zerolog.Nop())
+	for _, session := range []string{"session-1", "session-1", "session-2"} {
+		require.NoError(t, queue.Append(t.Context(), session, []byte("a turn")))
+	}
+
+	asJSON := run(t, []string{"status", "--json", "--local"})
+	lines := run(t, []string{"status", "--local"})
+
+	require.Equal(t, 0, asJSON.code, asJSON.errOut)
+	assert.Equal(t, `{"version":"`+thisVersion()+`","paired":true,"server":"`+server+`","person":"ada","machine":"laptop",`+
+		`"queued":3,"problem":""}`+"\n", asJSON.out)
+	assert.Empty(t, asJSON.errOut)
+	require.Equal(t, 0, lines.code, lines.errOut)
+	assert.Equal(t, "server   "+server+"\n"+
+		"paired   as laptop, for ada\n"+
+		"queued   3 records of 2 sessions wait for the server\n", lines.out)
+	assert.Empty(t, lines.errOut)
+	assert.Zero(t, dialed(), "the server is never dialed")
+
+	asked := run(t, []string{"status", "--json", "--timeout", "100ms"})
+
+	assert.Contains(t, asked.out, `"answers":false,"queued":3,"problem":"UNREACHABLE"}`)
+	assert.Positive(t, dialed(), "without --local, the server is dialed")
+}
+
+func TestStatusLocalLeavesOutWhatOnlyTheServerTells(t *testing.T) {
+	tests := map[string]struct {
+		routes api
+		change func(t *testing.T, n *network)
+	}{
+		"a server that answers all":         {routes: listing(own("REFUSED"))},
+		"a server that stopped":             {change: func(t *testing.T, n *network) { n.stop(t) }},
+		"a server of another api":           {routes: api{versionRoute: serving("v2")}},
+		"a server that no longer knows it":  {change: func(_ *testing.T, n *network) { n.paired.Store(nil) }},
+		"a server whose credentials failed": {routes: listing(own("UNREACHABLE"))},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			home := homes(t)
+			n := newNetwork(t, tt.routes)
+			n.pairHome(t, home)
+			if tt.change != nil {
+				tt.change(t, n)
+			}
+
+			r := run(t, []string{"status", "--json", "--local"})
+
+			require.Equal(t, 0, r.code, r.errOut)
+			var got map[string]any
+			require.NoError(t, json.Unmarshal([]byte(r.out), &got))
+			assert.Equal(t, []string{"machine", "paired", "person", "problem", "queued", "server", "version"}, slices.Sorted(maps.Keys(got)))
+			assert.Empty(t, got["problem"])
+		})
+	}
+}
+
+func TestStatusLocalNamesWhatTheHomeAloneTells(t *testing.T) {
+	tests := map[string]struct {
+		change func(t *testing.T, home config.Home)
+		status func(server string) string
+	}{
+		"no pairing": {
+			change: func(t *testing.T, home config.Home) {
+				require.NoError(t, os.Remove(filepath.Join(home.ClientDir(), client.PairingFile)))
+			},
+			status: func(string) string { return `"paired":false,"queued":0,"problem":"NOT_PAIRED"}` },
+		},
+		"a pairing it cannot read": {
+			change: func(t *testing.T, home config.Home) {
+				require.NoError(t, os.WriteFile(filepath.Join(home.ClientDir(), client.PairingFile), []byte("not json"), 0o600))
+			},
+			status: func(string) string { return `"paired":false,"queued":0,"problem":"NOT_PAIRED"}` },
+		},
+		"a machine without its key": {
+			change: func(t *testing.T, home config.Home) {
+				require.NoError(t, os.Remove(filepath.Join(home.ClientDir(), file.KeyFile)))
+			},
+			status: func(server string) string {
+				return `"paired":true,"server":"` + server + `","person":"ada","machine":"laptop","queued":0,"problem":"NOT_PAIRED"}`
+			},
+		},
+		"a pairing in a mode it does not speak": {
+			change: func(t *testing.T, home config.Home) {
+				path := filepath.Join(home.ClientDir(), client.PairingFile)
+				pairing := readJSON(t, path)
+				pairing["mode"] = "cloudflare"
+				data, err := json.Marshal(pairing)
+				require.NoError(t, err)
+				require.NoError(t, os.WriteFile(path, data, 0o600))
+			},
+			status: func(string) string { return `"paired":true,"queued":0,"problem":"INCOMPATIBLE"}` },
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			home := homes(t)
+			server, dialed := silentServer(t)
+			pairAt(t, home, server, "ada")
+			tt.change(t, home)
+
+			r := run(t, []string{"status", "--json", "--local"})
+
+			require.Equal(t, 0, r.code, r.errOut)
+			assert.Equal(t, `{"version":"`+thisVersion()+`",`+tt.status(server)+"\n", r.out)
+			assert.Zero(t, dialed(), "the server is never dialed")
+		})
+	}
+}
+
+func TestStatusLocalSaysAHomeWithoutAPairingAndMakesNothing(t *testing.T) {
+	home := homes(t)
+
+	asJSON := run(t, []string{"status", "--json", "--local"})
+	lines := run(t, []string{"status", "--local"})
+
+	require.Equal(t, 0, asJSON.code, asJSON.errOut)
+	assert.Equal(t, `{"version":"`+thisVersion()+`","paired":false,"queued":0,"problem":"NOT_PAIRED"}`+"\n", asJSON.out)
+	require.Equal(t, 0, lines.code, lines.errOut)
+	assert.Equal(t, "server   this machine, over "+home.Socket()+"\n"+
+		"paired   with no server: acting for the owner of this one\n"+
+		"queued   nothing\n", lines.out, "the server of this machine is not asked")
+	assert.NoDirExists(t, home.Dir)
+}
+
+func TestStatusLocalSaysAMachineLostItsKeyAndMakesNone(t *testing.T) {
+	home := homes(t)
+	server, dialed := silentServer(t)
+	pairAt(t, home, server, "ada")
+	key := filepath.Join(home.ClientDir(), file.KeyFile)
+	require.NoError(t, os.Remove(key))
+
+	asJSON := run(t, []string{"status", "--json", "--local"})
+	lines := run(t, []string{"status", "--local"})
+
+	require.Equal(t, 0, asJSON.code, asJSON.errOut)
+	assert.Contains(t, asJSON.out, `"problem":"NOT_PAIRED"}`)
+	require.Equal(t, 0, lines.code, lines.errOut)
+	assert.Equal(t, "server   "+server+"\n"+
+		"paired   as laptop, for ada\n"+
+		"key      gone: join the server again with `remember join <code>`\n"+
+		"queued   nothing\n", lines.out)
+	assert.NoFileExists(t, key)
+	assert.Zero(t, dialed(), "the server is never dialed")
+}
+
+func TestStatusLocalReadsTheHomeRememberHomeNames(t *testing.T) {
+	server, dialed := silentServer(t)
+	first := homes(t)
+	pairAt(t, first, server, "ada")
+	second := homes(t)
+	pairAt(t, second, server, "grace")
+
+	t.Setenv("REMEMBER_HOME", first.Dir)
+	ada := run(t, []string{"status", "--json", "--local"})
+	t.Setenv("REMEMBER_HOME", second.Dir)
+	grace := run(t, []string{"status", "--json", "--local"})
+	t.Setenv("REMEMBER_HOME", "relative")
+	relative := run(t, []string{"status", "--json", "--local"})
+
+	require.Equal(t, 0, ada.code, ada.errOut)
+	assert.Contains(t, ada.out, `"person":"ada"`)
+	require.Equal(t, 0, grace.code, grace.errOut)
+	assert.Contains(t, grace.out, `"person":"grace"`)
+	assert.Equal(t, cli.ExitMachine, relative.code)
+	assert.Contains(t, relative.errOut, "INVALID_HOME")
+	assert.Empty(t, relative.out)
+	assert.Zero(t, dialed(), "the server is never dialed")
+}
+
+func TestStatusLocalFailsOnAHomeItCannotRead(t *testing.T) {
+	tests := map[string]struct {
+		change func(t *testing.T, home config.Home)
+		args   []string
+		code   string
+	}{
+		"a pairing others can write": {
+			change: func(t *testing.T, home config.Home) {
+				require.NoError(t, os.Chmod(filepath.Join(home.ClientDir(), client.PairingFile), 0o666)) //nolint:gosec // the test exposes it
+			},
+			args: []string{"status", "--json", "--local"},
+			code: "PAIRING_EXPOSED",
+		},
+		"lines of a pairing others can write": {
+			change: func(t *testing.T, home config.Home) {
+				require.NoError(t, os.Chmod(filepath.Join(home.ClientDir(), client.PairingFile), 0o666)) //nolint:gosec // the test exposes it
+			},
+			args: []string{"status", "--local"},
+			code: "PAIRING_EXPOSED",
+		},
+		"a key others can read": {
+			change: func(t *testing.T, home config.Home) {
+				require.NoError(t, os.Chmod(home.ClientDir(), 0o755)) //nolint:gosec // the test exposes it
+			},
+			args: []string{"status", "--json", "--local"},
+			code: "KEY_EXPOSED",
+		},
+		"lines of a key others can read": {
+			change: func(t *testing.T, home config.Home) {
+				require.NoError(t, os.Chmod(home.ClientDir(), 0o755)) //nolint:gosec // the test exposes it
+			},
+			args: []string{"status", "--local"},
+			code: "KEY_EXPOSED",
+		},
+		"a key that is none": {
+			change: func(t *testing.T, home config.Home) {
+				require.NoError(t, os.WriteFile(filepath.Join(home.ClientDir(), file.KeyFile), []byte("no key"), 0o600))
+			},
+			args: []string{"status", "--json", "--local"},
+			code: "INVALID_KEY",
+		},
+		"lines of a key that is none": {
+			change: func(t *testing.T, home config.Home) {
+				require.NoError(t, os.WriteFile(filepath.Join(home.ClientDir(), file.KeyFile), []byte("no key"), 0o600))
+			},
+			args: []string{"status", "--local"},
+			code: "INVALID_KEY",
+		},
+		"queues it cannot read": {
+			change: func(t *testing.T, home config.Home) {
+				require.NoError(t, os.WriteFile(home.Queue(), []byte("no folder"), 0o600))
+			},
+			args: []string{"status", "--json", "--local"},
+			code: "read the queues of the sessions: ",
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			home := homes(t)
+			server, _ := silentServer(t)
+			pairAt(t, home, server, "ada")
+			tt.change(t, home)
+
+			r := run(t, tt.args)
+
+			assert.Equal(t, cli.ExitMachine, r.code)
+			assert.Contains(t, r.errOut, tt.code)
+			assert.Empty(t, r.out)
+		})
+	}
+}
+
+func TestStatusLocalRefusesATimeout(t *testing.T) {
+	homes(t)
+	for _, args := range [][]string{{"status", "--json", "--local", "--timeout", "3s"}, {"status", "--local", "--timeout", "1s"}} {
+		r := run(t, args)
+
+		assert.Equal(t, cli.ExitRefused, r.code, args)
+		assert.Equal(t, "remember: status --local asks no server, and takes no --timeout\n", r.errOut, args)
+		assert.Empty(t, r.out, args)
+	}
+}
+
+func TestStatusLocalLeavesOutTheQueuesItDoesNotCountInTime(t *testing.T) {
+	home := homes(t)
+	require.NoError(t, files.New(home.Queue(), 0, zerolog.Nop()).Append(t.Context(), "session-1", []byte("a turn")))
+	// The lock of the folder of the queues, which every reader of the queues waits for.
+	lock, err := os.OpenFile(filepath.Join(home.Queue(), ".lock"), os.O_RDWR, 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = lock.Close() })
+	require.NoError(t, syscall.Flock(int(lock.Fd()), syscall.LOCK_EX))
+
+	start := time.Now()
+	r := run(t, []string{"status", "--json", "--local"})
+	elapsed := time.Since(start)
+
+	require.Equal(t, 0, r.code, r.errOut)
+	assert.Equal(t, `{"version":"`+thisVersion()+`","paired":false,"problem":"NOT_PAIRED"}`+"\n", r.out)
+	assert.Less(t, elapsed, hostDefault, "it counts within a bound of its own, shorter than the deadline of --json")
 }

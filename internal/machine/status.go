@@ -31,10 +31,14 @@ const (
 	// hostBound is how long status --json waits for it: a host asks before it starts a session,
 	// which waits for the answer.
 	hostBound = 3 * time.Second
+	// localBound is how long status --json --local waits to count the queues: their writers hold
+	// their lock for the few milliseconds of a file, and a host that asks before it starts a session
+	// waits for the answer.
+	localBound = 500 * time.Millisecond
 )
 
 func statusCommand() *cobra.Command {
-	var asJSON bool
+	var asJSON, local bool
 	var timeout time.Duration
 	cmd := &cobra.Command{
 		Use:   "status",
@@ -43,9 +47,13 @@ func statusCommand() *cobra.Command {
 			"whether it serves the api of this remember, and whose credentials the calls of a model it makes for " +
 			"your work run with; then what the hooks of the agent have not sent it yet. " +
 			"Exits 4 when the server is unreachable. --json prints one JSON object for a program instead, " +
-			"and exits 0 whatever the server answers.",
+			"and exits 0 whatever the server answers. --local reads only what this machine holds, its pairing, " +
+			"its key and its queues, and asks no server: it tells nothing the server would answer, and takes no --timeout.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if local && cmd.Flags().Changed("timeout") {
+				return refuse("status --local asks no server, and takes no --timeout")
+			}
 			if !cmd.Flags().Changed("timeout") && !asJSON {
 				timeout = statusBound
 			}
@@ -57,13 +65,19 @@ func statusCommand() *cobra.Command {
 				return err
 			}
 			if asJSON {
-				return writeHostStatus(cmd.Context(), cmd.OutOrStdout(), cfg.Home, timeout)
+				if local {
+					timeout = localBound
+				}
+				return writeHostStatus(cmd.Context(), cmd.OutOrStdout(), cfg.Home, timeout, local)
 			}
-			s, err := newStatus(cfg.Home)
+			s, err := newStatus(cmd.Context(), cfg.Home, local)
 			if err != nil {
 				return err
 			}
-			failure := s.ask(cmd.Context(), timeout)
+			var failure error
+			if !local {
+				failure = s.ask(cmd.Context(), timeout)
+			}
 			// What waits is told even when the server does not answer: it is when it matters.
 			unread := s.count(cmd.Context(), files.New(cfg.Home.Queue(), 0, zerolog.Nop()))
 			if err := s.write(cmd.OutOrStdout()); err != nil {
@@ -76,7 +90,8 @@ func statusCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print one JSON object for a program, and exit 0 whatever the server answers")
-	cmd.Flags().DurationVar(&timeout, "timeout", hostBound, "How long to wait for the server; 10s without --json unless given")
+	cmd.Flags().BoolVar(&local, "local", false, "Read only what this machine holds, and ask no server")
+	cmd.Flags().DurationVar(&timeout, "timeout", hostBound, "How long to wait for the server; 10s without --json unless given; refused with --local")
 	return cmd
 }
 
@@ -88,8 +103,10 @@ type status struct {
 	lines  [][2]string
 }
 
-// newStatus reads what this machine knows of its server: the pairing, or none.
-func newStatus(home config.Home) (*status, error) {
+// newStatus reads what this machine knows of its server: the pairing, or none; and, unless local,
+// makes the client that asks it. Local reads the key of a pairing instead, which the client reads
+// at its first call.
+func newStatus(ctx context.Context, home config.Home, local bool) (*status, error) {
 	s := &status{server: localServer}
 	p, err := client.ReadPairing(home.ClientDir())
 	switch {
@@ -102,6 +119,14 @@ func newStatus(home config.Home) (*status, error) {
 		s.server = "the server at " + shown(p.Server)
 		s.add("server", shown(p.Server))
 		s.add("paired", fmt.Sprintf("as %s, for %s", shown(p.Machine.Name), shown(p.Person.Name)))
+		if local {
+			if err := s.readKey(ctx, home); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if local {
+		return s, nil
 	}
 	c, err := client.New(home, file.New(home.ClientDir()))
 	if err != nil {
@@ -109,6 +134,15 @@ func newStatus(home config.Home) (*status, error) {
 	}
 	s.client = c
 	return s, nil
+}
+
+// readKey reads the key of the machine as keyLost does, and tells a key the machine lost.
+func (s *status) readKey(ctx context.Context, home config.Home) error {
+	lost, err := keyLost(ctx, home)
+	if lost {
+		s.add("key", "gone: join the server again with `remember join <code>`")
+	}
+	return err
 }
 
 // ask asks the server for its version within timeout, and returns why the command fails when it
@@ -275,8 +309,8 @@ type hostStatus struct {
 	Person  string `json:"person,omitempty"`
 	Machine string `json:"machine,omitempty"`
 	// Answers says whether the server gave its version within the deadline, asked only with a
-	// pairing; ServerVersion and API are that version and the versions of the api it serves, as
-	// its header Remember-Api-Versions lists them.
+	// pairing and never with --local; ServerVersion and API are that version and the versions of
+	// the api it serves, as its header Remember-Api-Versions lists them.
 	Answers       *bool  `json:"answers,omitempty"`
 	ServerVersion string `json:"server_version,omitempty"`
 	API           string `json:"api,omitempty"`
@@ -297,10 +331,13 @@ type hostStatus struct {
 
 // writeHostStatus tells a host how Remember stands for the person whose home it is: the pairing of
 // the home, whether its server gives its version, and what waits for it, both within timeout. A
-// home without a pairing asks no server: its person has not joined one from this machine. Whatever
-// the server answers, it prints the status and succeeds; a home it cannot read fails it, as it
-// fails status. It writes nothing: the key of the machine is read alone.
-func writeHostStatus(ctx context.Context, w io.Writer, home config.Home, timeout time.Duration) error {
+// home without a pairing asks no server: its person has not joined one from this machine. Local
+// asks none either, timeout bounding the count of the queues alone: a host that decides from the
+// home whether to plug Remember into a session need not wait for a server the hooks work without,
+// queuing for it and starting with the recap the machine keeps. Whatever the server answers, it
+// prints the status and succeeds; a home it cannot read fails it, as it fails status. It writes
+// nothing: the key of the machine is read alone.
+func writeHostStatus(ctx context.Context, w io.Writer, home config.Home, timeout time.Duration, local bool) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	// The queues are counted beside the question, which may take the whole deadline: what waits
@@ -311,7 +348,7 @@ func writeHostStatus(ctx context.Context, w io.Writer, home config.Home, timeout
 		counts <- counted{records: records, err: err}
 	}()
 	s := hostStatus{Version: version.Current().Version}
-	if err := s.read(ctx, home); err != nil {
+	if err := s.read(ctx, home, local); err != nil {
 		return err
 	}
 	queued, err := queuedWithin(ctx, counts)
@@ -322,8 +359,8 @@ func writeHostStatus(ctx context.Context, w io.Writer, home config.Home, timeout
 	return writeJSON(w, s, false)
 }
 
-// read reads the pairing of home, and asks its server for its version.
-func (s *hostStatus) read(ctx context.Context, home config.Home) error {
+// read reads the pairing of home and, unless local, asks its server for its version.
+func (s *hostStatus) read(ctx context.Context, home config.Home, local bool) error {
 	p, err := client.ReadPairing(home.ClientDir())
 	switch {
 	case errors.Is(err, client.ErrNotPaired), errors.Is(err, client.ErrInvalidPairing):
@@ -340,11 +377,33 @@ func (s *hostStatus) read(ctx context.Context, home config.Home) error {
 	s.Paired = true
 	s.Server, s.Person, s.Machine = clean(p.Server, serverLimit), clean(p.Person.Name, shownLimit), clean(p.Machine.Name, shownLimit)
 	server := "the server at " + shown(p.Server)
+	if local {
+		lost, err := keyLost(ctx, home)
+		if lost {
+			s.Problem = problemNotPaired
+		}
+		return err
+	}
 	c, err := client.New(home, file.NewReadOnly(home.ClientDir()))
 	if err != nil {
 		return serverError(err, server)
 	}
 	return s.ask(ctx, c, server)
+}
+
+// keyLost reads the key of the machine of home as a call to the server reads it before it dials,
+// without ever making one, and tells whether the machine lost it: nothing but a join makes it
+// again. A key it cannot read, such as one others can read, is a problem of the machine, which
+// fails status.
+func keyLost(ctx context.Context, home config.Home) (bool, error) {
+	_, err := file.NewReadOnly(home.ClientDir()).Certificate(ctx)
+	switch {
+	case errors.Is(err, keystore.ErrNoKey):
+		return true, nil
+	case err != nil:
+		return false, &cli.ExitError{Code: cli.ExitMachine, Err: fmt.Errorf("read the certificate of this machine: %w", err)}
+	}
+	return false, nil
 }
 
 // ask asks the server for its version, and names what keeps the machine from it. A problem of the
