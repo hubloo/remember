@@ -2,6 +2,7 @@ package journal_test
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -85,7 +86,24 @@ func TestWorkTellsAnOutageOfTheModelFromAFailure(t *testing.T) {
 
 		require.ErrorIs(t, err, failure)
 		assert.Equal(t, later, errors.Is(err, jobs.ErrLater), "%v", failure)
+		assert.NotErrorIs(t, err, jobs.ErrHeld, "%v", failure)
 	}
+}
+
+func TestWorkHoldsTheTracesOfAPersonWhoseCredentialsDoNotWork(t *testing.T) {
+	h := newHarness(t)
+	h.model.err = fmt.Errorf("%w: %w", model.ErrCredentialsRefused, model.ErrCredentialsUnavailable)
+	id := h.add(t, h.owner, 7, turnTrace(session, 1))
+
+	err := h.work(t).Run(t.Context(), records.Job{Person: h.owner, ID: id}.Key())
+
+	require.ErrorIs(t, err, jobs.ErrHeld)
+	person, _ := jobs.HeldPerson(err)
+	assert.Equal(t, h.owner, person, "a release of the person runs it again")
+	require.ErrorIs(t, err, model.ErrCredentialsRefused)
+	require.NotErrorIs(t, err, jobs.ErrLater, "the traces of the others go on")
+	_, pending := h.pending(t, h.owner, id)
+	assert.True(t, pending, "the trace waits")
 }
 
 func TestWorkFailsWhenItCannotFindWhatIsDue(t *testing.T) {

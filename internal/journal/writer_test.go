@@ -114,6 +114,7 @@ func TestWriteAsksTheStrongModelWithTheJournalWriterPromptAndTheTurn(t *testing.
 	assert.Contains(t, req.System, "25 words at most")
 	assert.Contains(t, req.System, `"[N bytes cut]"`)
 	assert.Positive(t, req.MaxOutputTokens)
+	assert.Equal(t, h.owner, req.Person, "the work of the person of the turn")
 	var schema struct {
 		Properties map[string]struct {
 			Enum      []string `json:"enum"`
