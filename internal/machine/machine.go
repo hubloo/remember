@@ -4,6 +4,7 @@
 package machine
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -22,7 +23,7 @@ import (
 type Deps struct {
 	// Agents are the agents Remember plugs into.
 	Agents []agent.New
-	// Executable returns the path of this very program, which setup plugs into the agents:
+	// Executable returns the path of this very program, which setup and plug plug into the agents:
 	// os.Executable when nil.
 	Executable func() (string, error)
 	// Hostname returns the host name of this machine, which join names the machine after when
@@ -53,6 +54,7 @@ func Commands(deps Deps) []*cobra.Command {
 	return []*cobra.Command{
 		joinCommand(deps),
 		setupCommand(deps),
+		plugCommand(deps),
 		statusCommand(),
 		mcpCommand(),
 		searchCommand(),
@@ -76,6 +78,21 @@ func loadConfig() (config.Client, error) {
 // record, a name, a message, never drives the terminal.
 func say(w io.Writer, format string, args ...any) error {
 	if _, err := io.WriteString(w, printable(fmt.Sprintf(format, args...))); err != nil {
+		return fmt.Errorf("write the answer: %w", err)
+	}
+	return nil
+}
+
+// writeJSON writes v as one JSON document, on one line for a program, or indented for a person to
+// read; without escaping the characters of HTML, which the commands of hooks may hold. JSON
+// escapes the control characters of C0 itself; a text of the server it holds is printable first.
+func writeJSON(w io.Writer, v any, indent bool) error {
+	encoder := json.NewEncoder(w)
+	encoder.SetEscapeHTML(false)
+	if indent {
+		encoder.SetIndent("", "  ")
+	}
+	if err := encoder.Encode(v); err != nil {
 		return fmt.Errorf("write the answer: %w", err)
 	}
 	return nil
