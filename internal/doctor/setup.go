@@ -30,7 +30,7 @@ func (c setupCheck) Run(ctx context.Context) Result {
 	if len(status.Files) > 0 {
 		where = " (" + status.Files[0] + ")"
 	}
-	if len(status.Programs) == 0 {
+	if !status.Runs() {
 		return Fail(c.agent.Title()+" does not run Remember"+where+": nothing of its sessions is remembered", fix)
 	}
 	var problems []string
