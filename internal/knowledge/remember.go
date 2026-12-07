@@ -28,7 +28,7 @@ func (m *memory) Remember(ctx context.Context, person int64, s Statement) (Remem
 			return Remembered{}, fmt.Errorf("remember a fact: %w", err)
 		}
 	}
-	level, nature, err := m.place(ctx, statement, why, s.Project)
+	level, nature, err := m.place(ctx, person, statement, why, s.Project)
 	if err != nil {
 		return Remembered{}, fmt.Errorf("remember a fact: %w", err)
 	}
@@ -67,11 +67,11 @@ func (m *memory) Remember(ctx context.Context, person int64, s Statement) (Remem
 	return r, nil
 }
 
-// place asks the strong model for the level and the nature of a statement written in p (the
-// placing prompt).
-func (m *memory) place(ctx context.Context, statement, why string, p project.Project) (records.Level, records.Nature, error) {
+// place asks the strong model for the level and the nature of a statement of person written in p
+// (the placing prompt).
+func (m *memory) place(ctx context.Context, person int64, statement, why string, p project.Project) (records.Level, records.Nature, error) {
 	var answer placingAnswer
-	if err := ask(ctx, m.model, placing, newPlacingInput(statement, why, p), &answer); err != nil {
+	if err := ask(ctx, m.model, person, placing, newPlacingInput(statement, why, p), &answer); err != nil {
 		return "", "", err
 	}
 	level, err := records.ParseLevel(answer.Level)

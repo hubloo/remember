@@ -43,7 +43,7 @@ func (w *mergeWork) Run(ctx context.Context, key string) error {
 		return fmt.Errorf("run a merge: %w", err)
 	}
 	ctx = jobs.WithPriority(ctx, jobs.PrioritySessionEnd)
-	return ran(w.merger.Merge(ctx, job.Person, job.ID), ErrDraftNotFound)
+	return ran(job.Person, w.merger.Merge(ctx, job.Person, job.ID), ErrDraftNotFound)
 }
 
 // rewriteWork is the work RewriteWorkName: each of its items is a rewrite waiting, keyed by its
@@ -78,16 +78,19 @@ func (w *rewriteWork) Run(ctx context.Context, key string) error {
 		return fmt.Errorf("run a rewrite: %w", err)
 	}
 	ctx = jobs.WithPriority(ctx, jobs.PriorityRest)
-	return ran(w.rewriter.Rewrite(ctx, job.Person, job.ID), ErrRewriteNotFound)
+	return ran(job.Person, w.rewriter.Rewrite(ctx, job.Person, job.ID), ErrRewriteNotFound)
 }
 
-// ran returns what the runner reads of err, the end of a run: nil for an item done already, which
-// fails with done; an outage, wrapping jobs.ErrLater, for a model that cannot be reached, which is
-// no fault of the item.
-func ran(err, done error) error {
+// ran returns what the runner reads of err, the end of a run of an item of person: nil for an item
+// done already, which fails with done; an outage, wrapping jobs.ErrLater, for a model that cannot
+// be reached, which is no fault of the item; a hold of the item (jobs.Held), for a model that cannot
+// be reached with the credentials the work of the person runs with.
+func ran(person int64, err, done error) error {
 	switch {
 	case err == nil || errors.Is(err, done):
 		return nil
+	case errors.Is(err, model.ErrCredentialsUnavailable):
+		return jobs.Held(person, err)
 	case errors.Is(err, model.ErrUnavailable):
 		return fmt.Errorf("%w: %w", jobs.ErrLater, err)
 	default:

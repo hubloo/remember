@@ -104,11 +104,12 @@ Answer every record given, with its id and the same fields:
 		`"required":["id"],"additionalProperties":false}}},"required":["records"],"additionalProperties":false}`),
 }
 
-// ask has the strong model play p on input, and reads its answer into answer. It never puts the
-// prompt nor the answer in its error, which the work in the background logs: a model that cannot
-// be reached fails with model.ErrUnavailable, an answer that does not follow the schema with
-// model.ErrFailed.
-func ask(ctx context.Context, m model.Model, p prompt, input, answer any) error {
+// ask has the strong model play p on input for the work of person, and reads its answer into
+// answer. It never puts the prompt nor the answer in its error, which the work in the background
+// logs: a model that cannot be reached fails with model.ErrUnavailable, or
+// model.ErrCredentialsUnavailable with the credentials the work of the person runs with, an answer
+// that does not follow the schema with model.ErrFailed.
+func ask(ctx context.Context, m model.Model, person int64, p prompt, input, answer any) error {
 	text, err := json.Marshal(input)
 	if err != nil {
 		return fmt.Errorf("%s: write the prompt: %w", p.name, err)
@@ -118,6 +119,7 @@ func ask(ctx context.Context, m model.Model, p prompt, input, answer any) error 
 		Prompt:          string(text),
 		MaxOutputTokens: p.maxOutputTokens,
 		Schema:          p.schema,
+		Person:          person,
 	})
 	if err != nil {
 		return fmt.Errorf("%s: %w", p.name, err)

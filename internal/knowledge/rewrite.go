@@ -50,9 +50,11 @@ func (m *memory) rewrite(ctx context.Context, person, id int64) error {
 	var rewritten, missed []item
 	if len(items) > 0 {
 		var failure error
-		if rewritten, missed, failure = m.answer(ctx, w.Forgotten, items); failure != nil {
-			// An outage, or the end of the run, is no fault of the model.
-			if errors.Is(failure, model.ErrUnavailable) || ctx.Err() != nil {
+		if rewritten, missed, failure = m.answer(ctx, person, w.Forgotten, items); failure != nil {
+			// An outage, credentials the work of the person runs with that fail, or the end of the
+			// run, is no fault of the model.
+			if errors.Is(failure, model.ErrUnavailable) || errors.Is(failure, model.ErrCredentialsUnavailable) ||
+				ctx.Err() != nil {
 				return failure
 			}
 			misses, err := m.miss(ctx, person, id)
@@ -171,14 +173,14 @@ func (m *memory) texts(ctx context.Context, tx store.Tx, person int64, ids []int
 	return out, nil
 }
 
-// answer asks the strong model for items without what forgotten said, and returns those it
-// rewrote, each with the fields of text the answer gives it, and those it missed. It leaves out an
-// item the answer left as it was, whose document keeps its vector. An answer that leaves out an
+// answer asks the strong model for items of person without what forgotten said, and returns those
+// it rewrote, each with the fields of text the answer gives it, and those it missed. It leaves out
+// an item the answer left as it was, whose document keeps its vector. An answer that leaves out an
 // item, or a field of one, fails: what the forgotten record said could stay in it. An answer that
 // cannot be read misses every item. An id the prompt did not give is ignored.
-func (m *memory) answer(ctx context.Context, forgotten records.Text, items []item) ([]item, []item, error) {
+func (m *memory) answer(ctx context.Context, person int64, forgotten records.Text, items []item) ([]item, []item, error) {
 	var answer rewritingAnswer
-	if err := ask(ctx, m.model, rewriting, newRewritingInput(forgotten, items), &answer); err != nil {
+	if err := ask(ctx, m.model, person, rewriting, newRewritingInput(forgotten, items), &answer); err != nil {
 		return nil, items, err
 	}
 	byKey := map[string]map[string]string{}

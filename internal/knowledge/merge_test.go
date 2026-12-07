@@ -72,6 +72,7 @@ func TestTheMergingSeesTheNewFactAndItsCandidates(t *testing.T) {
 	asked := h.model.asked()
 	require.Len(t, asked, 1)
 	assert.Equal(t, knowledge.MergingSystem, asked[0].System)
+	assert.Equal(t, h.owner, asked[0].Person, "the work of the person of the draft")
 	assert.JSONEq(t, `{"type":"object","properties":{`+
 		`"outcome":{"type":"string","enum":["new","known","replaces","contradicts"]},"id":{"type":"string"}},`+
 		`"required":["outcome","id"],"additionalProperties":false}`, string(asked[0].Schema))

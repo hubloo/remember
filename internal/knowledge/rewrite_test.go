@@ -62,6 +62,7 @@ func TestARewriteTakesTheForgottenRecordOutOfTheRecordsItCameFrom(t *testing.T) 
 	asked := h.model.asked()
 	require.Len(t, asked, 1)
 	assert.Equal(t, knowledge.RewritingSystem, asked[0].System)
+	assert.Equal(t, h.owner, asked[0].Person, "the work of the person who forgot")
 	assert.NotEmpty(t, asked[0].Schema)
 	assert.Equal(t, map[string]any{
 		"forgotten": map[string]any{"kind": "journal entry", "line": "Moved the socket out of /tmp.", "why": "Asked by the user."},
@@ -210,13 +211,14 @@ func TestARewriteCountsNoMissForAnOutageNorTheEndOfItsRun(t *testing.T) {
 	m := twoSessions(h)
 	row := forgetFirstEntry(t, h, m)
 	ended, cancel := context.WithCancel(t.Context())
-	for range knowledge.RewriteMisses {
-		h.model.add(answer{err: model.ErrUnavailable})
+	outages := []error{model.ErrUnavailable, model.ErrCredentialsUnavailable}
+	for i := range knowledge.RewriteMisses {
+		h.model.add(answer{err: outages[i%len(outages)]})
 	}
 	h.model.add(answer{err: model.ErrTimeout, before: func(context.Context) { cancel() }})
 
-	for range knowledge.RewriteMisses {
-		require.ErrorIs(t, h.mem.Rewrite(t.Context(), h.owner, row), model.ErrUnavailable)
+	for i := range knowledge.RewriteMisses {
+		require.ErrorIs(t, h.mem.Rewrite(t.Context(), h.owner, row), outages[i%len(outages)])
 	}
 	require.Error(t, h.mem.Rewrite(ended, h.owner, row))
 
