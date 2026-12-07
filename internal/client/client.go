@@ -52,6 +52,12 @@ var (
 	ErrNetworkOff = errors.New("NETWORK_OFF")
 	// ErrPublicURLMissing is answered for a pairing code asked while the server has no public URL.
 	ErrPublicURLMissing = errors.New("PUBLIC_URL_MISSING")
+	// ErrBaseURLRefused is answered for credentials whose base URL leads to the networks of the
+	// server: an address of them, or a name that resolves to one.
+	ErrBaseURLRefused = errors.New("BASE_URL_REFUSED")
+	// ErrBaseURLUnresolved is answered for credentials whose base URL names a host the server
+	// cannot resolve, which may resolve later.
+	ErrBaseURLUnresolved = errors.New("BASE_URL_UNRESOLVED")
 	// ErrPayloadTooLarge is answered for a request over the limits of its route.
 	ErrPayloadTooLarge = errors.New("PAYLOAD_TOO_LARGE")
 	// ErrRateLimited is answered for a join among too many: the machine tries again later.
@@ -107,6 +113,16 @@ type Client interface {
 	Forget(ctx context.Context, req *rememberv1.ForgetRequest) (*rememberv1.ForgetResponse, error)
 	// ListProjects returns the projects the memory of the person knows, by key.
 	ListProjects(ctx context.Context, req *rememberv1.ListProjectsRequest) (*rememberv1.ListProjectsResponse, error)
+	// SetCredentials gives the server the credentials of the person for a type of agent, which the
+	// work of the server for the person runs with, and answers whether they changed:
+	// ErrInvalidArgument, sending nothing, for credentials without a type.
+	SetCredentials(ctx context.Context, req *rememberv1.SetCredentialsRequest) (*rememberv1.SetCredentialsResponse, error)
+	// RemoveCredentials forgets the credentials of the person for a type of agent, and answers
+	// whether any were kept: ErrInvalidArgument, sending nothing, for a request without a type.
+	RemoveCredentials(ctx context.Context, req *rememberv1.RemoveCredentialsRequest) (*rememberv1.RemoveCredentialsResponse, error)
+	// ListCredentials tells, for each type of agent the server takes credentials of, whether the
+	// person gave their own; never their key.
+	ListCredentials(ctx context.Context, req *rememberv1.ListCredentialsRequest) (*rememberv1.ListCredentialsResponse, error)
 }
 
 // Admin is the server as its administration reaches it, over its Unix socket: one method per

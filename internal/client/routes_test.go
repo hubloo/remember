@@ -101,6 +101,7 @@ func routes() []aRoute {
 	get := &rememberv1.GetRequest{Ids: []uint64{88123, 91002}}
 	remember := &rememberv1.RememberRequest{Project: goRef, Statement: "The tests run with go test.", Why: "It is the tool.", Replaces: 12}
 	forget := &rememberv1.ForgetRequest{Id: 88123}
+	credentials := &rememberv1.SetCredentialsRequest{Type: "claude-code", Key: "sk-example", BaseUrl: "https://gateway.example.com"}
 	pairing := &rememberv1.CreatePairingRequest{Person: "ada"}
 	restore := &rememberv1.RestoreRequest{Person: "ada", Records: []*rememberv1.RestoredRecord{{
 		Ref: "a", Kind: rememberv1.Kind_KIND_FACT, Project: goRef, Level: rememberv1.Level_LEVEL_PROJECT,
@@ -222,6 +223,32 @@ func routes() []aRoute {
 			}},
 		},
 		{
+			name: "SetCredentials",
+			call: func(ctx context.Context, c client.Client, _ client.Admin) (proto.Message, error) {
+				return c.SetCredentials(ctx, credentials)
+			},
+			method: http.MethodPut, path: "/v1/credentials/claude-code", request: credentials,
+			answer: &rememberv1.SetCredentialsResponse{Changed: true},
+		},
+		{
+			name: "RemoveCredentials",
+			call: func(ctx context.Context, c client.Client, _ client.Admin) (proto.Message, error) {
+				return c.RemoveCredentials(ctx, &rememberv1.RemoveCredentialsRequest{Type: "claude-code"})
+			},
+			method: http.MethodDelete, path: "/v1/credentials/claude-code", fields: &rememberv1.RemoveCredentialsRequest{Type: "claude-code"},
+			answer: &rememberv1.RemoveCredentialsResponse{Changed: true},
+		},
+		{
+			name: "ListCredentials",
+			call: func(ctx context.Context, c client.Client, _ client.Admin) (proto.Message, error) {
+				return c.ListCredentials(ctx, &rememberv1.ListCredentialsRequest{})
+			},
+			method: http.MethodGet, path: "/v1/credentials", fields: &rememberv1.ListCredentialsRequest{},
+			answer: &rememberv1.ListCredentialsResponse{Credentials: []*rememberv1.CredentialsStatus{
+				{Type: "claude-code", Own: true, Since: at, FailedAt: at, Failure: "REFUSED", BaseUrlHost: "gateway.example.com"},
+			}},
+		},
+		{
 			name: "CreatePairing",
 			call: func(ctx context.Context, _ client.Client, a client.Admin) (proto.Message, error) {
 				return a.CreatePairing(ctx, pairing)
@@ -324,4 +351,23 @@ func TestEveryRouteSendsItsRequestAndReadsItsAnswer(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestTheTypeOfCredentialsIsEscapedInThePath(t *testing.T) {
+	home := newHome(t)
+	rec := &recorder{}
+	serveSocket(t, home, rec)
+	c, err := client.New(home, machineKeys(home))
+	require.NoError(t, err)
+
+	_, setErr := c.SetCredentials(t.Context(), &rememberv1.SetCredentialsRequest{Type: "claude code/x", Key: "sk-example"})
+	_, removeErr := c.RemoveCredentials(t.Context(), &rememberv1.RemoveCredentialsRequest{Type: "claude code/x"})
+
+	require.NoError(t, setErr)
+	require.NoError(t, removeErr)
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	require.Len(t, rec.asked, 2)
+	assert.Equal(t, "/v1/credentials/claude%20code%2Fx", rec.asked[0].path)
+	assert.Equal(t, "/v1/credentials/claude%20code%2Fx", rec.asked[1].path)
 }

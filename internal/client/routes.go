@@ -14,23 +14,26 @@ import (
 
 // The routes of the API (docs/api.md).
 var (
-	versionRoute       = route{http.MethodGet, "/v1/version"}
-	turnsRoute         = route{http.MethodPost, "/v1/turns"}
-	endRoute           = route{http.MethodPost, "/v1/sessions/{session_id}/end"}
-	startRecallRoute   = route{http.MethodPost, "/v1/recalls"}
-	getRecallRoute     = route{http.MethodGet, "/v1/recalls/{session_id}/{turn_index}"}
-	recapRoute         = route{http.MethodGet, "/v1/recap"}
-	searchRoute        = route{http.MethodPost, "/v1/search"}
-	getRoute           = route{http.MethodPost, "/v1/get"}
-	rememberRoute      = route{http.MethodPost, "/v1/remember"}
-	forgetRoute        = route{http.MethodPost, "/v1/forget"}
-	projectsRoute      = route{http.MethodGet, "/v1/projects"}
-	joinRoute          = route{http.MethodPost, "/v1/join"}
-	pairingsRoute      = route{http.MethodPost, "/v1/admin/pairings"}
-	peopleRoute        = route{http.MethodGet, "/v1/admin/people"}
-	removeMachineRoute = route{http.MethodDelete, "/v1/admin/machines/{machine_id}"}
-	statusRoute        = route{http.MethodGet, "/v1/admin/status"}
-	restoreRoute       = route{http.MethodPost, "/v1/admin/restore"}
+	versionRoute           = route{http.MethodGet, "/v1/version"}
+	turnsRoute             = route{http.MethodPost, "/v1/turns"}
+	endRoute               = route{http.MethodPost, "/v1/sessions/{session_id}/end"}
+	startRecallRoute       = route{http.MethodPost, "/v1/recalls"}
+	getRecallRoute         = route{http.MethodGet, "/v1/recalls/{session_id}/{turn_index}"}
+	recapRoute             = route{http.MethodGet, "/v1/recap"}
+	searchRoute            = route{http.MethodPost, "/v1/search"}
+	getRoute               = route{http.MethodPost, "/v1/get"}
+	rememberRoute          = route{http.MethodPost, "/v1/remember"}
+	forgetRoute            = route{http.MethodPost, "/v1/forget"}
+	projectsRoute          = route{http.MethodGet, "/v1/projects"}
+	setCredentialsRoute    = route{http.MethodPut, "/v1/credentials/{type}"}
+	removeCredentialsRoute = route{http.MethodDelete, "/v1/credentials/{type}"}
+	credentialsRoute       = route{http.MethodGet, "/v1/credentials"}
+	joinRoute              = route{http.MethodPost, "/v1/join"}
+	pairingsRoute          = route{http.MethodPost, "/v1/admin/pairings"}
+	peopleRoute            = route{http.MethodGet, "/v1/admin/people"}
+	removeMachineRoute     = route{http.MethodDelete, "/v1/admin/machines/{machine_id}"}
+	statusRoute            = route{http.MethodGet, "/v1/admin/status"}
+	restoreRoute           = route{http.MethodPost, "/v1/admin/restore"}
 )
 
 // ask calls the route r at path with query and in, checking the server serves APIVersion, and
@@ -117,6 +120,26 @@ func (c *client) Forget(ctx context.Context, req *rememberv1.ForgetRequest) (*re
 
 func (c *client) ListProjects(ctx context.Context, _ *rememberv1.ListProjectsRequest) (*rememberv1.ListProjectsResponse, error) {
 	return ask[rememberv1.ListProjectsResponse](ctx, c, projectsRoute, projectsRoute.pattern, nil, nil)
+}
+
+func (c *client) SetCredentials(ctx context.Context, req *rememberv1.SetCredentialsRequest) (*rememberv1.SetCredentialsResponse, error) {
+	if req.GetType() == "" {
+		return nil, fmt.Errorf("%s: %w: credentials without the type of their agent", setCredentialsRoute, ErrInvalidArgument)
+	}
+	path := "/v1/credentials/" + url.PathEscape(req.GetType())
+	return ask[rememberv1.SetCredentialsResponse](ctx, c, setCredentialsRoute, path, nil, req)
+}
+
+func (c *client) RemoveCredentials(ctx context.Context, req *rememberv1.RemoveCredentialsRequest) (*rememberv1.RemoveCredentialsResponse, error) {
+	if req.GetType() == "" {
+		return nil, fmt.Errorf("%s: %w: credentials without the type of their agent", removeCredentialsRoute, ErrInvalidArgument)
+	}
+	path := "/v1/credentials/" + url.PathEscape(req.GetType())
+	return ask[rememberv1.RemoveCredentialsResponse](ctx, c, removeCredentialsRoute, path, nil, nil)
+}
+
+func (c *client) ListCredentials(ctx context.Context, _ *rememberv1.ListCredentialsRequest) (*rememberv1.ListCredentialsResponse, error) {
+	return ask[rememberv1.ListCredentialsResponse](ctx, c, credentialsRoute, credentialsRoute.pattern, nil, nil)
 }
 
 func (c *client) CreatePairing(ctx context.Context, req *rememberv1.CreatePairingRequest) (*rememberv1.CreatePairingResponse, error) {

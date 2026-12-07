@@ -13,17 +13,19 @@ const maxMessage = 300
 
 // codes are the sentinels of the codes the server answers.
 var codes = map[string]error{
-	ErrInvalidArgument.Error():  ErrInvalidArgument,
-	ErrUnauthenticated.Error():  ErrUnauthenticated,
-	ErrPairingRefused.Error():   ErrPairingRefused,
-	ErrNotFound.Error():         ErrNotFound,
-	ErrMethodNotAllowed.Error(): ErrMethodNotAllowed,
-	ErrNetworkOff.Error():       ErrNetworkOff,
-	ErrPublicURLMissing.Error(): ErrPublicURLMissing,
-	ErrPayloadTooLarge.Error():  ErrPayloadTooLarge,
-	ErrRateLimited.Error():      ErrRateLimited,
-	ErrInternal.Error():         ErrInternal,
-	ErrUnavailable.Error():      ErrUnavailable,
+	ErrInvalidArgument.Error():   ErrInvalidArgument,
+	ErrUnauthenticated.Error():   ErrUnauthenticated,
+	ErrPairingRefused.Error():    ErrPairingRefused,
+	ErrNotFound.Error():          ErrNotFound,
+	ErrMethodNotAllowed.Error():  ErrMethodNotAllowed,
+	ErrNetworkOff.Error():        ErrNetworkOff,
+	ErrPublicURLMissing.Error():  ErrPublicURLMissing,
+	ErrBaseURLRefused.Error():    ErrBaseURLRefused,
+	ErrBaseURLUnresolved.Error(): ErrBaseURLUnresolved,
+	ErrPayloadTooLarge.Error():   ErrPayloadTooLarge,
+	ErrRateLimited.Error():       ErrRateLimited,
+	ErrInternal.Error():          ErrInternal,
+	ErrUnavailable.Error():       ErrUnavailable,
 }
 
 // statuses are the codes of the statuses an answer without an Error stands for, such as the refusal
