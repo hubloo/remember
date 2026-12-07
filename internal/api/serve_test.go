@@ -386,6 +386,21 @@ func TestAnErrorOfADomainIsAnsweredWithTheCodeItGave(t *testing.T) {
 	assert.NotContains(t, s.logs.String(), "serve a request", "an error of a domain is no failure of the server")
 }
 
+func TestAnErrorOfADomainNamesTheKindOfTheRecordARouteGaveIt(t *testing.T) {
+	code := api.ErrorCode{Err: errNoRecall, Code: api.NotFound, Message: "no recall"}
+	named := failing(t, &api.KindError{Kind: rememberv1.Kind_KIND_THREAD, Err: fmt.Errorf("read: %w", errNoRecall)}, code)
+	plain := failing(t, fmt.Errorf("read: %w", errNoRecall), code)
+
+	withKind := apiError(t, serve(named.network, laptop, request(http.MethodGet, "/v1/recalls/s1/3", "")))
+	withoutKind := apiError(t, serve(plain.network, laptop, request(http.MethodGet, "/v1/recalls/s1/3", "")))
+
+	assert.Equal(t, string(api.NotFound), withKind.GetCode())
+	assert.Equal(t, "no recall", withKind.GetMessage())
+	assert.Equal(t, rememberv1.Kind_KIND_THREAD, withKind.GetKind())
+	assert.Equal(t, string(api.NotFound), withoutKind.GetCode())
+	assert.Equal(t, rememberv1.Kind_KIND_UNSPECIFIED, withoutKind.GetKind())
+}
+
 func TestAnErrorNoDomainGaveIsInternalAndLogged(t *testing.T) {
 	s := failing(t, fmt.Errorf("read the recall: %w", errNoRows), api.ErrorCode{Err: errNoRecall, Code: api.NotFound})
 

@@ -292,6 +292,22 @@ func TestRememberAnswersTheCodesOfTheKnowledge(t *testing.T) {
 	}
 }
 
+func TestRememberNamesTheKindOfTheRecordAReplacesNamesWhenItIsNoFact(t *testing.T) {
+	f := newFixture(t)
+	notAFact := &knowledge.NotAFactError{ID: 46, Kind: store.KindThread}
+	f.knowledge.EXPECT().Remember(mock.Anything, int64(3), mock.Anything).
+		Return(knowledge.Remembered{}, fmt.Errorf("remember a fact: %w", notAFact)).Once()
+	f.knowledge.EXPECT().Remember(mock.Anything, int64(3), mock.Anything).
+		Return(knowledge.Remembered{}, fmt.Errorf("remember a fact: the fact 47: %w", knowledge.ErrFactNotFound)).Once()
+
+	thread := apitest.Failed(t, f.Do(apitest.Laptop, http.MethodPost, "/v1/remember", &rememberv1.RememberRequest{Replaces: 46}), api.NotFound)
+	nothing := apitest.Failed(t, f.Do(apitest.Laptop, http.MethodPost, "/v1/remember", &rememberv1.RememberRequest{Replaces: 47}), api.NotFound)
+
+	assert.Equal(t, rememberv1.Kind_KIND_THREAD, thread.GetKind())
+	assert.Equal(t, "the memory holds no fact of this id", thread.GetMessage())
+	assert.Equal(t, rememberv1.Kind_KIND_UNSPECIFIED, nothing.GetKind())
+}
+
 func TestRememberAnswersNotFoundForAnIdOverThoseTheServerGives(t *testing.T) {
 	f := newFixture(t)
 

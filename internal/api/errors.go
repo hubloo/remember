@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"unicode/utf8"
+
+	rememberv1 "github.com/hubloo/remember/pkg/gen/remember/v1"
 )
 
 // Code is a stable code of the API: the code of an Error, which tells the status of its answer.
@@ -112,6 +114,21 @@ type ErrorCode struct {
 	// never hold what a session holds; the sentence of the code when they say nothing more.
 	Message string
 }
+
+// KindError is the error of a route whose request names, by an id, a record of the person of
+// another kind than the route takes there: its answer carries the code and the sentence of Err, and
+// names Kind (Error.kind), so that the caller can tell the person what the id names.
+type KindError struct {
+	// Kind is the kind of the record the id names.
+	Kind rememberv1.Kind
+	// Err is the error of the domain, whose sentinel gives the code of the answer.
+	Err error
+}
+
+func (e *KindError) Error() string { return e.Err.Error() }
+
+// Unwrap returns the error of the domain.
+func (e *KindError) Unwrap() error { return e.Err }
 
 // registry finds the code of the errors the routes return, among those the domains gave.
 type registry []ErrorCode
