@@ -196,11 +196,16 @@ fact that replaced it is the one to name), and nothing is written.
   far one at the next action, and at the latest at the first action of the turn after next. No
   copy outlives its session.
 - The forgotten text never stays because the model misbehaves. Each run the model fails is a miss:
-  an answer outside its schema, one that leaves out a record or a field of one, a failure of the
-  model other than an outage. At the third miss, below the five failures that set a piece of work
-  aside, the rewrite writes what the last answer rewrote whole, empties the fields of text of the
-  other records, which keep their ids, and drops their documents and vectors, deletes the other
-  drafts, and lets the forgotten text go; it logs their ids alone. _Builder's call_: 3 misses.
+  an answer outside its schema, one that leaves out a record or a field of one, any other failure of
+  the model. An outage is no miss, whether of the model or of the credentials the work of the person
+  runs with. At the third miss, below the five failures that set a piece of work aside, the rewrite
+  writes what the last answer rewrote whole, empties the fields of text of the other records, which
+  keep their ids, and drops their documents and vectors, deletes the other drafts, and lets the
+  forgotten text go; it logs their ids alone. _Builder's call_: 3 misses.
+- The rewrites of a forget wait for the credentials the work of the person runs with: while they
+  fail (the work in the background, below), the rewrite waits with the rest of the work of the
+  person, without a miss, and the forgotten text stays in the work of the rewrite, which no read
+  reaches, until they work again, or the person gives them again, or others.
 - The full-text index keeps, as the key of each of its pages, the first letters of the word that
   begins it, until the page is written again. The unit of work that deletes the last copy of what
   was forgotten asks for a purge of the index, kept with it: that of the forget, or, when the
@@ -396,8 +401,25 @@ it once is the machine's business, which may ask again for an answer it never re
   removed with its person leaves nothing.
 - A piece of work that runs for 15 minutes is cancelled, and counts as a failure. _Builder's call_:
   the deadline of each kind of work, 15 minutes by default.
-- A model or an embedder that cannot be reached is not a failure of the work: the runner holds the
-  kind of work that met it, and tries again with the same backoff, without counting it.
+- A model or an embedder that cannot be reached for any call, claude missing or too old, a key of
+  the server or files of the keys or of the credentials that cannot be read, is not a failure of the
+  work: the runner holds the kind of work that met it, and tries again with the same backoff,
+  without counting it.
+- Every call of a model names the person whose work it does, and runs with the credentials that
+  person gave the server when they gave some, never with the server's own then, and with the
+  server's own otherwise (config.md). Credentials that fail, refused by the provider, an API out of
+  reach or that does not know the model, an API of a person that gives no answer in time, a base URL
+  that no longer resolves or leads to the networks of the server, credentials or a key of the
+  provider that no longer open, hold only the work that runs with them: the runner holds each piece
+  of work that met them, with the same backoff, without counting it, while the other pieces of the
+  same kind go on. The failures of the credentials of a person are recorded on their row, those of
+  the server's own in memory, each with why; for 1 minute after a failure, doubling at each failure
+  in a row up to 1 hour, the calls with them fail at once, without running claude, so that an API
+  that hangs holds a place of the model for one call, not for each. The failure of a call that began
+  before the last failure is not counted, as an outage met while a kind of work is held counts
+  nothing more. Credentials given, new or the same again, or removed, and the removal of the machine
+  that gave them, let the held pieces of work of their person run at once; those of the others stay
+  held.
 - A stop of the server lets the work that runs end for 10 seconds, then cancels it, which counts as
   no failure.
 - Model calls are bounded per role, with a priority: the recall first, then `remember`, then the
