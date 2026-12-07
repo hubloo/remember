@@ -24,8 +24,8 @@ func (c *claudeCode) Status(context.Context) (agent.Status, error) {
 	}
 	status := agent.Status{Files: []string{f.settings.name, f.config.name}}
 	programs := map[string]bool{}
-	// present are the events that run a hook of Remember of their moment; matched, the hooks whose
-	// handler is there as Setup installs it.
+	// present are the events Setup installs hooks at that run a hook of Remember of their moment;
+	// matched, the hooks whose handler is there as Setup installs it.
 	present := map[string]bool{}
 	matched := make([]bool, len(hooks))
 	for i := range all {
@@ -36,9 +36,11 @@ func (c *claudeCode) Status(context.Context) (agent.Status, error) {
 			if !ok {
 				return true
 			}
-			if hooksAt(event) && moment == moments[event] {
-				present[event] = true
+			// A hook of Remember at any event of its moment runs, one a user wrote by hand at an
+			// event Setup does not use included.
+			if moment == moments[event] {
 				programs[program] = true
+				present[event] = hooksAt(event)
 			}
 			if j, ok := matchHook(event, handler, program, matched); ok {
 				matched[j] = true

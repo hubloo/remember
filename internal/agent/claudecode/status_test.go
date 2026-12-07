@@ -159,6 +159,18 @@ func TestTheStatusOfAHookSetupNoLongerInstallsIsOutdated(t *testing.T) {
 	assert.True(t, status.Outdated)
 }
 
+func TestTheStatusNamesTheProgramOfAHookAtAnEventSetupDoesNotUse(t *testing.T) {
+	h := newHome(t)
+	write(t, h.settings, `{"hooks": {"PostToolUse": [{"hooks": [{"type": "command", "command": "/usr/local/bin/remember hook action"}]}]}}`)
+
+	status, err := h.agent.Status(t.Context())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"/usr/local/bin/remember"}, status.Programs, "the hook runs at each action")
+	assert.Equal(t, allEvents, status.Missing)
+	assert.True(t, status.Outdated)
+}
+
 func TestTheStatusNamesAHookTheUserTookAway(t *testing.T) {
 	h := newHome(t)
 	h.setup(t, program)
