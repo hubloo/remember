@@ -182,15 +182,15 @@ func (c *client) send(ctx context.Context, r route, path string, query url.Value
 	return resp.Header, nil
 }
 
-// request returns the request of in to the route r at path with query: in the body of a POST, in
-// the codec of the client, which the answer is asked in as well.
+// request returns the request of in to the route r at path with query: in the body of a POST or a
+// PUT, in the codec of the client, which the answer is asked in as well.
 func (c *client) request(ctx context.Context, r route, path string, query url.Values, in proto.Message) (*http.Request, error) {
 	target := c.base + path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
 	}
 	var body io.Reader = http.NoBody
-	if r.method == http.MethodPost {
+	if r.method == http.MethodPost || r.method == http.MethodPut {
 		data, err := c.codec.marshal(in)
 		if err != nil {
 			return nil, fmt.Errorf("encode the request: %w", err)

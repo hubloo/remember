@@ -48,6 +48,8 @@ func TestTheCodeOfAnErrorIsItsSentinel(t *testing.T) {
 		{http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", client.ErrMethodNotAllowed},
 		{http.StatusConflict, "NETWORK_OFF", client.ErrNetworkOff},
 		{http.StatusConflict, "PUBLIC_URL_MISSING", client.ErrPublicURLMissing},
+		{http.StatusBadRequest, "BASE_URL_REFUSED", client.ErrBaseURLRefused},
+		{http.StatusBadRequest, "BASE_URL_UNRESOLVED", client.ErrBaseURLUnresolved},
 		{http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", client.ErrPayloadTooLarge},
 		{http.StatusTooManyRequests, "RATE_LIMITED", client.ErrRateLimited},
 		{http.StatusInternalServerError, "INTERNAL", client.ErrInternal},
@@ -260,6 +262,44 @@ func TestARequestWithoutTheSessionItNamesIsNotSent(t *testing.T) {
 	require.ErrorIs(t, endErr, client.ErrInvalidArgument)
 	require.ErrorIs(t, recallErr, client.ErrInvalidArgument)
 	assert.Zero(t, reached.Load())
+}
+
+func TestCredentialsWithoutTheirTypeAreNotSent(t *testing.T) {
+	home := newHome(t)
+	var reached atomic.Int32
+	serveSocket(t, home, counting(&reached))
+	c, err := client.New(home, machineKeys(home))
+	require.NoError(t, err)
+
+	_, setErr := c.SetCredentials(t.Context(), &rememberv1.SetCredentialsRequest{Key: "sk-example"})
+	_, removeErr := c.RemoveCredentials(t.Context(), &rememberv1.RemoveCredentialsRequest{})
+
+	require.ErrorIs(t, setErr, client.ErrInvalidArgument)
+	require.ErrorIs(t, removeErr, client.ErrInvalidArgument)
+	assert.NotContains(t, setErr.Error(), "sk-example")
+	assert.Zero(t, reached.Load())
+}
+
+func TestAnErrorOfCredentialsNeverHoldsTheKey(t *testing.T) {
+	home := newHome(t)
+	var reached atomic.Int32
+	serveSocket(t, home, answering(func(w http.ResponseWriter, r *http.Request) {
+		reached.Add(1)
+		writeError(w, r, http.StatusBadRequest, "INVALID_ARGUMENT", "the base URL is plain http to another machine")
+	}))
+	c, err := client.New(home, machineKeys(home))
+	require.NoError(t, err)
+
+	_, refused := c.SetCredentials(t.Context(), &rememberv1.SetCredentialsRequest{
+		Type: "claude-code", Key: "sk-example", BaseUrl: "http://gateway.example.com",
+	})
+	_, unencodable := c.SetCredentials(t.Context(), &rememberv1.SetCredentialsRequest{Type: "claude-code", Key: "sk-example\xff"})
+
+	require.ErrorIs(t, refused, client.ErrInvalidArgument)
+	assert.NotContains(t, refused.Error(), "sk-example")
+	require.ErrorContains(t, unencodable, "PUT /v1/credentials/{type}: encode the request")
+	assert.NotContains(t, unencodable.Error(), "sk-example")
+	assert.Equal(t, int32(1), reached.Load())
 }
 
 func TestARequestItCannotEncodeIsNotSent(t *testing.T) {
