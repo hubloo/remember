@@ -9,8 +9,8 @@ import (
 	"github.com/hubloo/remember/pkg/kit/config"
 )
 
-// ErrInvalidHome is returned for a home folder that is not absolute, or too long for the socket of
-// the server to fit a Unix socket path.
+// ErrInvalidHome is returned for a home folder that is not absolute, or, where the socket of the
+// server is used, too long for that socket to fit a Unix socket path.
 var ErrInvalidHome = errors.New("INVALID_HOME")
 
 // MaxSocketPath is the longest path of a Unix socket macOS takes, in bytes: its address holds 104,
@@ -55,12 +55,20 @@ func homeAt(dir string) (Home, error) {
 	return home, nil
 }
 
-// Check refuses a home folder that is not an absolute path, or whose socket is longer than
-// MaxSocketPath.
+// Check refuses a home folder that is not an absolute path. It takes a home of any length: a client
+// paired with a server over the network never opens the socket, and CheckSocket refuses a socket
+// too long only where it is used.
 func (h Home) Check() error {
 	if !filepath.IsAbs(h.Dir) {
 		return fmt.Errorf("%w: the home folder %q is not an absolute path (REMEMBER_HOME)", ErrInvalidHome, h.Dir)
 	}
+	return nil
+}
+
+// CheckSocket refuses a home folder whose socket is longer than MaxSocketPath, which no process
+// can listen on nor dial: the server listens on it, and its administration and a client paired
+// with no server dial it, each refusing such a home before it makes anything.
+func (h Home) CheckSocket() error {
 	if socket := h.Socket(); len(socket) > MaxSocketPath {
 		return fmt.Errorf("%w: the socket of the home folder %q, %s, is %d bytes long, more than the %d of a Unix socket: choose a shorter REMEMBER_HOME",
 			ErrInvalidHome, h.Dir, socket, len(socket), MaxSocketPath)

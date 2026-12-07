@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -89,6 +90,17 @@ func homes(t *testing.T) config.Home {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	home := config.Home{Dir: filepath.Join(dir, "home")}
+	t.Setenv("REMEMBER_HOME", home.Dir)
+	return home
+}
+
+// longHomes gives the test a home folder of the user and a home folder of Remember whose socket is
+// longer than a Unix socket takes, as a host keeps the home of each of its people deep in its own
+// folder, and returns the second.
+func longHomes(t *testing.T) config.Home {
+	t.Helper()
+	home := config.Home{Dir: filepath.Join(homes(t).Dir, strings.Repeat("u", config.MaxSocketPath))}
+	require.Greater(t, len(home.Socket()), config.MaxSocketPath)
 	t.Setenv("REMEMBER_HOME", home.Dir)
 	return home
 }

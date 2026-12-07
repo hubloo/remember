@@ -117,6 +117,17 @@ func TestServeRefusesAConfigurationItCannotRun(t *testing.T) {
 	assert.Contains(t, stderr, "NO_PUBLIC_URL")
 }
 
+func TestServeRefusesAHomeWhoseSocketDoesNotFit(t *testing.T) {
+	home := longHome(t)
+
+	code, _, stderr := run(t.Context(), app.System{Serve: []fx.Option{fakes()}}, nil, "serve")
+
+	assert.Equal(t, cli.ExitRefused, code)
+	assert.Contains(t, stderr, "INVALID_HOME")
+	assert.Contains(t, stderr, home.Socket())
+	assert.NoDirExists(t, home.Dir, "nothing is made")
+}
+
 func TestServeRefusesAProviderTypeNoImplementationRuns(t *testing.T) {
 	home := home(t)
 	require.NoError(t, os.WriteFile(home.ConfigFile(), []byte(""+

@@ -11,7 +11,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/hubloo/remember/internal/client"
-	"github.com/hubloo/remember/internal/config"
 	rememberv1 "github.com/hubloo/remember/pkg/gen/remember/v1"
 )
 
@@ -33,13 +32,13 @@ func pairCommand(sys system) *cobra.Command {
 			if len(args) > 0 {
 				name = args[0]
 			}
-			home, err := config.LoadHome()
+			admin, err := openAdmin(sys)
 			if err != nil {
-				return refused(err)
+				return err
 			}
 			ctx, cancel := withTimeout(cmd)
 			defer cancel()
-			issued, err := sys.admin(home).CreatePairing(ctx, &rememberv1.CreatePairingRequest{Person: name})
+			issued, err := admin.CreatePairing(ctx, &rememberv1.CreatePairingRequest{Person: name})
 			if err != nil {
 				return adminError("make a pairing code", err)
 			}
@@ -67,13 +66,12 @@ func usersCommand(sys system) *cobra.Command {
 			"it sent stays in the memory of its person.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			home, err := config.LoadHome()
+			admin, err := openAdmin(sys)
 			if err != nil {
-				return refused(err)
+				return err
 			}
 			ctx, cancel := withTimeout(cmd)
 			defer cancel()
-			admin := sys.admin(home)
 			if cmd.Flags().Changed("remove-machine") {
 				if _, err := admin.RemoveMachine(ctx, &rememberv1.RemoveMachineRequest{MachineId: remove}); err != nil {
 					return adminError("remove the machine "+strconv.FormatUint(remove, 10), err)

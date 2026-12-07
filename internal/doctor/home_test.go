@@ -101,11 +101,12 @@ func TestHomeCheckReportsAHomeTheEnvironmentRefuses(t *testing.T) {
 	assert.Contains(t, result.Fix, "REMEMBER_HOME")
 }
 
-func TestHomeCheckRefusesAHomeTheSocketCannotLiveIn(t *testing.T) {
+func TestHomeCheckPassesAHomeOfAnyLength(t *testing.T) {
 	t.Parallel()
+	home := config.Home{Dir: filepath.Join(shortDir(t), strings.Repeat("r", config.MaxSocketPath))}
+	require.NoError(t, home.Ensure())
 
-	result := doctor.NewHomeCheck(config.Home{Dir: "/" + strings.Repeat("r", config.MaxSocketPath)}, nil).Run(t.Context())
+	result := doctor.NewHomeCheck(home, nil).Run(t.Context())
 
-	assert.Equal(t, doctor.StatusFail, result.Status)
-	assert.Contains(t, result.Finding, "INVALID_HOME")
+	assert.Equal(t, doctor.OK(home.Dir+", for its owner alone"), result, "a home paired over the network never opens the socket")
 }

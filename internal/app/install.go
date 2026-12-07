@@ -115,7 +115,11 @@ func install(ctx context.Context, sys system, flags config.Network, out io.Write
 		_, _ = fmt.Fprintf(out, "The machines reach it at %s\n", cfg.Network.PublicURL)
 	}
 	_, _ = fmt.Fprintf(out, "Its log: %s\n", server.Log())
-	return watchEmbedder(ctx, sys.admin(cfg.Home), sys.statusPoll, out)
+	admin, err := sys.admin(cfg.Home)
+	if err != nil {
+		return refused(err)
+	}
+	return watchEmbedder(ctx, admin, sys.statusPoll, out)
 }
 
 // sayHowItStarts says how the session of the account starts the server a installed: with each

@@ -22,12 +22,12 @@ import (
 // administering is the system of the commands of the administration, which call the server of the
 // home of the test over its socket.
 func administering() app.System {
-	return app.System{Admin: func(home config.Home) client.Admin { return client.NewAdmin(home) }}
+	return app.System{Admin: func(home config.Home) (client.Admin, error) { return client.NewAdmin(home) }}
 }
 
 // administeringWith is the system of the commands of the administration, which call admin.
 func administeringWith(admin client.Admin) app.System {
-	return app.System{Admin: func(config.Home) client.Admin { return admin }}
+	return app.System{Admin: func(config.Home) (client.Admin, error) { return admin, nil }}
 }
 
 // paired starts a server on the home of the test that pairs machines in mtls.
@@ -227,4 +227,16 @@ func TestTheAdministrationRefusesAHomeItCannotUse(t *testing.T) {
 
 		assert.Equal(t, cli.ExitRefused, code, args)
 	}
+}
+
+func TestTheAdministrationRefusesAHomeWhoseSocketDoesNotFit(t *testing.T) {
+	home := longHome(t)
+
+	for _, args := range [][]string{{"pair"}, {"users"}, {"restore", "records.jsonl"}} {
+		code, _, stderr := run(t.Context(), administering(), nil, args...)
+
+		assert.Equal(t, cli.ExitRefused, code, args)
+		assert.Contains(t, stderr, "INVALID_HOME", args)
+	}
+	assert.NoDirExists(t, home.Dir, "nothing is made")
 }

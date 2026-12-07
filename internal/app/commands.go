@@ -60,7 +60,7 @@ type system struct {
 	startTimeout, poll time.Duration
 	// admin is the administration of the server of a home folder, over its socket; statusPoll is
 	// how often the install asks it how it stands while its embedder gets ready.
-	admin      func(config.Home) client.Admin
+	admin      func(config.Home) (client.Admin, error)
 	statusPoll time.Duration
 	// terminal returns the descriptor of r when r is a terminal.
 	terminal func(r io.Reader) (int, bool)
@@ -68,9 +68,24 @@ type system struct {
 	readHidden func(fd int) ([]byte, error)
 }
 
-// admin is the administration of the server of home, over its socket.
-func admin(home config.Home) client.Admin {
+// admin is the administration of the server of home, over its socket, which a home whose socket
+// does not fit refuses.
+func admin(home config.Home) (client.Admin, error) {
 	return client.NewAdmin(home)
+}
+
+// openAdmin returns the administration of the server of the home folder of the environment, over
+// its socket: a home the environment names wrong, or whose socket does not fit, is refused.
+func openAdmin(sys system) (client.Admin, error) {
+	home, err := config.LoadHome()
+	if err != nil {
+		return nil, refused(err)
+	}
+	a, err := sys.admin(home)
+	if err != nil {
+		return nil, refused(err)
+	}
+	return a, nil
 }
 
 // openAutostart opens the Autostart of the system the program runs on.

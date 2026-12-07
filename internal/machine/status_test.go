@@ -189,6 +189,18 @@ func TestStatusNeedsAHomeAndAPairing(t *testing.T) {
 	assert.Contains(t, relative.errOut, "INVALID_HOME")
 }
 
+func TestStatusRefusesAHomeWithoutAPairingWhoseSocketDoesNotFit(t *testing.T) {
+	home := longHomes(t)
+
+	r := run(t, []string{"status"})
+
+	assert.Equal(t, cli.ExitMachine, r.code)
+	assert.Contains(t, r.errOut, "INVALID_HOME")
+	assert.Contains(t, r.errOut, home.Socket())
+	assert.Empty(t, r.out)
+	assert.NoDirExists(t, home.Dir, "nothing is made")
+}
+
 func TestStatusReportsAWriterThatFails(t *testing.T) {
 	home := homes(t)
 	serveSocket(t, home, api{})
@@ -245,6 +257,24 @@ func TestStatusJSONTellsTheServerOfThePairing(t *testing.T) {
 	assert.Equal(t, `{"version":"`+thisVersion()+`","paired":true,"server":"`+n.url+`","person":"ada","machine":"laptop",`+
 		`"answers":true,"server_version":"v0.3.0","api":"v1","queued":0,"problem":""}`+"\n", r.out)
 	assert.Empty(t, r.errOut)
+}
+
+func TestAHostJoinsAHomeWhoseSocketDoesNotFitAndReadsItsStatus(t *testing.T) {
+	home := longHomes(t)
+	n := newNetwork(t, api{})
+
+	before := run(t, []string{"status", "--json"})
+	joined := run(t, []string{"join", n.code(t), "--name", "laptop"})
+	after := run(t, []string{"status", "--json"})
+
+	require.Equal(t, 0, before.code, before.errOut)
+	assert.Equal(t, `{"version":"`+thisVersion()+`","paired":false,"queued":0,"problem":"NOT_PAIRED"}`+"\n", before.out)
+	require.Equal(t, 0, joined.code, joined.errOut)
+	assert.Contains(t, joined.out, "This machine joined the server at "+n.url+", as laptop, for ada.\n")
+	require.Equal(t, 0, after.code, after.errOut)
+	assert.Equal(t, `{"version":"`+thisVersion()+`","paired":true,"server":"`+n.url+`","person":"ada","machine":"laptop",`+
+		`"answers":true,"server_version":"v0.3.0","api":"v1","queued":0,"problem":""}`+"\n", after.out)
+	assert.NoDirExists(t, home.ServerDir(), "a home paired over the network never opens the socket")
 }
 
 func TestStatusJSONNamesWhatKeepsTheServerFromTheMachine(t *testing.T) {

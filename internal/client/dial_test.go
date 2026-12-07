@@ -69,6 +69,32 @@ func TestNewReachesThePairedServerOverMutualTLS(t *testing.T) {
 	assert.Equal(t, int32(1), reached.Load())
 }
 
+func TestNewReachesThePairedServerFromAHomeWhoseSocketDoesNotFit(t *testing.T) {
+	home := longHome(t)
+	var reached atomic.Int32
+	n := newNetwork(t, counting(&reached))
+	n.pairHome(t, home)
+	c, err := client.New(home, machineKeys(home))
+	require.NoError(t, err)
+
+	got, err := c.GetVersion(t.Context(), &rememberv1.GetVersionRequest{})
+
+	require.NoError(t, err, "a client paired over the network never opens the socket")
+	assert.Equal(t, "1.2.3", got.GetVersion())
+	assert.Equal(t, int32(1), reached.Load())
+}
+
+func TestTheServerOfTheMachineRefusesAHomeWhoseSocketDoesNotFit(t *testing.T) {
+	home := longHome(t)
+
+	_, err := client.New(home, machineKeys(home))
+	_, adminErr := client.NewAdmin(home)
+
+	require.ErrorIs(t, err, config.ErrInvalidHome)
+	require.ErrorIs(t, adminErr, config.ErrInvalidHome)
+	assert.NoDirExists(t, home.Dir, "nothing is made")
+}
+
 func TestNewRefusesAPairingItCannotRead(t *testing.T) {
 	home := newHome(t)
 	require.NoError(t, os.MkdirAll(home.ClientDir(), 0o700))
@@ -370,7 +396,7 @@ func TestASocketServedByAnotherUserIsSentNothing(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = c.GetVersion(t.Context(), &rememberv1.GetVersionRequest{})
-	_, adminErr := client.NewAdmin(home).GetVersion(t.Context(), &rememberv1.GetVersionRequest{})
+	_, adminErr := newAdmin(t, home).GetVersion(t.Context(), &rememberv1.GetVersionRequest{})
 
 	require.ErrorIs(t, err, client.ErrForeignServer)
 	require.NotErrorIs(t, err, client.ErrUnreachable)

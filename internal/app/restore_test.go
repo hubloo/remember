@@ -47,7 +47,7 @@ func restored(t *testing.T, home config.Home, lines ...string) []uint64 {
 		rs[i] = &rememberv1.RestoredRecord{}
 		require.NoError(t, protojson.Unmarshal([]byte(l), rs[i]))
 	}
-	answer, err := client.NewAdmin(home).Restore(t.Context(), &rememberv1.RestoreRequest{Person: serverOwner.Name, Records: rs})
+	answer, err := newAdmin(t, home).Restore(t.Context(), &rememberv1.RestoreRequest{Person: serverOwner.Name, Records: rs})
 	require.NoError(t, err)
 	return answer.GetIds()
 }

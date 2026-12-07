@@ -11,7 +11,7 @@ import (
 )
 
 // fixHome is how to give Remember a home folder it can live in.
-const fixHome = "set REMEMBER_HOME to an absolute path short enough for the socket of the server, or unset it for ~/.remember"
+const fixHome = "set REMEMBER_HOME to an absolute path, or unset it for ~/.remember"
 
 // homeCheck looks at the home folder of Remember: its path, and that it is a folder for its owner
 // alone.

@@ -150,7 +150,7 @@ func TestEveryRouteReachesTheAPIOverTheSocket(t *testing.T) {
 		s := newAPI(t, home)
 		c, err := client.New(home, machineKeys(home), codec.options...)
 		require.NoError(t, err)
-		admin := client.NewAdmin(home, codec.options...)
+		admin := newAdmin(t, home, codec.options...)
 		for _, route := range routes() {
 			t.Run(codecName+"/"+route.name, func(t *testing.T) {
 				s.answers(route.answer, nil)
@@ -183,7 +183,7 @@ func TestTheRoutesOfAMachineReachTheAPIOverTheNetwork(t *testing.T) {
 		t.Run(route.name, func(t *testing.T) {
 			s.answers(route.answer, nil)
 
-			got, err := route.call(t.Context(), c, client.NewAdmin(home))
+			got, err := route.call(t.Context(), c, newAdmin(t, home))
 
 			require.NoError(t, err)
 			assertMessage(t, route.answer, got)
