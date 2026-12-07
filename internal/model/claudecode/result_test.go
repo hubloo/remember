@@ -50,44 +50,44 @@ func TestCompleteMapsTheFailuresOfClaude(t *testing.T) {
 		{
 			name:   "no login",
 			result: map[string]any{"is_error": true, "api_error": "no_credential", "result": "the text"},
-			want:   model.ErrUnavailable,
-			says:   "claude failed (no_credential)",
+			want:   model.ErrCredentialsRefused,
+			says:   "claude failed with the server's credentials (no_credential)",
 		},
 		{
 			name:   "a key refused",
 			result: map[string]any{"is_error": true, "api_error_status": 401, "result": "the text"},
-			want:   model.ErrUnavailable,
-			says:   "claude failed (status 401)",
+			want:   model.ErrCredentialsRefused,
+			says:   "claude failed with the server's credentials (status 401)",
 		},
 		{
 			name:   "no credit",
 			result: map[string]any{"is_error": true, "api_error_status": 402, "result": "the text"},
-			want:   model.ErrUnavailable,
+			want:   model.ErrCredentialsRefused,
 			says:   "status 402",
 		},
 		{
 			name:   "a model the account may not use",
 			result: map[string]any{"is_error": true, "api_error_status": 403, "result": "the text"},
-			want:   model.ErrUnavailable,
+			want:   model.ErrCredentialsRefused,
 			says:   "status 403",
 		},
 		{
 			name:   "a model the provider does not know",
 			result: map[string]any{"is_error": true, "api_error_status": 404, "result": "the text"},
-			want:   model.ErrUnavailable,
+			want:   model.ErrCredentialsUnavailable,
 			says:   "status 404",
 		},
 		{
 			name:   "an API that cannot be reached",
 			result: map[string]any{"is_error": true, "api_error": "connection_failed", "result": "the text"},
-			want:   model.ErrUnavailable,
-			says:   "claude failed (connection_failed)",
+			want:   model.ErrCredentialsUnavailable,
+			says:   "claude failed with the server's credentials (connection_failed)",
 		},
 		{
 			name:   "an API whose certificate claude does not trust",
 			result: map[string]any{"is_error": true, "api_error": "tls_untrusted_ca", "result": "the text"},
-			want:   model.ErrUnavailable,
-			says:   "claude failed (tls_untrusted_ca)",
+			want:   model.ErrCredentialsUnavailable,
+			says:   "claude failed with the server's credentials (tls_untrusted_ca)",
 		},
 		{
 			name:   "a request the API refuses",
@@ -141,6 +141,7 @@ func TestCompleteMapsTheFailuresOfClaude(t *testing.T) {
 				Complete(t.Context(), model.Request{Prompt: "ping"})
 
 			require.ErrorIs(t, err, tt.want)
+			require.NotErrorIs(t, err, model.ErrUnavailable, "only the work that runs with the server's credentials waits")
 			assert.Contains(t, err.Error(), tt.says)
 			assert.NotContains(t, err.Error(), "the text", "the error never holds the text of the result")
 			assert.Equal(t, model.Response{}, resp)

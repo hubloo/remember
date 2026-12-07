@@ -3,7 +3,6 @@ package claudecode
 import (
 	"bytes"
 	"cmp"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/hubloo/remember/internal/credential"
 	"github.com/hubloo/remember/internal/model"
 	kitconfig "github.com/hubloo/remember/pkg/kit/config"
 )
@@ -143,18 +143,28 @@ const effortVariable = "CLAUDE_CODE_EFFORT_LEVEL"
 // passing failure, and the jobs of the server retry the others.
 const retries = "2"
 
+// serverOnly are the variables of the server's environment, or of the env of its account's
+// settings, that go with the server's own credentials: the base URL of its provider, and the
+// headers claude sends along, which may prove the server to a gateway of its own. A call with the
+// credentials of a person removes them from the environment of claude and empties them in the env
+// of its settings, or sets the base URL the person gave: they must never reach an address a person
+// gives.
+var serverOnly = []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS"}
+
 // environment is the environment of claude for req, and the settings it lays over the account's:
-// the environment of the server without session, plus the base URL and the key of the provider
-// when it has them, the effort, the bound of the answer and of the retries, internal and quiet.
-// Each variable but the key is in the env of the settings too; the key reaches claude through
-// keyHelper, in place of credentials.
-func (c *claudeCode) environment(ctx context.Context, req model.Request) ([]string, string, error) {
+// the environment of the server without session, plus the base URL of the provider when it has one
+// and key, the key of the provider, unless empty, the effort, the bound of the answer and of the
+// retries, internal and quiet. Each variable but the key is in the env of the settings too; the key
+// reaches claude through keyHelper, in place of credentials. With own, the credentials of the person
+// of req, their key and their base URL stand in for those of the provider, and serverOnly for the
+// server's.
+func (c *claudeCode) environment(req model.Request, own *credential.Kept, key string) ([]string, string) {
 	set := map[string]string{internal: "1", "CLAUDE_CODE_MAX_RETRIES": retries}
 	maps.Copy(set, quiet)
 	if req.MaxOutputTokens > 0 {
 		set["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = strconv.Itoa(req.MaxOutputTokens)
 	}
-	if c.baseURL != "" {
+	if c.baseURL != "" && own == nil {
 		set["ANTHROPIC_BASE_URL"] = c.baseURL
 	}
 	effort := efforts[cmp.Or(req.Effort, c.spec.Effort)]
@@ -167,24 +177,34 @@ func (c *claudeCode) environment(ctx context.Context, req model.Request) ([]stri
 		EffortLevel:     effort,
 		Env:             maps.Clone(set),
 	}
-	drop := session
-	key, ok, err := c.keys.Key(ctx, c.spec.Provider)
-	if err != nil {
-		return nil, "", fmt.Errorf("%w: read the key of the provider %q: %w", model.ErrUnavailable, c.spec.Provider, err)
-	}
-	if ok && key != "" {
-		if c.inClear {
-			return nil, "", fmt.Errorf("%w: the provider %q has a key and a base URL in plain http off this machine, "+
-				"where the key would travel in clear: give it an https base URL", model.ErrUnavailable, c.spec.Provider)
-		}
-		set[keyVariable] = key
-		settings.APIKeyHelper = keyHelper
-		for _, name := range credentials {
+	if own != nil {
+		withKey(set, &settings, own.Key)
+		for _, name := range serverOnly {
 			settings.Env[name] = ""
 		}
-		drop = append(slices.Clone(session), credentials...)
+		if own.BaseURL != "" {
+			set["ANTHROPIC_BASE_URL"] = own.BaseURL
+			settings.Env["ANTHROPIC_BASE_URL"] = own.BaseURL
+		}
+		drop := slices.Concat(session, credentials, serverOnly)
+		return withVariables(c.environ(), set, drop), settings.encode()
 	}
-	return withVariables(c.environ(), set, drop), settings.encode(), nil
+	drop := session
+	if key != "" {
+		withKey(set, &settings, key)
+		drop = slices.Concat(session, credentials)
+	}
+	return withVariables(c.environ(), set, drop), settings.encode()
+}
+
+// withKey has claude send key alone: in keyVariable of set, which keyHelper of settings prints,
+// with every variable of credentials emptied in the env of settings.
+func withKey(set map[string]string, settings *callSettings, key string) {
+	set[keyVariable] = key
+	settings.APIKeyHelper = keyHelper
+	for _, name := range credentials {
+		settings.Env[name] = ""
+	}
 }
 
 // withVariables returns env with the variables of set, in place of those of the same names, and

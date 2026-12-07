@@ -3,6 +3,7 @@ package claudecode
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/hubloo/remember/internal/credential"
 	"github.com/hubloo/remember/internal/model"
 )
 
@@ -41,28 +43,61 @@ type usage struct {
 	CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
 }
 
-// The failures that leave the provider out of reach until someone acts on the server, or the
-// network comes back: a login missing or refused, no credit left, a model the provider does not
-// know, an API claude cannot reach (a connection refused, a name that does not resolve, a proxy
-// that refuses, a certificate it does not trust). Every other failure may pass.
+// The failures of the credentials a call runs with, which leave the provider out of reach with
+// them until someone acts, or the network comes back; every other failure may pass. Refused: a
+// login or a key missing or refused, no credit left. Model not found: a model the API at the base
+// URL does not know. Unreachable: an API claude cannot reach (a connection refused, a name that
+// does not resolve, a proxy that refuses, a certificate it does not trust).
 var (
-	unavailableStatuses = []int{
-		http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden, http.StatusNotFound,
-	}
-	unavailableErrors = []string{
+	refusedStatuses = []int{http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden}
+	refusedErrors   = []string{
 		"no_credential", "token_revoked", "provider_credentials", "api_key_auth_disabled",
-		"authentication_failed", "oauth_org_not_allowed", "billing_error", "model_not_found",
-		"connection_failed", "tls_untrusted_ca", "tls_cert_signature_failure", "tls_cert_invalid",
-		"client_certificate",
+		"authentication_failed", "oauth_org_not_allowed", "billing_error",
+	}
+	unreachableErrors = []string{
+		"connection_failed", "tls_untrusted_ca", "tls_cert_signature_failure", "tls_cert_invalid", "client_certificate",
 	}
 )
+
+// failing is a failure of the credentials a call runs with, and why, which the model records: on
+// the row of the credentials of the person, or in the gate of the server's own.
+type failing struct {
+	why credential.Failure
+	err error
+}
+
+func (f *failing) Error() string { return f.err.Error() }
+
+func (f *failing) Unwrap() error { return f.err }
+
+// failureOf returns why err is a failure of the credentials a call ran with, and false for any
+// other end of a call.
+func failureOf(err error) (credential.Failure, bool) {
+	f, ok := errors.AsType[*failing](err)
+	if !ok {
+		return "", false
+	}
+	return f.why, true
+}
+
+// credentialsFailed returns the failure for why of the credentials whose names, err telling what
+// happened: ErrCredentialsUnavailable, with ErrCredentialsRefused for a refusal of the provider.
+func credentialsFailed(why credential.Failure, err error) error {
+	err = fmt.Errorf("%w: %w", model.ErrCredentialsUnavailable, err)
+	if why == credential.FailureRefused {
+		err = fmt.Errorf("%w: %w", model.ErrCredentialsRefused, err)
+	}
+	return err
+}
 
 // unknownOption is how claude refuses an option it does not know, which an older claude does.
 var unknownOption = regexp.MustCompile(`unknown option '(--[a-z-]+)`)
 
 // interpret reads the response in what claude printed on its output, or why there is none. The
-// error names the codes claude gave, never the text of its result, which may hold the answer.
-func interpret(stdout, stderr []byte, schema bool) (model.Response, error) {
+// error names the codes claude gave, never the text of its result, which may hold the answer. own
+// tells that claude ran with the credentials of the person of the request rather than the
+// server's, whose failures the error names (see result.err).
+func interpret(stdout, stderr []byte, schema, own bool) (model.Response, error) {
 	r, ok := parse(stdout)
 	if !ok {
 		if option := unknownOption.FindSubmatch(stderr); option != nil {
@@ -71,7 +106,7 @@ func interpret(stdout, stderr []byte, schema bool) (model.Response, error) {
 		}
 		return model.Response{}, fmt.Errorf("%w: claude printed no result", model.ErrFailed)
 	}
-	if err := r.err(); err != nil {
+	if err := r.err(own); err != nil {
 		return model.Response{}, err
 	}
 	resp := model.Response{
@@ -93,8 +128,12 @@ func interpret(stdout, stderr []byte, schema bool) (model.Response, error) {
 	return resp, nil
 }
 
-// err is the error the result stands for, nil for an answer.
-func (r result) err() error {
+// err is the error the result stands for, nil for an answer. A failure of the credentials of the
+// call is ErrCredentialsUnavailable, never ErrUnavailable, and ErrCredentialsRefused too for a
+// refusal of the provider, with why: the key and the address are those of the person of the
+// request with own, the server's otherwise, and their failure holds only the work that runs with
+// them.
+func (r result) err(own bool) error {
 	switch {
 	case r.StopReason == "refusal":
 		return fmt.Errorf("%w: the model refused to answer", model.ErrRefused)
@@ -104,11 +143,30 @@ func (r result) err() error {
 		return fmt.Errorf("%w: the prompt is over what the model reads at once", model.ErrPromptTooLong)
 	case !r.IsError && r.Subtype == "success":
 		return nil
-	case slices.Contains(unavailableStatuses, r.APIErrorStatus) || slices.Contains(unavailableErrors, r.APIError):
-		return fmt.Errorf("%w: claude failed (%s)", model.ErrUnavailable, r.codes())
-	default:
+	}
+	why, ok := r.failure()
+	if !ok {
 		return fmt.Errorf("%w: claude failed (%s)", model.ErrFailed, r.codes())
 	}
+	whose := "the server's credentials"
+	if own {
+		whose = "the credentials of the person"
+	}
+	return &failing{why: why, err: credentialsFailed(why, fmt.Errorf("claude failed with %s (%s)", whose, r.codes()))}
+}
+
+// failure returns why the result is a failure of the credentials of the call, and false for any
+// other.
+func (r result) failure() (credential.Failure, bool) {
+	switch {
+	case slices.Contains(refusedStatuses, r.APIErrorStatus) || slices.Contains(refusedErrors, r.APIError):
+		return credential.FailureRefused, true
+	case r.APIErrorStatus == http.StatusNotFound || r.APIError == "model_not_found":
+		return credential.FailureModelNotFound, true
+	case slices.Contains(unreachableErrors, r.APIError):
+		return credential.FailureUnreachable, true
+	}
+	return "", false
 }
 
 // codes names what went wrong from the codes of the result.

@@ -16,8 +16,10 @@ func TestClaudeCodePassesTheContractOfAModel(t *testing.T) {
 		f := newFakeClaude(t)
 		spec := haiku
 		spec.Effort = model.EffortMedium
+		p := newPeople()
+		p.give(theirs(""))
 		return modeltest.Subject{
-			Model:         newModel(t, f, spec, secrettest.NewFake(nil), serverEnv(t)),
+			Model:         newModelFor(t, f, spec, secrettest.NewFake(nil), p, serverEnv(t)),
 			DefaultEffort: model.EffortMedium,
 			Answer:        f.succeed,
 			Refuse:        func() { f.printResult(map[string]any{"is_error": true, "stop_reason": "refusal"}) },
@@ -26,6 +28,7 @@ func TestClaudeCodePassesTheContractOfAModel(t *testing.T) {
 				f.printResult(map[string]any{"is_error": true, "api_error_status": 400, "terminal_reason": "prompt_too_long"})
 			},
 			Reject:   func() { f.printResult(map[string]any{"is_error": true, "api_error_status": 401}) },
+			Person:   somebody,
 			Fail:     func() { f.printResult(map[string]any{"is_error": true, "api_error_status": 500}) },
 			Hang:     f.hang,
 			Received: func() (modeltest.Received, bool) { return received(t, f) },

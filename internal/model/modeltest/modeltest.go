@@ -33,6 +33,9 @@ type Subject struct {
 	Overflow func()
 	// Reject has the provider refuse the credentials it is called with.
 	Reject func()
+	// Person is a person who gave credentials of their own for the provider, with which the model
+	// runs their work.
+	Person int64
 	// Fail has the provider answer an error of its API.
 	Fail func()
 	// Hang has the provider never answer.
@@ -192,13 +195,26 @@ func Run(t *testing.T, open func(t *testing.T) Subject) {
 		assert.NotErrorIs(t, err, model.ErrFailed, "a shorter prompt passes where the same fails again")
 	})
 
-	t.Run("credentials the provider refuses are ErrUnavailable", func(t *testing.T) {
+	t.Run("credentials of the server the provider refuses hold the work that runs with them alone", func(t *testing.T) {
 		s := open(t)
 		s.Reject()
 
 		_, err := s.Model.Complete(t.Context(), model.Request{Prompt: "ping"})
 
-		require.ErrorIs(t, err, model.ErrUnavailable)
+		require.ErrorIs(t, err, model.ErrCredentialsRefused)
+		require.ErrorIs(t, err, model.ErrCredentialsUnavailable)
+		assert.NotErrorIs(t, err, model.ErrUnavailable, "the work of the people with their own goes on")
+	})
+
+	t.Run("credentials of a person the provider refuses hold their work alone", func(t *testing.T) {
+		s := open(t)
+		s.Reject()
+
+		_, err := s.Model.Complete(t.Context(), model.Request{Prompt: "ping", Person: s.Person})
+
+		require.ErrorIs(t, err, model.ErrCredentialsRefused)
+		require.ErrorIs(t, err, model.ErrCredentialsUnavailable)
+		assert.NotErrorIs(t, err, model.ErrUnavailable, "the work of the other people goes on")
 	})
 
 	t.Run("an error of the API is ErrFailed", func(t *testing.T) {

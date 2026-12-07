@@ -325,7 +325,7 @@ func TestBoundGivesTheErrorsOfTheRegistryAndTheModelsOfOtherRoles(t *testing.T) 
 
 func TestBoundModelsPassTheContract(t *testing.T) {
 	modeltest.Run(t, func(*testing.T) modeltest.Subject {
-		s := &scripted{}
+		s := &scripted{own: 3}
 		m, err := jobs.Bound(registry{model.Strong: s}, jobs.DefaultLimits).Model(model.Strong)
 		require.NoError(t, err)
 		return modeltest.Subject{
@@ -338,7 +338,8 @@ func TestBoundModelsPassTheContract(t *testing.T) {
 			Refuse:   func() { s.fail(model.ErrRefused) },
 			Truncate: func() { s.fail(model.ErrTruncated) },
 			Overflow: func() { s.fail(model.ErrPromptTooLong) },
-			Reject:   func() { s.fail(model.ErrUnavailable) },
+			Reject:   s.reject,
+			Person:   s.own,
 			Fail:     func() { s.fail(model.ErrFailed) },
 			Hang: func() {
 				s.script(func(ctx context.Context) (model.Response, error) {
@@ -372,6 +373,17 @@ type scripted struct {
 	mu     sync.Mutex
 	answer func(ctx context.Context) (model.Response, error)
 	last   *modeltest.Received
+	// own is a person who gave credentials of their own; rejecting tells that the provider refuses
+	// the credentials of every call, theirs as the server's.
+	own       int64
+	rejecting bool
+}
+
+// reject has the provider refuse the credentials of every call: those of own, or the server's.
+func (s *scripted) reject() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rejecting = true
 }
 
 func (s *scripted) script(answer func(ctx context.Context) (model.Response, error)) {
@@ -404,6 +416,11 @@ func (s *scripted) Complete(ctx context.Context, req model.Request) (model.Respo
 		System: req.System, Prompt: req.Prompt, MaxOutputTokens: req.MaxOutputTokens, Schema: req.Schema, Effort: req.Effort,
 	}
 	answer := s.answer
+	if s.rejecting {
+		answer = func(context.Context) (model.Response, error) {
+			return model.Response{}, fmt.Errorf("%w: %w", model.ErrCredentialsRefused, model.ErrCredentialsUnavailable)
+		}
+	}
 	s.mu.Unlock()
 	resp, err := answer(call)
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {

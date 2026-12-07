@@ -1,17 +1,21 @@
 package claudecode_test
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/require"
 
 	"github.com/hubloo/remember/internal/config"
+	"github.com/hubloo/remember/internal/credential"
 	"github.com/hubloo/remember/internal/model"
 	"github.com/hubloo/remember/internal/model/claudecode"
 	"github.com/hubloo/remember/internal/secret"
@@ -107,6 +111,12 @@ func (f *fakeClaude) ran() bool {
 	return err == nil
 }
 
+// forgetRun forgets that claude ran, so that ran tells whether it runs again.
+func (f *fakeClaude) forgetRun() {
+	f.t.Helper()
+	require.NoError(f.t, os.Remove(filepath.Join(f.dir, "ran")))
+}
+
 // read returns what claude recorded under name.
 func (f *fakeClaude) read(name string) string {
 	f.t.Helper()
@@ -165,7 +175,7 @@ func serverEnv(t testing.TB, more ...string) []string {
 }
 
 // newModel returns the model of spec, running the fake claude f with the keys k and the
-// environment env, under a home folder of its own.
+// environment env, under a home folder of its own, for people who gave no credentials.
 func newModel(t testing.TB, f *fakeClaude, spec model.Spec, k secret.Reader, env []string) model.Model {
 	t.Helper()
 	return newModelIn(t, config.Home{Dir: t.TempDir()}, f, spec, k, env)
@@ -174,13 +184,97 @@ func newModel(t testing.TB, f *fakeClaude, spec model.Spec, k secret.Reader, env
 // newModelIn is newModel under the home folder home.
 func newModelIn(t testing.TB, home config.Home, f *fakeClaude, spec model.Spec, k secret.Reader, env []string) model.Model {
 	t.Helper()
+	return newModelOf(t, home, f, spec, k, newPeople(), env)
+}
+
+// newModelFor is newModel for the people of p.
+func newModelFor(t testing.TB, f *fakeClaude, spec model.Spec, k secret.Reader, p *people, env []string) model.Model {
+	t.Helper()
+	return newModelOf(t, config.Home{Dir: t.TempDir()}, f, spec, k, p, env)
+}
+
+func newModelOf(t testing.TB, home config.Home, f *fakeClaude, spec model.Spec, k secret.Reader, p *people, env []string) model.Model {
+	t.Helper()
 	env = append(env, "FAKE_CLAUDE_DIR="+f.dir)
-	factory := claudecode.NewFactoryWith(home, k, zerolog.Nop(),
+	factory := claudecode.NewFactoryWith(home, k, p, zerolog.Nop(),
 		func() (string, error) { return f.path, nil },
 		func() []string { return env })
 	m, err := factory.New(spec)
 	require.NoError(t, err)
 	return m
+}
+
+// people is the credential.Source of the tests: the credentials each person gave for claude-code,
+// and what the model told of them.
+type people struct {
+	mu    sync.Mutex
+	kept  map[int64]credential.Kept
+	err   error
+	asked []string
+	// failed are the failures the model told, and worked the people whose credentials it told
+	// worked.
+	failed []told
+	worked []int64
+	// failure is what Failed and Worked return, and unfit what Check returns.
+	failure, unfit error
+	// checked are the base URLs Check was asked of.
+	checked []string
+}
+
+// told is a failure the model told of the credentials of a person.
+type told struct {
+	person int64
+	why    credential.Failure
+}
+
+func newPeople() *people {
+	return &people{kept: map[int64]credential.Kept{}}
+}
+
+// give has somebody hold k.
+func (p *people) give(k credential.Kept) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.kept[somebody] = k
+}
+
+func (p *people) For(_ context.Context, person int64, agent string) (credential.Kept, bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.asked = append(p.asked, agent)
+	k, ok := p.kept[person]
+	if p.err != nil {
+		return k, ok, p.err
+	}
+	return k, ok, nil
+}
+
+func (p *people) Failed(_ context.Context, person int64, _ string, _ credential.Kept, why credential.Failure) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.failed = append(p.failed, told{person: person, why: why})
+	return p.failure
+}
+
+func (p *people) Worked(_ context.Context, person int64, _ string, _ credential.Kept) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.worked = append(p.worked, person)
+	return p.failure
+}
+
+func (p *people) Check(_ context.Context, k credential.Kept) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.checked = append(p.checked, k.BaseURL)
+	return p.unfit
+}
+
+// told returns the failures the model told, and the people whose credentials it told worked.
+func (p *people) told() (failed []told, worked []int64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.failed), slices.Clone(p.worked)
 }
 
 // haiku is the spec of the fast model of the documentation.
