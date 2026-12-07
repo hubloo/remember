@@ -70,6 +70,8 @@ func TestThePlugIsPresentWhereTheSettingsRunAnythingOfRemember(t *testing.T) {
 		present          bool
 	}{
 		"a hook":         {settings: `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "/usr/local/bin/remember hook turn-end"}]}]}}`, present: true},
+		"a hook by hand": {settings: `{"hooks": {"PostToolUse": [{"hooks": [{"type": "command", "command": "remember hook action"}]}]}}`, present: true},
+		"another moment": {settings: `{"hooks": {"Notification": [{"hooks": [{"type": "command", "command": "remember hook action"}]}]}}`},
 		"the MCP server": {config: `{"mcpServers": {"remember": {"type": "stdio", "command": "/usr/local/bin/remember", "args": ["mcp"]}}}`, present: true},
 		"the memory off": {settings: `{"autoMemoryEnabled": false, "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}}`},
 		"another server": {config: `{"mcpServers": {"remember": {"type": "stdio", "command": "/opt/notes/bin/notes", "args": ["serve"]}}}`},
