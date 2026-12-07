@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/hubloo/remember/internal/hook"
 	rememberv1 "github.com/hubloo/remember/pkg/gen/remember/v1"
 )
 
@@ -128,4 +129,26 @@ func TestSessionStartIgnoresARecapKeptThatDoesNotRead(t *testing.T) {
 	require.NoError(t, os.Remove(m.home.Socket()))
 
 	assert.Empty(t, m.start())
+}
+
+// staleRecap is a recap of the project that names a fact forgotten since.
+const staleRecap = "# Memory (Remember)\n\n## This project\n- The service listens on a TCP port.  #87001\n"
+
+// keepStale makes m keep staleRecap, built at built, as a start of a session that reached the
+// server keeps it.
+func (m *machine) keepStale(built time.Time) {
+	m.t.Helper()
+	m.server.answerRecap(&rememberv1.GetRecapResponse{Text: staleRecap, BuiltAt: timestamppb.New(built)})
+	require.Equal(m.t, staleRecap, m.start())
+}
+
+func TestSessionStartGivesAFarServerTheTimeOfANewConnection(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t)
+	m.keepStale(now.Add(-time.Hour))
+	m.server.answerRecap(&rememberv1.GetRecapResponse{Text: recapText, BuiltAt: timestamppb.New(now)})
+	m.parts.Budgets = hook.Budgets{}
+	m.server.slow(0, 1600*time.Millisecond)
+
+	assert.Equal(t, recapText, m.start(), "the server's recap, past 1.5 s and within the 3 s of the budget")
 }
