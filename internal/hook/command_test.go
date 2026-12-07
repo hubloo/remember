@@ -193,6 +193,8 @@ func TestTheCommandQueuesTheTurnsOfAMachineWhosePairingDoesNotRead(t *testing.T)
 
 func TestTheCommandGoesOnAtEveryMomentWithoutAClient(t *testing.T) {
 	m := newCommandMachine(t)
+	// The command reads the clock of the machine: the recap is kept on it too.
+	m.parts.Now = time.Now
 	m.server.answerRecap(&rememberv1.GetRecapResponse{Text: recapText, BuiltAt: timestamppb.Now()})
 	m.start()
 	m.message("Why does the planner skip the beds?")

@@ -1,9 +1,9 @@
 // Package hook runs the hooks of an agent, `remember hook <moment>`: at each moment of a session,
 // the agent starts the program, which does the work of the moment and exits. The start of a session
 // prints the recap of its project; the message of the user starts its recall; the first actions of
-// the agent deliver it; the end of a turn queues its trace and sends the queues; the end of the
-// session tells the server. Nothing of Remember runs between two hooks: what one hook leaves for the
-// next lives in the folder of the client.
+// the agent deliver it; the end of a turn queues its trace, sends the queues and keeps the recap of
+// the project for the next start; the end of the session tells the server. Nothing of Remember runs
+// between two hooks: what one hook leaves for the next lives in the folder of the client.
 //
 // A hook never fails the agent: whatever goes wrong, it says nothing the agent would read as an
 // instruction, and logs what went wrong, never what the session holds.
