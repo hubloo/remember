@@ -56,6 +56,14 @@ func TestLoadClientTakesAHomeWhoseSocketDoesNotFit(t *testing.T) {
 	assert.Equal(t, longHome, cfg.Home.Dir)
 }
 
+func TestInternalSwitchesRememberOffForATrueValueAlone(t *testing.T) {
+	for value, internal := range map[string]bool{"1": true, "true": true, "": false, "0": false, "false": false, "maybe": false} {
+		t.Setenv("REMEMBER_INTERNAL", value)
+
+		assert.Equal(t, internal, config.Internal(), value)
+	}
+}
+
 func TestLoadClientRefusesAnInvalidHome(t *testing.T) {
 	t.Setenv("REMEMBER_HOME", "relative")
 

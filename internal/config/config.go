@@ -34,6 +34,21 @@ type environment struct {
 	Path string `env:"PATH"`
 }
 
+// internalEnvironment is the variable that switches Remember off in a session.
+type internalEnvironment struct {
+	Internal bool `env:"REMEMBER_INTERNAL"`
+}
+
+// Internal tells whether REMEMBER_INTERNAL switches Remember off in the session a command runs in:
+// the Claude Code the server runs its models in, whose hooks would send the work of the server back
+// to it, or a session a host cannot give a home of its own. The hooks and the MCP server of such a
+// session exit at once, before they read the home folder. A value that is not a boolean counts as
+// unset, as an empty one does.
+func Internal() bool {
+	env, err := config.Load[internalEnvironment]()
+	return err == nil && env.Internal
+}
+
 // LoadClient reads the configuration of a command from the environment, and refuses a home folder
 // Check refuses.
 func LoadClient() (Client, error) {
