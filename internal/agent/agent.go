@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 )
@@ -68,6 +69,12 @@ type Agent interface {
 	// memory off, and the programs of Remember they run. It reads alone: it writes nothing and runs
 	// nothing.
 	Status(ctx context.Context) (Status, error)
+	// Plug returns what a host that starts the sessions of the agent itself gives one session for
+	// Remember to run in it, in place of Setup: the hooks and the MCP server Setup installs, as
+	// Setup writes them, and the agent's own memory off. It tells whether the settings of the user
+	// run Remember already, as Status reads them. It reads alone: it writes nothing and runs
+	// nothing.
+	Plug(ctx context.Context, options PlugOptions) (Plug, error)
 }
 
 // Folders are where an agent finds its settings and keeps what Setup changed in them.
@@ -136,4 +143,33 @@ type Status struct {
 // and the memory off, all running one program.
 func (s Status) SetUp() bool {
 	return len(s.Missing) == 0 && !s.Outdated && s.Server && s.MemoryOff && len(s.Programs) == 1
+}
+
+// Runs says whether the settings run Remember at all: a hook of it, or its MCP server.
+func (s Status) Runs() bool {
+	return len(s.Programs) > 0
+}
+
+// PlugOptions are what Plug gives.
+type PlugOptions struct {
+	// Program is the absolute path of the remember program the hooks and the MCP server run.
+	Program string
+}
+
+// Plug is what a host gives one session of an agent for Remember to run in it, in the agent's own
+// formats. The commands run Program and name no home folder of Remember: the host sets
+// REMEMBER_HOME in the environment of the session, which the hooks and the MCP server inherit.
+type Plug struct {
+	// Present says whether the settings of the user run Remember already (Status.Runs): the host
+	// then gives the session Env alone, since the hooks and the MCP server would run twice.
+	Present bool
+	// Hooks are the hooks of Remember, as the settings of the agent hold them.
+	Hooks json.RawMessage
+	// Servers are the MCP servers of Remember by their name, as the agent reads them.
+	Servers json.RawMessage
+	// Env are the variables of the environment the session gets: the agent's own memory off.
+	Env map[string]string
+	// Minimum is the oldest version of the agent whose sessions run the plug, as the agent writes
+	// its versions: the oldest Setup installs Remember in.
+	Minimum string
 }
