@@ -143,8 +143,9 @@ message RememberRequest {
   string why = 3;
   // The id of the fact it replaces, when the agent knows it; 0 for none, and the server finds what
   // it contradicts itself. An id that is not one of the facts of the person is not found
-  // (NOT_FOUND); one of a fact replaced already is refused (INVALID_ARGUMENT): the fact that
-  // replaced it is the one to name.
+  // (NOT_FOUND), its Error naming the kind of the record when the id names another record of the
+  // person (Error.kind); one of a fact replaced already is refused (INVALID_ARGUMENT): the fact
+  // that replaced it is the one to name.
   uint64 replaces = 4;
 }
 
