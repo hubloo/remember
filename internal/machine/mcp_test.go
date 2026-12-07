@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -203,6 +204,26 @@ func TestMCPLogsWhyAHomeWithoutAPairingWhoseSocketDoesNotFitReachesNoServer(t *t
 	log := readLog(t, home.HooksLog())
 	assert.Contains(t, log, "the memory cannot be reached")
 	assert.Contains(t, log, "INVALID_HOME")
+}
+
+// initialize is the first request an agent sends the MCP server of its session.
+const initialize = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",` +
+	`"capabilities":{},"clientInfo":{"name":"agent","version":"1.0.0"}}}` + "\n"
+
+func TestMCPServesNothingWhereRememberIsSwitchedOff(t *testing.T) {
+	home := homes(t)
+	t.Setenv("REMEMBER_INTERNAL", "1")
+
+	r := runWith(t, strings.NewReader(initialize), []string{"mcp"})
+	t.Setenv("REMEMBER_HOME", "relative")
+	relative := runWith(t, strings.NewReader(initialize), []string{"mcp"})
+
+	for _, r := range []result{r, relative} {
+		assert.Equal(t, 0, r.code, r.errOut)
+		assert.Empty(t, r.out, "no tool is served")
+		assert.Empty(t, r.errOut)
+	}
+	assert.NoDirExists(t, home.Dir, "the home is never read, not even for its log")
 }
 
 func TestMCPNeedsAHome(t *testing.T) {

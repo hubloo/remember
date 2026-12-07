@@ -86,6 +86,7 @@ func homes(t *testing.T) config.Home {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("REMEMBER_INTERNAL", "")
 	dir, err := os.MkdirTemp("/tmp", "rem")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })

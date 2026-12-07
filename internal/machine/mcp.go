@@ -20,9 +20,14 @@ func mcpCommand() *cobra.Command {
 		Long: "Serve the tools of the memory, search, get and remember, to a session of an agent, over its " +
 			"standard input and output: the agent starts it for each session, as `remember setup` installed it, " +
 			"in the folder of the session, whose project the tools read and write. It logs to client/hooks.log " +
-			"in the home folder of Remember, since its output is the protocol.",
+			"in the home folder of Remember, since its output is the protocol. With REMEMBER_INTERNAL=1 in its " +
+			"environment, it exits at once and serves nothing.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			// A session where Remember is switched off gets no tool, and its home is never read.
+			if config.Internal() {
+				return nil
+			}
 			cfg, err := loadConfig()
 			if err != nil {
 				return err
