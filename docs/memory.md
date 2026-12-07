@@ -162,9 +162,19 @@ answers one of:
 `remember` places the statement, merges it and writes it, then answers `NEW` with the new id,
 `KNOWN` with the id of the known fact (the tool says "already known as #1204"), or `REPLACED` with
 the new id and the id replaced. With an explicit `replaces`, the fact it names becomes replaced by
-the new one, without asking the model whether it does; a `replaces` that names anything but one of
-the person's facts is `NOT_FOUND`, one that names a fact replaced already is `FACT_REPLACED` (the
-fact that replaced it is the one to name), and nothing is written.
+the new one, without asking the model whether it does. Only a fact can be replaced: a `replaces`
+that names anything else writes nothing, and is refused before the model is asked.
+
+- One that names a record of the person of another kind, a thread, a summary or a journal entry, is
+  `NOT_FOUND` with the kind of that record (api.md). The tool says what the id names: "#46 is a
+  thread, not a fact: only a fact can be replaced, and nothing was written. Remember the statement
+  without replaces", and, for a thread, that it closes on its own at the end of a later session
+  that finishes it.
+- One that names nothing of the person, an id never given, forgotten, or of another person alike,
+  is `NOT_FOUND` without a kind, and the tool says the id is not in the memory. The kind is read
+  from the identifiers of the person alone, so that no answer tells anything of the ids of another.
+- One that names a fact replaced already is `FACT_REPLACED`: the fact that replaced it is the one
+  to name.
 
 ### Forgetting
 

@@ -22,7 +22,11 @@ their comments are its documentation; how it changes without breaking an older p
   GET /v1/recap?project.key=github.com/golang/go&project.organization=github.com/golang&project.name=go
   ```
 
-- An answer that is not a success carries an `Error`: a stable code and a sentence.
+- An answer that is not a success carries an `Error`: a stable code and a sentence. When an id of
+  the request names a record of the person of another kind than its route takes there, the `Error`
+  names that kind too (`kind`): a `replaces` of `POST /v1/remember` that names a thread is
+  `NOT_FOUND` with `KIND_THREAD`, which an older client reads as the `NOT_FOUND` it knows. An id
+  that names nothing of the person names no kind (`KIND_UNSPECIFIED`), whoever else it names.
 - Every answer of the API, a success, an error or a refusal, names the versions of the API the
   server serves in its header `Remember-Api-Versions`, separated by commas, so that a client checks
   it speaks one of them on the answer of its first request, without a request of its own
