@@ -46,6 +46,10 @@ On every machine, the server included:
 go install github.com/hubloo/remember@latest
 ```
 
+`@latest` is the last release; `@v0.4.0` installs a given version, and `@v0.4.0-rc.1` a release
+candidate, which `@latest` skips once a final release exists. The notes of each version are in the
+[releases](https://github.com/hubloo/remember/releases).
+
 Go puts the command in the binaries folder of your Go workspace: add that folder to your `PATH` if
 your shell does not find `remember`.
 
