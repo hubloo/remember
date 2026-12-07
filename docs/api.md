@@ -36,6 +36,8 @@ their comments are its documentation; how it changes without breaking an older p
 | Status | Codes                                                                                    |
 | ------ | ---------------------------------------------------------------------------------------- |
 | 400    | `INVALID_ARGUMENT`: the request is not valid as it is; its sentence says why             |
+| 400    | `BASE_URL_REFUSED`: credentials whose base URL leads to the networks of the server       |
+| 400    | `BASE_URL_UNRESOLVED`: credentials whose base URL names a host that does not resolve     |
 | 401    | `UNAUTHENTICATED`: a machine the server does not know; `PAIRING_REFUSED`: a join refused |
 | 404    | `NOT_FOUND`: a route, a record, a recall, a person or a machine                          |
 | 405    | `METHOD_NOT_ALLOWED`                                                                     |
@@ -75,37 +77,41 @@ their comments are its documentation; how it changes without breaking an older p
 
 ## The routes
 
-| Route                                       | RPC                           | Served on       | What it does                                                                           |
-| ------------------------------------------- | ----------------------------- | --------------- | -------------------------------------------------------------------------------------- |
-| `GET /v1/version`                           | `VersionService.GetVersion`   | network, socket | the version of the server and the versions of the API it serves                        |
-| `POST /v1/turns`                            | `TurnService.SubmitTurns`     | network, socket | takes the turns a machine queued; answers those it keeps and those it refuses for good |
-| `POST /v1/sessions/{session_id}/end`        | `TurnService.EndSession`      | network, socket | ends a session: the server writes its summary, its threads and its facts               |
-| `POST /v1/recalls`                          | `RecallService.StartRecall`   | network, socket | starts the recall of a message, and answers at once                                    |
-| `GET /v1/recalls/{session_id}/{turn_index}` | `RecallService.GetRecall`     | network, socket | where the recall of a turn stands, and its items once ready                            |
-| `GET /v1/recap`                             | `RecapService.GetRecap`       | network, socket | the recap of a project, in Markdown                                                    |
-| `POST /v1/search`                           | `MemoryService.Search`        | network, socket | the records that match a query, one line each                                          |
-| `POST /v1/get`                              | `MemoryService.Get`           | network, socket | records in full, by their ids                                                          |
-| `POST /v1/remember`                         | `MemoryService.Remember`      | network, socket | keeps a fact, compared with what the memory knows                                      |
-| `POST /v1/forget`                           | `MemoryService.Forget`        | network, socket | forgets a record for real                                                              |
-| `GET /v1/projects`                          | `ProjectService.ListProjects` | network, socket | the projects the memory of the person knows, by key                                    |
-| `POST /v1/join`                             | `PairingService.Join`         | network         | pairs a machine with a pairing code                                                    |
-| `POST /v1/admin/pairings`                   | `AdminService.CreatePairing`  | socket          | makes a pairing code for the owner or another person                                   |
-| `GET /v1/admin/people`                      | `AdminService.ListPeople`     | socket          | the people and their machines                                                          |
-| `DELETE /v1/admin/machines/{machine_id}`    | `AdminService.RemoveMachine`  | socket          | removes a machine, whose key never pairs again                                         |
-| `POST /v1/admin/restore`                    | `AdminService.Restore`        | socket          | writes records into the memory of a person with their original dates                   |
+| Route                                       | RPC                                    | Served on       | What it does                                                                                                                                   |
+| ------------------------------------------- | -------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/version`                           | `VersionService.GetVersion`            | network, socket | the version of the server and the versions of the API it serves                                                                                |
+| `POST /v1/turns`                            | `TurnService.SubmitTurns`              | network, socket | takes the turns a machine queued; answers those it keeps and those it refuses for good                                                         |
+| `POST /v1/sessions/{session_id}/end`        | `TurnService.EndSession`               | network, socket | ends a session: the server writes its summary, its threads and its facts                                                                       |
+| `POST /v1/recalls`                          | `RecallService.StartRecall`            | network, socket | starts the recall of a message, and answers at once                                                                                            |
+| `GET /v1/recalls/{session_id}/{turn_index}` | `RecallService.GetRecall`              | network, socket | where the recall of a turn stands, and its items once ready                                                                                    |
+| `GET /v1/recap`                             | `RecapService.GetRecap`                | network, socket | the recap of a project, in Markdown                                                                                                            |
+| `POST /v1/search`                           | `MemoryService.Search`                 | network, socket | the records that match a query, one line each                                                                                                  |
+| `POST /v1/get`                              | `MemoryService.Get`                    | network, socket | records in full, by their ids                                                                                                                  |
+| `POST /v1/remember`                         | `MemoryService.Remember`               | network, socket | keeps a fact, compared with what the memory knows                                                                                              |
+| `POST /v1/forget`                           | `MemoryService.Forget`                 | network, socket | forgets a record for real                                                                                                                      |
+| `GET /v1/projects`                          | `ProjectService.ListProjects`          | network, socket | the projects the memory of the person knows, by key                                                                                            |
+| `PUT /v1/credentials/{type}`                | `CredentialsService.SetCredentials`    | network, socket | keeps the credentials of the person for a type of agent, from the machine of the caller; answers whether they changed                          |
+| `DELETE /v1/credentials/{type}`             | `CredentialsService.RemoveCredentials` | network, socket | forgets them, the work of the person back on the server's own; answers whether there were some                                                 |
+| `GET /v1/credentials`                       | `CredentialsService.ListCredentials`   | network, socket | per type of agent, whether the person gave their own, since when, the host of their base URL, and when and why they last failed; never the key |
+| `POST /v1/join`                             | `PairingService.Join`                  | network         | pairs a machine with a pairing code                                                                                                            |
+| `POST /v1/admin/pairings`                   | `AdminService.CreatePairing`           | socket          | makes a pairing code for the owner or another person                                                                                           |
+| `GET /v1/admin/people`                      | `AdminService.ListPeople`              | socket          | the people and their machines                                                                                                                  |
+| `DELETE /v1/admin/machines/{machine_id}`    | `AdminService.RemoveMachine`           | socket          | removes a machine, whose key never pairs again                                                                                                 |
+| `POST /v1/admin/restore`                    | `AdminService.Restore`                 | socket          | writes records into the memory of a person with their original dates                                                                           |
 
 ## The limits
 
-| What                     | Limit                                                                   |
-| ------------------------ | ----------------------------------------------------------------------- |
-| A pairing code           | expires 10 minutes after it is made, burnt by its fifth wrong secret    |
-| `POST /v1/join`          | 64 KiB, and 10 a minute per client address (`RATE_LIMITED`)             |
-| `POST /v1/turns`         | 4 MiB and 100 turns per request, 1 MiB per turn                         |
-| `POST /v1/recalls`       | 256 KiB; `session_so_far` holds the last 5 messages of the user at most |
-| `POST /v1/search`        | answers the best 10 records                                             |
-| `POST /v1/get`           | 50 ids                                                                  |
-| `POST /v1/admin/restore` | 500 records or 8 MiB per request                                        |
-| Any other request        | 64 KiB                                                                  |
+| What                         | Limit                                                                   |
+| ---------------------------- | ----------------------------------------------------------------------- |
+| A pairing code               | expires 10 minutes after it is made, burnt by its fifth wrong secret    |
+| `POST /v1/join`              | 64 KiB, and 10 a minute per client address (`RATE_LIMITED`)             |
+| `POST /v1/turns`             | 4 MiB and 100 turns per request, 1 MiB per turn                         |
+| `POST /v1/recalls`           | 256 KiB; `session_so_far` holds the last 5 messages of the user at most |
+| `POST /v1/search`            | answers the best 10 records                                             |
+| `POST /v1/get`               | 50 ids                                                                  |
+| `POST /v1/admin/restore`     | 500 records or 8 MiB per request                                        |
+| `PUT /v1/credentials/{type}` | 16 KiB; a key of 4096 bytes, a base URL of 2048 at most                 |
+| Any other request            | 64 KiB                                                                  |
 
 A body over the bytes of its route is refused before it is read when its length says so, and as
 soon as it passes them otherwise. A request over a limit of its route is refused whole
@@ -126,7 +132,10 @@ turns past the first 100 of a request are in neither list, sent again with the n
   of the same names; `remember` calls `POST /v1/remember`, or `POST /v1/forget` to forget. A
   search in a project the memory does not know lists the projects from `GET /v1/projects`.
 - **The commands**: `remember join` calls `POST /v1/join`; `remember status` calls
-  `GET /v1/version`, which `remember status --json` leaves out in a home without a pairing;
+  `GET /v1/version`, then `GET /v1/credentials` from a server that serves the API of this remember,
+  both of which `remember status --json` leaves out in a home without a pairing;
+  `remember credentials set`, `remove` and `remember credentials` call the routes of the
+  credentials;
   `remember search`, `get`, `remember` and `forget` call the routes the tools of the MCP server
   call, in the project of the working folder; `remember pair`, `remember users` and the restore
   call the routes of the administration, on the server's machine.
@@ -155,6 +164,15 @@ turns past the first 100 of a request are in neither list, sent again with the n
 - Forgetting is for real: `POST /v1/forget` takes no reason, since a reason kept would keep what it
   forgets, and answers the id deleted and the ids of the records rewritten without it.
 - A restore run again brings back what was forgotten since: the server keeps no trace of it.
+- The credentials a person gives for the calls of a model the server makes for their work are sealed
+  under the key of the server, bound to the person and the type of the agent, and stay with the
+  machine that gave them: removing that machine forgets them, and credentials it gives while it is
+  removed are refused, `UNAUTHENTICATED`. No answer holds a key, nor a whole base URL, only its
+  host, and no log either. A base URL whose host is an address of the server's own networks, or a
+  name that resolves to one, is refused, `BASE_URL_REFUSED`; one whose host does not resolve within
+  3 s, `BASE_URL_UNRESOLVED`; a base URL in plain http, one whose host is not in ASCII, a key that
+  is no key or empty, and a type the server takes no credentials of, `INVALID_ARGUMENT`: each
+  sentence says why, without the key nor the base URL (config.md).
 
 ## Pairing
 
