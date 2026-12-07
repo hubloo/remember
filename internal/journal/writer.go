@@ -51,7 +51,7 @@ func (w *writer) Write(ctx context.Context, person, id int64) error {
 	}); err != nil {
 		return fmt.Errorf("read the trace of a turn: %w", err)
 	}
-	e, written, err := w.ask(ctx, p.Trace)
+	e, written, err := w.ask(ctx, person, p.Trace)
 	if err != nil {
 		return err
 	}
@@ -67,13 +67,13 @@ func (w *writer) Write(ctx context.Context, person, id int64) error {
 	return nil
 }
 
-// ask returns the entry the model writes for t, or false for a trivial turn. The budget of the
-// prompt counts bytes and the model reads tokens: a turn the model finds too long anyway, dense in
-// tokens, is asked again once, cut to half the budget.
-func (w *writer) ask(ctx context.Context, t Trace) (Entry, bool, error) {
-	resp, err := w.complete(ctx, t, promptBudget)
+// ask returns the entry the model writes for t, a turn of person, or false for a trivial turn. The
+// budget of the prompt counts bytes and the model reads tokens: a turn the model finds too long
+// anyway, dense in tokens, is asked again once, cut to half the budget.
+func (w *writer) ask(ctx context.Context, person int64, t Trace) (Entry, bool, error) {
+	resp, err := w.complete(ctx, person, t, promptBudget)
 	if errors.Is(err, model.ErrPromptTooLong) {
-		resp, err = w.complete(ctx, t, promptBudget/2)
+		resp, err = w.complete(ctx, person, t, promptBudget/2)
 	}
 	if err != nil {
 		return Entry{}, false, err
@@ -81,8 +81,8 @@ func (w *writer) ask(ctx context.Context, t Trace) (Entry, bool, error) {
 	return parse(resp.Text, t)
 }
 
-// complete asks the model for the entry of t, its input budget bytes at most.
-func (w *writer) complete(ctx context.Context, t Trace, budget int) (model.Response, error) {
+// complete asks the model for the entry of t, a turn of person, its input budget bytes at most.
+func (w *writer) complete(ctx context.Context, person int64, t Trace, budget int) (model.Response, error) {
 	input, err := prompt(t, budget)
 	if err != nil {
 		return model.Response{}, err
@@ -94,6 +94,7 @@ func (w *writer) complete(ctx context.Context, t Trace, budget int) (model.Respo
 		Prompt:          input,
 		MaxOutputTokens: maxOutputTokens,
 		Schema:          schema,
+		Person:          person,
 	})
 	if err != nil {
 		return model.Response{}, fmt.Errorf("ask the journal writer: %w", err)
