@@ -215,7 +215,7 @@ func TestRunTellsTheAdministrationHowTheServerStands(t *testing.T) {
 	fetches.Report(download.Progress{Path: "bge-m3/model.onnx", Done: 5, Total: 10})
 	started(t, serverConfig(t), fx.Decorate(func() *download.Fetches { return fetches }))
 
-	status, err := client.NewAdmin(home).GetStatus(t.Context(), &rememberv1.GetStatusRequest{})
+	status, err := newAdmin(t, home).GetStatus(t.Context(), &rememberv1.GetStatusRequest{})
 
 	require.NoError(t, err)
 	assert.Equal(t, "bge-m3", status.GetEmbedder().GetModel())
@@ -235,7 +235,7 @@ func TestRunRunsTheWorkInTheBackgroundAndServesTheAdministration(t *testing.T) {
 	aside, err := runner.SetAside(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, aside, "the runner reads its ledger in the database of the server")
-	listed, err := client.NewAdmin(home).ListPeople(t.Context(), &rememberv1.ListPeopleRequest{})
+	listed, err := newAdmin(t, home).ListPeople(t.Context(), &rememberv1.ListPeopleRequest{})
 	require.NoError(t, err)
 	require.Len(t, listed.GetPeople(), 1, "the owner is made at the first start")
 	assert.Len(t, listed.GetPeople()[0].GetMachines(), 1, "with the machine of the server")

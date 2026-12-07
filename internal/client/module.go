@@ -13,6 +13,6 @@ import (
 // implementation provides, such as the keystore file one in the folder of the client.
 var Module = fx.Module("client", fx.Provide(
 	func(home config.Home, keys keystore.KeyStore) (Client, error) { return New(home, keys) },
-	func(home config.Home) Admin { return NewAdmin(home) },
+	func(home config.Home) (Admin, error) { return NewAdmin(home) },
 	NewMemory,
 ))

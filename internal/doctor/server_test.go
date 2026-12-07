@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 
 	"github.com/hubloo/remember/internal/client"
 	clientmocks "github.com/hubloo/remember/internal/client/mocks"
+	"github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/internal/doctor"
 	"github.com/hubloo/remember/internal/keystore"
 	keystorefile "github.com/hubloo/remember/internal/keystore/file"
@@ -161,6 +163,19 @@ func TestServerCheckFailsAClientItCannotMake(t *testing.T) {
 
 	assert.Equal(t, doctor.StatusFail, result.Status)
 	assert.Equal(t, "the client of the server of this machine cannot be made: INVALID_PAIRING", result.Finding)
+}
+
+func TestServerCheckFailsAHomeWithoutAPairingWhoseSocketDoesNotFit(t *testing.T) {
+	t.Parallel()
+	home := config.Home{Dir: filepath.Join(shortDir(t), strings.Repeat("r", config.MaxSocketPath))}
+	require.NoError(t, home.Ensure())
+
+	result := doctor.NewServerCheck(home, keymocks.NewKeyStore(t)).Run(t.Context())
+
+	assert.Equal(t, doctor.StatusFail, result.Status)
+	assert.Contains(t, result.Finding, "INVALID_HOME")
+	assert.Contains(t, result.Fix, "`remember join <code>`")
+	assert.Contains(t, result.Fix, "REMEMBER_HOME")
 }
 
 func TestServerCheckWaitsForAPairingItCanRead(t *testing.T) {

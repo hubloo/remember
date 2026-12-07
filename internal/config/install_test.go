@@ -65,3 +65,12 @@ func TestLoadInstallRefusesAnInvalidHome(t *testing.T) {
 
 	require.ErrorIs(t, err, config.ErrInvalidHome)
 }
+
+func TestLoadInstallRefusesAHomeWhoseSocketDoesNotFit(t *testing.T) {
+	serverHome(t, "")
+	t.Setenv("REMEMBER_HOME", longHome)
+
+	_, _, err := config.LoadInstall(config.Network{}, config.Network{})
+
+	require.ErrorIs(t, err, config.ErrInvalidHome)
+}

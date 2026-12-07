@@ -33,13 +33,18 @@ var ErrForeignServer = errors.New("FOREIGN_SERVER")
 
 // New returns the Client of the server this machine is paired with, as the pairing in the folder
 // of the client of home says, presenting the key of keys; or, when the machine is paired with none,
-// the Client of the server of this machine, over the Unix socket of home. It reads the pairing
-// alone: the key is read by the first call.
+// the Client of the server of this machine, over the Unix socket of home, which a home whose socket
+// does not fit refuses (config.ErrInvalidHome). It reads the pairing alone: the key is read by the
+// first call.
 func New(home config.Home, keys keystore.KeyStore, opts ...Option) (Client, error) {
 	o := optionsOf(opts)
 	p, err := ReadPairing(home.ClientDir())
 	if errors.Is(err, ErrNotPaired) {
-		return local(home.Socket(), o), nil
+		c, err := local(home, o)
+		if err != nil {
+			return nil, err
+		}
+		return c, nil
 	}
 	if err != nil {
 		return nil, err
@@ -48,14 +53,24 @@ func New(home config.Home, keys keystore.KeyStore, opts ...Option) (Client, erro
 }
 
 // NewAdmin returns the Admin of the server of this machine, over the Unix socket of home: the
-// administration is served there alone.
-func NewAdmin(home config.Home, opts ...Option) Admin {
-	return local(home.Socket(), optionsOf(opts))
+// administration is served there alone. A home whose socket does not fit is refused
+// (config.ErrInvalidHome).
+func NewAdmin(home config.Home, opts ...Option) (Admin, error) {
+	c, err := local(home, optionsOf(opts))
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
 }
 
-// local returns the client of the server of this machine, over its Unix socket at path, which a
-// process of the user the client runs as must serve.
-func local(path string, o options) *client {
+// local returns the client of the server of this machine, over the Unix socket of home, which a
+// process of the user the client runs as must serve. A socket too long to dial is refused here,
+// before any call, rather than by the system at each one.
+func local(home config.Home, o options) (*client, error) {
+	if err := home.CheckSocket(); err != nil {
+		return nil, err
+	}
+	path := home.Socket()
 	dialer := net.Dialer{Timeout: dialTimeout}
 	uid := userID()
 	return newClient(localBase, &http.Transport{
@@ -70,7 +85,7 @@ func local(path string, o options) *client {
 			}
 			return conn, nil
 		},
-	}, o)
+	}, o), nil
 }
 
 // checkPeer refuses conn, a connection to the socket of the server, when a process of another user

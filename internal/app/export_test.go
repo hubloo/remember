@@ -20,7 +20,7 @@ type System struct {
 	Check        func(config.Server) error
 	StartTimeout time.Duration
 	Poll         time.Duration
-	Admin        func(config.Home) client.Admin
+	Admin        func(config.Home) (client.Admin, error)
 	StatusPoll   time.Duration
 	Terminal     func(r io.Reader) (int, bool)
 	ReadHidden   func(fd int) ([]byte, error)

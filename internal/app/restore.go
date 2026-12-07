@@ -17,7 +17,6 @@ import (
 
 	apiadmin "github.com/hubloo/remember/internal/api/admin"
 	"github.com/hubloo/remember/internal/client"
-	"github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/internal/records"
 	rememberv1 "github.com/hubloo/remember/pkg/gen/remember/v1"
 )
@@ -51,15 +50,15 @@ func restoreCommand(sys system) *cobra.Command {
 			"the line a failed restore gives.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			home, err := config.LoadHome()
+			admin, err := openAdmin(sys)
 			if err != nil {
-				return refused(err)
+				return err
 			}
 			batches, total, err := readBatches(args[0], from)
 			if err != nil {
 				return refused(err)
 			}
-			return restore(cmd, sys.admin(home), person, batches, total, args[0])
+			return restore(cmd, admin, person, batches, total, args[0])
 		},
 	}
 	cmd.Flags().StringVar(&person, "person", "", "the person whose memory gets the records; the owner by default")

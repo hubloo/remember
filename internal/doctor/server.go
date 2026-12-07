@@ -48,6 +48,10 @@ func (c serverCheck) Run(ctx context.Context) Result {
 		fixUnreachable = "check that the server runs, with `remember doctor` on its machine, and that this machine reaches " + p.Server
 	}
 	server, err := c.connect()
+	if errors.Is(err, config.ErrInvalidHome) {
+		return Fail(err.Error(), "join your server, which this machine reaches over the network at any length of its home folder: "+
+			"`remember join <code>`; or set REMEMBER_HOME to a shorter path for the server of this machine")
+	}
 	if err != nil {
 		return Fail(fmt.Sprintf("the client of %s cannot be made: %v", where, err), fixJoin)
 	}

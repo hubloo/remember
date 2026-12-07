@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -15,6 +17,7 @@ import (
 	"go.uber.org/fx"
 
 	"github.com/hubloo/remember/internal/app"
+	"github.com/hubloo/remember/internal/client"
 	"github.com/hubloo/remember/internal/config"
 	"github.com/hubloo/remember/internal/embedding"
 	"github.com/hubloo/remember/internal/embedding/embeddingtest"
@@ -34,6 +37,24 @@ func home(t *testing.T) config.Home {
 	}
 	t.Setenv("REMEMBER_HOME", dir)
 	return config.Home{Dir: dir}
+}
+
+// longHome gives the test a home folder whose socket is longer than a Unix socket takes, and an
+// environment that points there, as home does.
+func longHome(t *testing.T) config.Home {
+	t.Helper()
+	long := config.Home{Dir: filepath.Join(home(t).Dir, strings.Repeat("h", config.MaxSocketPath))}
+	require.Greater(t, len(long.Socket()), config.MaxSocketPath)
+	t.Setenv("REMEMBER_HOME", long.Dir)
+	return long
+}
+
+// newAdmin returns the administration of the server of home, over its socket.
+func newAdmin(t *testing.T, home config.Home) client.Admin {
+	t.Helper()
+	admin, err := client.NewAdmin(home)
+	require.NoError(t, err)
+	return admin
 }
 
 // serverConfig is the configuration of the server of the home of the test.

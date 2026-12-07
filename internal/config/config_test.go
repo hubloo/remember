@@ -47,6 +47,15 @@ func TestLoadClientRefusesAMalformedValue(t *testing.T) {
 	require.ErrorContains(t, err, "load the configuration")
 }
 
+func TestLoadClientTakesAHomeWhoseSocketDoesNotFit(t *testing.T) {
+	t.Setenv("REMEMBER_HOME", longHome)
+
+	cfg, err := config.LoadClient()
+
+	require.NoError(t, err, "a client paired over the network never opens the socket")
+	assert.Equal(t, longHome, cfg.Home.Dir)
+}
+
 func TestLoadClientRefusesAnInvalidHome(t *testing.T) {
 	t.Setenv("REMEMBER_HOME", "relative")
 

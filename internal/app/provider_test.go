@@ -175,6 +175,18 @@ func TestProviderKeyRemoveRefusesAnInvalidHome(t *testing.T) {
 	assert.Contains(t, stderr, "INVALID_HOME")
 }
 
+func TestProviderKeyRefusesAHomeWhoseSocketDoesNotFit(t *testing.T) {
+	home := longHome(t)
+
+	for _, args := range [][]string{{"provider", "key", "claude"}, {"provider", "key", "claude", "--remove"}} {
+		code, _, stderr := run(t.Context(), app.System{}, strings.NewReader(key+"\n"), args...)
+
+		assert.Equal(t, cli.ExitRefused, code, args)
+		assert.Contains(t, stderr, "INVALID_HOME", args)
+	}
+	assert.NoDirExists(t, home.Dir, "the keys of a server are kept where a server runs")
+}
+
 func TestProviderKeyRemoveSaysWhenTheKeysCannotBeRead(t *testing.T) {
 	home := home(t)
 	require.NoError(t, os.MkdirAll(home.Secrets(), 0o700))

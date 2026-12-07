@@ -390,6 +390,15 @@ func TestLoadServerRefusesAnInvalidHome(t *testing.T) {
 	require.ErrorIs(t, err, config.ErrInvalidHome)
 }
 
+func TestLoadServerRefusesAHomeWhoseSocketDoesNotFit(t *testing.T) {
+	serverHome(t, "")
+	t.Setenv("REMEMBER_HOME", longHome)
+
+	_, err := config.LoadServer()
+
+	require.ErrorIs(t, err, config.ErrInvalidHome, "the server listens on its socket")
+}
+
 func TestLoadServerRefusesAMalformedValue(t *testing.T) {
 	serverHome(t, "")
 	t.Setenv("REMEMBER_LOG_PRETTY", "maybe")

@@ -154,7 +154,7 @@ func installing(t *testing.T, s *session) app.System {
 		Check:        app.Check,
 		StartTimeout: 30 * time.Second,
 		Poll:         10 * time.Millisecond,
-		Admin:        func(home config.Home) client.Admin { return client.NewAdmin(home) },
+		Admin:        func(home config.Home) (client.Admin, error) { return client.NewAdmin(home) },
 		StatusPoll:   10 * time.Millisecond,
 	}
 }

@@ -148,8 +148,8 @@ func defaults() Server {
 }
 
 // LoadServer reads the configuration of the server: the environment, then the file of its home
-// over the defaults and the environment over the file. It refuses what Validate refuses, and
-// creates nothing.
+// over the defaults and the environment over the file. It refuses a home whose socket the server
+// could not listen on (Home.CheckSocket) and what Validate refuses, and creates nothing.
 func LoadServer() (Server, error) {
 	env, err := config.Load[environment]()
 	if err != nil {
@@ -162,6 +162,9 @@ func LoadServer() (Server, error) {
 func (e environment) server() (Server, error) {
 	client, err := e.client()
 	if err != nil {
+		return Server{}, err
+	}
+	if err := client.Home.CheckSocket(); err != nil {
 		return Server{}, err
 	}
 	path := client.Home.ConfigFile()

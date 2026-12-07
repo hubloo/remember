@@ -300,7 +300,7 @@ func TestEveryRouteSendsItsRequestAndReadsItsAnswer(t *testing.T) {
 				c, err := client.New(home, machineKeys(home), codec.options...)
 				require.NoError(t, err)
 
-				got, err := route.call(t.Context(), c, client.NewAdmin(home, codec.options...))
+				got, err := route.call(t.Context(), c, newAdmin(t, home, codec.options...))
 
 				require.NoError(t, err)
 				assertMessage(t, route.answer, got)

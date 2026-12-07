@@ -315,7 +315,7 @@ func TestTheAdministrationChecksTheVersionToo(t *testing.T) {
 	mux.HandleFunc("GET /v1/version", func(w http.ResponseWriter, r *http.Request) { serving("v2")(1, w, r) })
 	serveSocket(t, home, mux)
 
-	_, err := client.NewAdmin(home).ListPeople(t.Context(), &rememberv1.ListPeopleRequest{})
+	_, err := newAdmin(t, home).ListPeople(t.Context(), &rememberv1.ListPeopleRequest{})
 
 	require.ErrorIs(t, err, client.ErrIncompatibleAPI)
 }

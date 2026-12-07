@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -47,6 +48,23 @@ func newHome(t *testing.T) config.Home {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	return config.Home{Dir: dir}
+}
+
+// longHome returns a home folder whose socket is longer than a Unix socket takes, as a host keeps
+// the home of each of its people deep in its own folder, removed when the test ends.
+func longHome(t *testing.T) config.Home {
+	t.Helper()
+	home := config.Home{Dir: filepath.Join(newHome(t).Dir, strings.Repeat("h", config.MaxSocketPath))}
+	require.Greater(t, len(home.Socket()), config.MaxSocketPath)
+	return home
+}
+
+// newAdmin returns the Admin of the server of home, over its socket.
+func newAdmin(t *testing.T, home config.Home, opts ...client.Option) client.Admin {
+	t.Helper()
+	admin, err := client.NewAdmin(home, opts...)
+	require.NoError(t, err)
+	return admin
 }
 
 // machineKeys is the key store of the machine of home, in the folder of its client.

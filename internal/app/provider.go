@@ -123,8 +123,13 @@ func readKey(cmd *cobra.Command, sys system, provider string) (string, error) {
 	return key, nil
 }
 
-// openKeys returns the keys of the providers kept in home, made for its owner alone.
+// openKeys returns the keys of the providers kept in home, made for its owner alone. They are the
+// keys of the server of home, which listens on its socket: a home whose socket does not fit, where
+// no server runs, is refused before anything is made.
 func openKeys(home config.Home) (secret.Keys, error) {
+	if err := home.CheckSocket(); err != nil {
+		return nil, refused(err)
+	}
 	if err := home.Ensure(); err != nil {
 		return nil, refused(err)
 	}

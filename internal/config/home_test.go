@@ -50,9 +50,11 @@ func TestLoadHomeFailsWithoutAUserHome(t *testing.T) {
 	require.ErrorContains(t, err, "find the home folder")
 }
 
-func TestLoadHomeRefusesAHomeTheSocketCannotLiveIn(t *testing.T) {
-	socket := len("/server/remember.sock")
-	for _, dir := range []string{"relative", "~/.remember", "/" + strings.Repeat("r", config.MaxSocketPath-socket)} {
+// longHome is the folder of a home whose socket is one byte longer than a Unix socket takes.
+var longHome = "/" + strings.Repeat("r", config.MaxSocketPath-len("/server/remember.sock"))
+
+func TestLoadHomeRefusesAHomeThatIsNotAnAbsolutePath(t *testing.T) {
+	for _, dir := range []string{"relative", "~/.remember"} {
 		t.Setenv("REMEMBER_HOME", dir)
 
 		_, err := config.LoadHome()
@@ -61,13 +63,29 @@ func TestLoadHomeRefusesAHomeTheSocketCannotLiveIn(t *testing.T) {
 	}
 }
 
-func TestLoadHomeTakesTheLongestHomeTheSocketFits(t *testing.T) {
-	dir := "/" + strings.Repeat("r", config.MaxSocketPath-len("/server/remember.sock")-1)
-	t.Setenv("REMEMBER_HOME", dir)
+func TestLoadHomeTakesAHomeWhoseSocketDoesNotFit(t *testing.T) {
+	t.Setenv("REMEMBER_HOME", longHome)
 
 	home, err := config.LoadHome()
 
-	require.NoError(t, err)
+	require.NoError(t, err, "a client paired over the network never opens the socket")
+	assert.Equal(t, config.Home{Dir: longHome}, home)
+}
+
+func TestCheckSocketRefusesASocketLongerThanAUnixSocketTakes(t *testing.T) {
+	home := config.Home{Dir: longHome}
+
+	err := home.CheckSocket()
+
+	require.ErrorIs(t, err, config.ErrInvalidHome)
+	assert.Contains(t, err.Error(), home.Socket())
+	assert.Contains(t, err.Error(), "choose a shorter REMEMBER_HOME")
+}
+
+func TestCheckSocketTakesTheLongestSocketThatFits(t *testing.T) {
+	home := config.Home{Dir: longHome[:len(longHome)-1]}
+
+	require.NoError(t, home.CheckSocket())
 	assert.Len(t, home.Socket(), config.MaxSocketPath)
 }
 
