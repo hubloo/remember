@@ -81,6 +81,7 @@ func TestTheRewriterReadsTheProjectThePreviousMessageTheSessionAndTheMessage(t *
 	require.Len(t, fast.Requests(), 1)
 	req := fast.Requests()[0]
 	assert.Equal(t, recall.Rewriter, req.System, "the measured prompt")
+	assert.Equal(t, person, req.Person, "the work of the person of the message")
 	assert.JSONEq(t, string(recall.RewriterSchema), string(req.Schema))
 	assert.Equal(t, model.EffortLow, req.Effort, "the effort of the recall")
 	assert.Positive(t, req.Timeout, "a call that hangs never holds the recall for long")
@@ -145,6 +146,7 @@ func TestTheSelectorSeesTheIdsTheDatesAndTheTextsOfTheBestCandidates(t *testing.
 	require.Len(t, strong.Requests(), 1)
 	req := strong.Requests()[0]
 	assert.Equal(t, recall.Selector, req.System, "the measured prompt")
+	assert.Equal(t, person, req.Person, "the work of the person of the message")
 	assert.JSONEq(t, string(recall.SelectorSchema), string(req.Schema))
 	assert.Equal(t, model.EffortLow, req.Effort, "the effort of the recall")
 	assert.Positive(t, req.Timeout)
