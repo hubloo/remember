@@ -80,6 +80,7 @@ implementations behind it.
 | Transport        | the server and its machines                           | `mtls`, `unixsocket` (administration) | `cloudflare`, plain HTTPS |
 | Key store        | the key of a machine                                  | `file` (`0600`)                       | the keychain              |
 | Provider keys    | the keys of the providers, sealed on the server       | `sealed` (AES-256-GCM, `server/key`)  | the keychain              |
+| Resolver         | the addresses of the base URL of a person             | `dns` (the resolver of the system)    | —                         |
 | Secret filter    | what never leaves a machine                           | `patterns`                            | —                         |
 | Queue            | the records of a session until the server has them    | `files` (a file per session)          | —                         |
 | Autostart        | start the server with the session of its account      | `launchagent`                         | `systemd`                 |
@@ -92,36 +93,37 @@ The clock and the generation of identifiers are injected as well, so that tests 
 How the domains of the memory work together, from a turn trace to a recall, is in
 [memory.md](../memory.md): the records, the index, the work in the background and the prompts.
 
-| Package              | What it owns                                                                |
-| -------------------- | --------------------------------------------------------------------------- |
-| `internal/app`       | assembles the server, serves it; its install, its keys, its administration  |
-| `internal/config`    | the configuration of the server and of the client                           |
-| `internal/database`  | opening the database, the migrations                                        |
-| `internal/store`     | the unit of work over the repositories                                      |
-| `internal/person`    | the people, their machines, pairing codes                                   |
-| `internal/records`   | what the kinds of records share; any record by its id: `get`, the restore   |
-| `internal/journal`   | the journal entries and their writer                                        |
-| `internal/session`   | the sessions, their end: summary, threads left                              |
-| `internal/knowledge` | the facts, their level, merging and contradictions; forgetting any record   |
-| `internal/search`    | the index: full text, vectors, the fusion by rank                           |
-| `internal/embedding` | the embedder and its implementations                                        |
-| `internal/download`  | the files the server fetches once, each checked against its pin             |
-| `internal/model`     | the language model, its roles, its implementations                          |
-| `internal/secret`    | the keys of the providers, sealed under the key of the server               |
-| `internal/recall`    | the recall of a message: rewrite, search, selection, delivery               |
-| `internal/recap`     | the recap of a project within its budget                                    |
-| `internal/jobs`      | the work in the background: bounded model calls, retries, what always fails |
-| `internal/api`       | the routes of the server                                                    |
-| `internal/transport` | the listeners and their implementations                                     |
-| `internal/keystore`  | the key of a machine, or of the server, and its certificate                 |
-| `internal/client`    | the client of the server the commands use                                   |
-| `internal/machine`   | the commands of a machine where one codes: join, setup, plug, status, mcp   |
-| `internal/hook`      | the hooks of the agent: what each moment of a session does on the machine   |
-| `internal/project`   | the identity of a project, computed on the machine                          |
-| `internal/capture`   | the turn trace, the secret filter, the queue of a session                   |
-| `internal/agent`     | the agents Remember plugs into: hooks, settings, transcripts                |
-| `internal/mcp`       | the MCP server of a session and its three tools                             |
-| `internal/doctor`    | what is wrong and how to fix it                                             |
-| `internal/autostart` | starting the server with the session of its account                         |
+| Package               | What it owns                                                                |
+| --------------------- | --------------------------------------------------------------------------- |
+| `internal/app`        | assembles the server, serves it; its install, its keys, its administration  |
+| `internal/config`     | the configuration of the server and of the client                           |
+| `internal/database`   | opening the database, the migrations                                        |
+| `internal/store`      | the unit of work over the repositories                                      |
+| `internal/person`     | the people, their machines, pairing codes                                   |
+| `internal/records`    | what the kinds of records share; any record by its id: `get`, the restore   |
+| `internal/journal`    | the journal entries and their writer                                        |
+| `internal/session`    | the sessions, their end: summary, threads left                              |
+| `internal/knowledge`  | the facts, their level, merging and contradictions; forgetting any record   |
+| `internal/search`     | the index: full text, vectors, the fusion by rank                           |
+| `internal/embedding`  | the embedder and its implementations                                        |
+| `internal/download`   | the files the server fetches once, each checked against its pin             |
+| `internal/model`      | the language model, its roles, its implementations                          |
+| `internal/secret`     | the keys of the providers, sealed under the key of the server               |
+| `internal/credential` | the credentials each person gives for their work, and their failures        |
+| `internal/recall`     | the recall of a message: rewrite, search, selection, delivery               |
+| `internal/recap`      | the recap of a project within its budget                                    |
+| `internal/jobs`       | the work in the background: bounded model calls, retries, what always fails |
+| `internal/api`        | the routes of the server                                                    |
+| `internal/transport`  | the listeners and their implementations                                     |
+| `internal/keystore`   | the key of a machine, or of the server, and its certificate                 |
+| `internal/client`     | the client of the server the commands use                                   |
+| `internal/machine`    | the commands of a machine where one codes: join, setup, plug, status, mcp   |
+| `internal/hook`       | the hooks of the agent: what each moment of a session does on the machine   |
+| `internal/project`    | the identity of a project, computed on the machine                          |
+| `internal/capture`    | the turn trace, the secret filter, the queue of a session                   |
+| `internal/agent`      | the agents Remember plugs into: hooks, settings, transcripts                |
+| `internal/mcp`        | the MCP server of a session and its three tools                             |
+| `internal/doctor`     | what is wrong and how to fix it                                             |
+| `internal/autostart`  | starting the server with the session of its account                         |
 
 A new domain gets its line here in the change that creates it.
