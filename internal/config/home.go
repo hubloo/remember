@@ -70,7 +70,7 @@ func (h Home) Check() error {
 // with no server dial it, each refusing such a home before it makes anything.
 func (h Home) CheckSocket() error {
 	if socket := h.Socket(); len(socket) > MaxSocketPath {
-		return fmt.Errorf("%w: the socket of the home folder %q, %s, is %d bytes long, more than the %d of a Unix socket: choose a shorter REMEMBER_HOME",
+		return fmt.Errorf("%w: the socket of the home folder %q, %s, is %d bytes long, more than the %d of a Unix socket: choose a shorter REMEMBER_HOME, or, for a client, join a server over the network with `remember join <code>`",
 			ErrInvalidHome, h.Dir, socket, len(socket), MaxSocketPath)
 	}
 	return nil
