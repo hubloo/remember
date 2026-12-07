@@ -580,13 +580,19 @@ func (m *machine) tool(tool string, input map[string]any, output string) {
 // turn.
 func (m *machine) answer(text string) {
 	m.t.Helper()
+	require.Empty(m.t, <-m.answering(text), "the end of a turn is answered nothing")
+}
+
+// answering writes the answer of the agent in the transcript, then starts the hook of the end of
+// the turn, and returns what it writes once it ends.
+func (m *machine) answering(text string) <-chan string {
+	m.t.Helper()
 	m.turns++
 	m.appendLine(map[string]any{"type": "assistant", "uuid": fmt.Sprintf("a-%d", m.turns), "timestamp": now.Add(3 * time.Second).Format(time.RFC3339Nano), "message": map[string]any{
 		"model": "claude-opus-5", "id": fmt.Sprintf("msg_a%d", m.turns), "role": "assistant",
 		"content": []any{map[string]any{"type": "text", "text": text}},
 	}})
-	out := m.run(agent.MomentTurnEnd, m.event("Stop", map[string]any{"last_assistant_message": text}))
-	require.Empty(m.t, out, "the end of a turn is answered nothing")
+	return m.aside(m.parts, agent.MomentTurnEnd, m.event("Stop", map[string]any{"last_assistant_message": text}))
 }
 
 // end runs the hook of the end of the session.

@@ -21,7 +21,8 @@ var reasons = map[agent.EndReason]rememberv1.SessionEndReason{
 // sessionEnd queues the end of the session after its turns, then sends the queues: the end reaches
 // the server once every turn before it did, by this hook or a later one. The last turn is queued
 // first when no hook queued it, interrupted by the user; a session without a turn ends with
-// nothing queued.
+// nothing queued. A server that answered is asked for the recap of the project, to keep, as at the
+// end of a turn: a record forgotten in a turn the user interrupted leaves it.
 func (h *Hooks) sessionEnd(ctx context.Context, r *run, _ io.Writer) error {
 	s, err := h.readState(r.event.SessionID)
 	if err != nil {
@@ -40,10 +41,12 @@ func (h *Hooks) sessionEnd(ctx context.Context, r *run, _ io.Writer) error {
 		}
 		return nil
 	}
+	// The project is told before the state is forgotten: telling it after would write it back.
+	p := h.project(ctx, r)
 	end := &rememberv1.EndSessionRequest{
 		SessionId: r.event.SessionID,
 		Agent:     h.agent.Name(),
-		Project:   refOf(h.project(ctx, r)),
+		Project:   refOf(p),
 		Reason:    reasons[r.event.Reason],
 		TurnCount: index(count),
 	}
@@ -59,7 +62,9 @@ func (h *Hooks) sessionEnd(ctx context.Context, r *run, _ io.Writer) error {
 	if err := h.removeState(ctx, r.event.SessionID); err != nil {
 		r.warn(err, "forget the state")
 	}
-	h.send(ctx, r, r.event.SessionID)
+	if h.send(ctx, r, r.event.SessionID) {
+		h.refreshRecap(ctx, r, p)
+	}
 	return nil
 }
 
@@ -76,7 +81,7 @@ func (h *Hooks) queueLast(ctx context.Context, r *run, s state) int {
 	}
 	if turn.Index > s.Queued {
 		r.note(func(c zerolog.Context) zerolog.Context { return c.Int("interrupted", turn.Index) })
-		if err := h.queueTurn(ctx, r, turn); err != nil {
+		if _, err := h.queueTurn(ctx, r, turn); err != nil {
 			r.warn(err, "queue the last turn")
 		}
 	}

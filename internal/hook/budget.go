@@ -14,7 +14,8 @@ type Budgets struct {
 	Hook time.Duration
 	// Recap bounds the start of a session, from the start of its hook to the recap: the project
 	// told and the server's answer. Past it, the hook prints the recap it keeps, and ends within
-	// startSlack; the queues it sends once it printed the server's take what the budget left.
+	// startSlack; the queues it sends once it printed the server's take what the budget left. It
+	// bounds as well the recap the end of a turn or of a session asks for, to keep.
 	Recap time.Duration
 	// Recall bounds each call of the recall by a hook the agent waits for: each question whether it
 	// is ready, and its start by a hook of a message an older setup installed.

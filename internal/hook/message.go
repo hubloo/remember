@@ -142,7 +142,7 @@ func (h *Hooks) queueInterrupted(ctx context.Context, r *run, turn agent.Turn) {
 	r.note(func(c zerolog.Context) zerolog.Context { return c.Int("interrupted", before.Index) })
 	queue, cancel := context.WithTimeout(ctx, h.budgets.Interrupted)
 	defer cancel()
-	if err := h.queueTurn(queue, r, before); err != nil {
+	if _, err := h.queueTurn(queue, r, before); err != nil {
 		r.warn(err, "queue the turn before")
 	}
 }

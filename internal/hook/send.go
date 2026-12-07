@@ -29,14 +29,16 @@ var (
 // tally counts what the sending of the queues did, for the log.
 type tally struct {
 	accepted, refused, ended, unread int
+	// answered says that the server answered a request of the sending without failing it.
+	answered bool
 }
 
 // send sends the queue of first, then the queues the other sessions of the machine left, each up to
 // the end of its session, until ctx ends or the server fails: a queue the machine cannot read is
-// passed over for the next.
-func (h *Hooks) send(ctx context.Context, r *run, first string) {
+// passed over for the next. It returns whether the server answered a request of the sending.
+func (h *Hooks) send(ctx context.Context, r *run, first string) bool {
 	if ctx.Err() != nil {
-		return
+		return false
 	}
 	sessions, err := h.queue.Sessions(ctx)
 	if err != nil {
@@ -62,6 +64,7 @@ func (h *Hooks) send(ctx context.Context, r *run, first string) {
 	r.note(func(c zerolog.Context) zerolog.Context {
 		return c.Int("accepted", t.accepted).Int("refused", t.refused).Int("ended", t.ended).Int("unread", t.unread)
 	})
+	return t.answered
 }
 
 // sendQueue sends the records of the queue of session, oldest first, and confirms those the server
@@ -104,6 +107,7 @@ func (h *Hooks) sendHead(ctx context.Context, records []record, t *tally) (int, 
 		if err != nil && !errors.Is(err, client.ErrInvalidArgument) {
 			return 0, fmt.Errorf("end the session: %w", err)
 		}
+		t.answered = t.answered || err == nil
 		t.ended++
 		return 1, nil
 	case head.turn == nil:
@@ -129,6 +133,7 @@ func (h *Hooks) submit(ctx context.Context, batch []record, t *tally) (int, erro
 	for {
 		answer, err := h.server.SubmitTurns(ctx, &rememberv1.SubmitTurnsRequest{Turns: lastOfEach(batch)})
 		if err == nil {
+			t.answered = true
 			return settled(batch, answer, t)
 		}
 		if !refusedWhole(err) {
